@@ -34,7 +34,7 @@ from ..labfile import (
     serialize_lab,
     set_field_value,
 )
-from ..labfile.solutions import replace_definition
+from ..labfile.solutions import NoPlaceForSolution, replace_definition
 from . import outputs
 from .clock import Clock, SystemClock
 from .debounce import Debounced
@@ -453,7 +453,8 @@ class LabSession:
     def apply_solution(self, cell_id: str) -> None:
         """Put the reference solution into the cell, in place of the participant's attempt.
 
-        Raises SolutionNotPlaced if the cell has no definition of the exercise to replace.
+        Raises SolutionNotPlaced, changing nothing, unless the parser shows exactly what to
+        replace (see `replace_definition`).
         """
         cell = self.notebook.get(cell_id)
         solution = self.solution_for(cell_id)
@@ -469,13 +470,12 @@ class LabSession:
                 )
             updated = set_field_value(cell.source, target.name, solution)
         else:
-            replaced = replace_definition(cell.source, cell.exercise, solution)
-            if replaced is None:
+            try:
+                updated = replace_definition(cell.source, cell.exercise, solution)
+            except NoPlaceForSolution as reason:
                 raise SolutionNotPlaced(
-                    f"This cell has no `{cell.exercise}` for the reference solution to replace. "
-                    "Copy the solution and put it in yourself."
-                )
-            updated = replaced
+                    f"The solution was not put in the cell: {reason}. Copy it and put it in yourself."
+                ) from reason
         self.set_source(cell_id, updated, "participant", merge_key=("solution", cell_id))
 
     # ---- reset to original ----

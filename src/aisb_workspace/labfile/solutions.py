@@ -15,7 +15,6 @@ function, class and variable by name, so that a cell marked
 """
 
 import ast
-import re
 
 # Marker blocks whose `if` body is part of the reference solution.
 _KEEP_BODY = {"SOLUTION", "REFERENCE_ONLY", "TEST_FIXTURE"}
@@ -86,66 +85,54 @@ def _unwrapped_body(block: ast.If, lines: list[str]) -> list[str]:
     return [line if line[:extra_indent].strip() else line[extra_indent:] for line in body]
 
 
-def replace_definition(source: str, name: str, definition: str) -> str | None:
+class NoPlaceForSolution(ValueError):
+    """The code has no one place the solution can take; the message says why, for the participant."""
+
+
+def replace_definition(source: str, name: str, definition: str) -> str:
     """Return `source` with its top-level definition of `name` swapped for `definition`.
 
-    None if `source` has no top-level definition of `name` to swap: the answer must
-    take the place of the participant's attempt, never land somewhere beside it.
+    Only what Python's parser identifies is replaced, so the rest of the code is never
+    touched. Raises NoPlaceForSolution, and changes nothing, when that is not certain:
+    the code does not parse, defines `name` nowhere or more than once at the top level,
+    or shares the definition's lines with other code; or the result would not parse.
     """
-    span = _definition_lines(source, name)
-    if span is None:
-        return None
-    first, last = span
-    lines = source.split("\n")
-    return "\n".join([*lines[:first], *definition.split("\n"), *lines[last + 1 :]])
-
-
-def _definition_lines(source: str, name: str) -> tuple[int, int] | None:
-    """The first and last line (from 0) of the top-level definition of `name`, decorators included."""
+    # Python ends lines at \r\n, \r or \n; the lines below must be the ones its line numbers count.
+    source = source.replace("\r\n", "\n").replace("\r", "\n")
     try:
         body = ast.parse(source).body
-    except SyntaxError:
-        # Half-written code, the usual state of a cell when its solution is wanted.
-        return _definition_lines_by_indentation(source, name)
-    for node in body:
-        is_definition = (
-            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and node.name == name
-        )
-        is_assignment = isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == name for target in node.targets
-        )
-        if is_definition or is_assignment:
-            decorators = getattr(node, "decorator_list", [])
-            first = min([node.lineno, *(d.lineno for d in decorators)])
-            assert node.end_lineno is not None
-            return first - 1, node.end_lineno - 1
-    return None
+    except SyntaxError as error:
+        raise NoPlaceForSolution(f"the code has a syntax error on line {error.lineno}") from error
+    found = [index for index, node in enumerate(body) if _defines(node, name)]
+    if not found:
+        raise NoPlaceForSolution(f"there is no top-level `{name}` to replace")
+    if len(found) > 1:
+        raise NoPlaceForSolution(f"`{name}` is defined {len(found)} times")
+    index = found[0]
+    node = body[index]
+    decorators = getattr(node, "decorator_list", [])
+    first = min([node.lineno, *(decorator.lineno for decorator in decorators)])
+    last = node.end_lineno
+    assert last is not None
+    # Lines are replaced whole, so no other statement may sit on them (`x = 1; double = 2`).
+    before = body[index - 1].end_lineno if index > 0 else 0
+    after = body[index + 1].lineno if index + 1 < len(body) else None
+    if (before or 0) >= first or (after is not None and after <= last):
+        raise NoPlaceForSolution(f"`{name}` shares a line with other code")
 
-
-def _definition_lines_by_indentation(source: str, name: str) -> tuple[int, int] | None:
-    """Find the definition in code that does not parse, by its layout.
-
-    It starts at `def name`, `async def name`, `class name` or `name =` at the start
-    of a line (with any decorators just above), and runs to its last line before the
-    next one that starts at the left margin. A line starting with a closing bracket
-    continues it: the end of a signature split over several lines.
-    """
     lines = source.split("\n")
-    header = re.compile(rf"(?:async\s+def|def|class)\s+{re.escape(name)}\b|{re.escape(name)}\s*=")
-    for index, line in enumerate(lines):
-        if not header.match(line):
-            continue
-        first = index
-        while first > 0 and lines[first - 1].startswith("@"):
-            first -= 1
-        last = index
-        for following in range(index + 1, len(lines)):
-            text = lines[following]
-            if not text.strip():
-                continue
-            if text[0] in " \t)]}":
-                last = following
-            else:
-                break
-        return first, last
-    return None
+    result = "\n".join([*lines[: first - 1], *definition.split("\n"), *lines[last:]])
+    try:
+        ast.parse(result)
+    except SyntaxError as error:
+        raise NoPlaceForSolution("the code would not be valid Python with the solution in it") from error
+    return result
+
+
+def _defines(node: ast.stmt, name: str) -> bool:
+    """Whether a top-level statement defines `name`: as a function, a class or a plain assignment."""
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return node.name == name
+    if isinstance(node, ast.Assign):
+        return any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
+    return False

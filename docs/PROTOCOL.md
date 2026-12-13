@@ -33,7 +33,7 @@ edit), so a tab that has its reply has also seen those events.
 | `keep_all_reviews` | | |
 | `undo`, `redo` | | |
 | `get_solution` | `id` | `source` (null if there is none) |
-| `apply_solution` | `id` | Replaces the cell's top-level definition of the exercise with the reference solution, the rest of the cell kept (code that does not parse is searched by its layout); a text answer goes into the cell's text field. `solution_not_placed` if there is nothing to replace. |
+| `apply_solution` | `id` | Replaces the cell's top-level definition of the exercise with the reference solution, the rest of the cell kept; a text answer goes into the cell's text field. Refused with `solution_not_placed`, the cell unchanged, unless Python's parser shows exactly what to replace: the code must parse and define the exercise once, on lines of its own. |
 | `reset_cell` | `id` | |
 | `run` | `ids` | |
 | `run_above` | `id` | |

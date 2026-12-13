@@ -365,7 +365,7 @@ async def test_a_solution_with_nothing_to_replace_is_refused_and_the_cell_kept(t
     attempt = '# %% exercise="double"\ndef twice(x):\n    return x *\n'
     lab = await Lab(tmp_path, text=attempt).start()
 
-    with pytest.raises(SolutionNotPlaced, match="no `double`"):
+    with pytest.raises(SolutionNotPlaced, match="not put in the cell: the code has a syntax error"):
         lab.session.apply_solution("c01")
     assert lab.cell("c01").source == "def twice(x):\n    return x *"
 
