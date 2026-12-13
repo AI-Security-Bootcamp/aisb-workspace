@@ -1,0 +1,328 @@
+// What this tab knows about the lab, and how each event changes it.
+//
+// The server owns the notebook. This state mirrors it, plus the little that is
+// local to the tab: edits typed here that the server has not confirmed yet, when
+// a run was seen to start, and the notice shown at the bottom of the page.
+// `reduce` is a pure function, so every rule in here can be unit-tested.
+
+import type { ConnectionStatus } from "./connection";
+import type {
+  Cell,
+  CellSourceEvent,
+  Diagnostics,
+  FieldValue,
+  KernelState,
+  ListedFile,
+  NotebookSnapshot,
+  Output,
+  OutputChange,
+  ServerEvent,
+} from "./protocol";
+
+/** One output of a cell. `key` stays the same while the output is appended to or replaced. */
+export interface OutputItem {
+  key: number;
+  output: Output;
+}
+
+export interface CellState extends Omit<Cell, "outputs"> {
+  outputs: OutputItem[];
+  /** When this tab saw the current run start (ms since the epoch); null if it did not see it. */
+  runStartedAt: number | null;
+  /** The source the server has. `source` is ahead of it while `unconfirmedSource` is set. */
+  serverSource: string;
+  /**
+   * Typing in this tab that the server has not confirmed yet. Until it has,
+   * the local text wins over what the server sends for this cell, so an echo of
+   * an earlier keystroke cannot overwrite what was typed after it.
+   */
+  unconfirmedSource: boolean;
+  /** The same for form fields, by field name: values set here and not confirmed yet. */
+  unconfirmedFields: Record<string, FieldValue>;
+}
+
+/** An `input()` call that is waiting for the participant. */
+export interface InputRequest {
+  cellId: string;
+  prompt: string;
+  password: boolean;
+}
+
+/** A short message at the bottom of the page. */
+export type Notice = { kind: "cell_deleted" } | { kind: "error"; message: string };
+
+/** Each cell's id and source, in order: enough to tell whether the lab file is up to date. */
+type FileContent = readonly (readonly [id: string, source: string])[];
+
+export interface WorkspaceState {
+  connection: ConnectionStatus;
+  /** False until the first snapshot arrives. */
+  loaded: boolean;
+  /** The server's name for this tab; edits it makes come back with this `origin`. */
+  tab: string;
+  title: string;
+  path: string;
+  cells: CellState[];
+  files: ListedFile[];
+  kernel: KernelState;
+  diagnostics: Diagnostics;
+  authoring: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  input: InputRequest | null;
+  notice: Notice | null;
+  /** What the lab file held when the server last wrote it. */
+  savedContent: FileContent;
+  nextOutputKey: number;
+}
+
+export type Action =
+  /** `at` is when the event arrived (ms since the epoch). */
+  | { type: "server"; event: ServerEvent; at: number }
+  | { type: "connection"; status: ConnectionStatus }
+  | { type: "local_source"; id: string; source: string }
+  | { type: "local_field"; id: string; name: string; value: FieldValue }
+  /** The server has dealt with every edit this tab sent for a cell's source (`field: null`) or form field. */
+  | { type: "confirmed"; id: string; field: string | null }
+  | { type: "input_answered" }
+  | { type: "notice"; notice: Notice | null };
+
+export const initialState: WorkspaceState = {
+  connection: "connecting",
+  loaded: false,
+  tab: "",
+  title: "",
+  path: "",
+  cells: [],
+  files: [],
+  kernel: { status: "starting", message: "" },
+  diagnostics: {},
+  authoring: false,
+  canUndo: false,
+  canRedo: false,
+  input: null,
+  notice: null,
+  savedContent: [],
+  nextOutputKey: 1,
+};
+
+export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
+  switch (action.type) {
+    case "server":
+      return applyEvent(state, action.event, action.at);
+    case "connection":
+      return { ...state, connection: action.status };
+    case "local_source":
+      return {
+        ...updateCell(state, action.id, () => ({ source: action.source, unconfirmedSource: true })),
+        notice: withoutUndoOffer(state.notice),
+      };
+    case "local_field":
+      return {
+        ...updateCell(state, action.id, (cell) => ({
+          unconfirmedFields: { ...cell.unconfirmedFields, [action.name]: action.value },
+        })),
+        notice: withoutUndoOffer(state.notice),
+      };
+    case "confirmed":
+      return updateCell(state, action.id, (cell) => {
+        if (action.field === null) return { unconfirmedSource: false };
+        const unconfirmedFields = { ...cell.unconfirmedFields };
+        delete unconfirmedFields[action.field];
+        return { unconfirmedFields };
+      });
+    case "input_answered":
+      return { ...state, input: null };
+    case "notice":
+      return { ...state, notice: action.notice };
+  }
+}
+
+// ---- selectors ----
+
+/** Whether anything is running or waiting to run. */
+export function isRunning(state: WorkspaceState): boolean {
+  return state.kernel.status === "busy" || state.cells.some((cell) => cell.status !== "idle");
+}
+
+/** Whether the lab differs from what the server last wrote to the lab file. */
+export function hasUnsavedChanges(state: WorkspaceState): boolean {
+  const saved = state.savedContent;
+  return (
+    state.cells.length !== saved.length ||
+    state.cells.some((cell, index) => cell.id !== saved[index][0] || cell.source !== saved[index][1])
+  );
+}
+
+/** The value a form field shows: what was set in this tab if that is still unconfirmed, else the server's. */
+export function fieldValue(cell: CellState, name: string, serverValue: FieldValue): FieldValue {
+  return name in cell.unconfirmedFields ? cell.unconfirmedFields[name] : serverValue;
+}
+
+// ---- server events ----
+
+function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): WorkspaceState {
+  switch (event.type) {
+    case "init":
+      return {
+        ...adoptSnapshot(state, event),
+        tab: event.tab,
+        loaded: true,
+        // Nothing says whether the file is up to date when a tab connects: assume it
+        // holds what the server has. If a save is still due, a `saved` event follows.
+        savedContent: event.cells.map((cell) => [cell.id, cell.source] as const),
+      };
+    case "notebook":
+      return adoptSnapshot(state, event);
+    case "cell_source":
+      return {
+        ...updateCell(state, event.id, (cell) => withServerSource(cell, event, event.origin === state.tab)),
+        canUndo: event.can_undo,
+        canRedo: event.can_redo,
+        notice: withoutUndoOffer(state.notice),
+      };
+    case "cell_run": {
+      const next = updateCell(state, event.id, (cell) => ({
+        status: event.status,
+        execution_count: event.execution_count,
+        executed_source: event.executed_source,
+        run_ok: event.run_ok,
+        run_by: event.run_by,
+        runStartedAt: event.status !== "running" ? null : cell.status === "running" ? cell.runStartedAt : at,
+      }));
+      // A cell that is no longer running cannot be waiting for input.
+      const inputOver = state.input?.cellId === event.id && event.status !== "running";
+      return inputOver ? { ...next, input: null } : next;
+    }
+    case "cell_output": {
+      let nextOutputKey = state.nextOutputKey;
+      const next = updateCell(state, event.id, (cell) => {
+        const applied = applyOutputChanges(cell.outputs, event.changes, nextOutputKey);
+        nextOutputKey = applied.nextKey;
+        return { outputs: applied.outputs };
+      });
+      return { ...next, nextOutputKey };
+    }
+    case "input_request":
+      return { ...state, input: { cellId: event.id, prompt: event.prompt, password: event.password } };
+    case "kernel":
+      return { ...state, kernel: { status: event.status, message: event.message } };
+    case "diagnostics":
+      return { ...state, diagnostics: event.diagnostics };
+    case "saved":
+      return { ...state, savedContent: state.cells.map((cell) => [cell.id, cell.serverSource] as const) };
+  }
+}
+
+/** Apply `cell_output` changes in order. Unchanged outputs keep their identity, so they are not redrawn. */
+export function applyOutputChanges(
+  outputs: OutputItem[],
+  changes: OutputChange[],
+  nextKey: number,
+): { outputs: OutputItem[]; nextKey: number } {
+  let result = outputs;
+  for (const change of changes) {
+    if (change.kind === "clear") {
+      result = [];
+    } else if (change.kind === "append") {
+      result = [...result, { key: nextKey++, output: change.output }];
+    } else {
+      const current = result[change.index];
+      if (current === undefined) continue; // not an output we know of: the next snapshot will put it right
+      let output: Output;
+      if (change.kind === "replace") output = change.output;
+      else if (current.output.output_type === "stream")
+        output = { ...current.output, text: current.output.text + change.text };
+      else continue;
+      result = result.with(change.index, { key: current.key, output });
+    }
+  }
+  return { outputs: result, nextKey };
+}
+
+function withServerSource(cell: CellState, event: CellSourceEvent, fromThisTab: boolean): Partial<CellState> {
+  // An echo of this tab's own typing may be older than what the editor shows by now.
+  const keepLocal = fromThisTab && cell.unconfirmedSource;
+  return {
+    source: keepLocal ? cell.source : event.source,
+    serverSource: event.source,
+    review_baseline: event.review_baseline,
+    form: event.form,
+    unconfirmedSource: keepLocal,
+    // Someone else's edit replaces whatever this tab had not got through yet.
+    unconfirmedFields: fromThisTab ? cell.unconfirmedFields : {},
+  };
+}
+
+/** Replace the notebook with the server's snapshot, keeping what is local to this tab. */
+function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot): WorkspaceState {
+  const previous = new Map(state.cells.map((cell) => [cell.id, cell]));
+  let nextOutputKey = state.nextOutputKey;
+
+  const cells = snapshot.cells.map((cell): CellState => {
+    const before = previous.get(cell.id);
+    // Unconfirmed edits survive only if the server still has the text they were made on.
+    const keepLocal = before !== undefined && before.serverSource === cell.source;
+    const outputs = cell.outputs.map((output, index): OutputItem => {
+      const known = before?.outputs[index];
+      if (known === undefined || known.output.output_type !== output.output_type) {
+        return { key: nextOutputKey++, output };
+      }
+      // The same output object means nothing to redraw (plots would flicker, scripts would run again).
+      return sameJson(known.output, output) ? known : { key: known.key, output };
+    });
+    return {
+      ...cell,
+      source: keepLocal && before.unconfirmedSource ? before.source : cell.source,
+      serverSource: cell.source,
+      unconfirmedSource: keepLocal && before.unconfirmedSource,
+      unconfirmedFields: keepLocal ? before.unconfirmedFields : {},
+      outputs,
+      runStartedAt: cell.status === "running" && before?.status === "running" ? before.runStartedAt : null,
+    };
+  });
+
+  let input: InputRequest | null = null;
+  if (snapshot.input_cell !== null) {
+    // A snapshot names the waiting cell but not its prompt; keep the prompt if we saw the request.
+    input =
+      state.input?.cellId === snapshot.input_cell
+        ? state.input
+        : { cellId: snapshot.input_cell, prompt: "", password: false };
+  }
+
+  return {
+    ...state,
+    title: snapshot.title,
+    path: snapshot.path,
+    cells,
+    files: snapshot.files,
+    kernel: snapshot.kernel,
+    diagnostics: snapshot.diagnostics,
+    authoring: snapshot.authoring,
+    canUndo: snapshot.can_undo,
+    canRedo: snapshot.can_redo,
+    input,
+    notice: withoutUndoOffer(state.notice),
+    nextOutputKey,
+  };
+}
+
+// ---- helpers ----
+
+function updateCell(
+  state: WorkspaceState,
+  id: string,
+  change: (cell: CellState) => Partial<CellState>,
+): WorkspaceState {
+  return { ...state, cells: state.cells.map((cell) => (cell.id === id ? { ...cell, ...change(cell) } : cell)) };
+}
+
+/** "Deleted — Undo" only holds while the deletion is the latest change. */
+function withoutUndoOffer(notice: Notice | null): Notice | null {
+  return notice?.kind === "cell_deleted" ? null : notice;
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}

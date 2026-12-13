@@ -1,0 +1,138 @@
+/* Form cells: fields that stand in for values in the cell's code. */
+
+.form {
+  padding: 2px 14px 4px;
+  container-type: inline-size;
+}
+
+.code-frame > .form:first-child {
+  padding-top: 12px;
+}
+
+.form-description {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.form-problem {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: var(--stale-soft);
+  color: var(--stale);
+  font-size: 13px;
+}
+
+.form-fields {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+/* Label on the left, control on the right; in a narrow cell the control drops below. */
+.field {
+  display: grid;
+  grid-template-columns: minmax(110px, 190px) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+}
+
+/* A long text gets the full width, under its label. */
+.field-text {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (max-width: 460px) {
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.field-label {
+  overflow: hidden;
+  color: var(--muted);
+  font: 12.5px var(--mono);
+  text-overflow: ellipsis;
+}
+
+.field-input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg);
+  font-size: 13.5px;
+}
+
+.field-input:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.field-input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+select.field-input {
+  width: auto;
+  max-width: 100%;
+  justify-self: start;
+}
+
+.field-input.numeric {
+  width: 9em;
+}
+
+textarea.field-input {
+  display: block;
+  min-height: 6.5em;
+  max-height: 60vh;
+  resize: vertical;
+  font: 13px/1.55 var(--mono);
+}
+
+.field input[type="checkbox"] {
+  justify-self: start;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.field-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.field-slider-row input[type="range"] {
+  flex: 1;
+  max-width: 320px;
+  accent-color: var(--accent);
+}
+
+.field-slider-value {
+  min-width: 3em;
+  font: 13px var(--mono);
+}
+
+.field-problem {
+  grid-column: 2;
+  color: var(--error);
+  font-size: 12px;
+}
+
+.form-run {
+  padding: 10px 14px 12px;
+}
+
+.form-run ~ .editor {
+  border-top: 1px solid var(--border);
+}

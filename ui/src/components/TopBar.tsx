@@ -1,0 +1,116 @@
+import { useState } from "react";
+import { useWorkspace } from "../context";
+import { FilesMenu } from "../files/FilesMenu";
+import { OutlineMenu } from "../outline/OutlineMenu";
+import type { KernelStatus } from "../protocol";
+import { hasUnsavedChanges, isRunning, type WorkspaceState } from "../store";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { Icon } from "../ui/Icon";
+import { IconButton } from "../ui/IconButton";
+
+// "Python" rather than "kernel": the word a participant new to notebooks already knows.
+const KERNEL_LABELS: Record<KernelStatus, string> = {
+  starting: "Python starting…",
+  idle: "Python ready",
+  busy: "Python running",
+  restarting: "Python restarting…",
+  failed: "Python failed",
+};
+
+/** The bar across the top: what lab this is, whether it is saved, and the lab-wide actions. */
+export function TopBar({ state }: { state: WorkspaceState }) {
+  const workspace = useWorkspace();
+  const [confirmingRestart, setConfirmingRestart] = useState(false);
+  const connected = state.connection === "open";
+  const canRun = connected && state.kernel.status !== "failed";
+
+  return (
+    <header className="topbar">
+      <h1 className="title" title={state.path}>
+        {state.title}
+      </h1>
+      <SavedState state={state} />
+      <IconButton
+        icon="undo"
+        label="Undo the last change to the lab (Ctrl+Z)"
+        disabled={!state.canUndo || !connected}
+        onClick={() => workspace.undo()}
+      />
+      <IconButton
+        icon="redo"
+        label="Redo (Ctrl+Shift+Z)"
+        disabled={!state.canRedo || !connected}
+        onClick={() => workspace.redo()}
+      />
+
+      <span className="spacer" />
+
+      {/* Without a connection the last known state would be a guess. */}
+      <span
+        className={connected ? `kernel ${state.kernel.status}` : "kernel disconnected"}
+        title="The Python process (the “kernel”) that runs this lab's code and keeps its variables."
+      >
+        <span className="dot" /> {connected ? KERNEL_LABELS[state.kernel.status] : "Not connected"}
+      </span>
+      {isRunning(state) ? (
+        <button
+          type="button"
+          className="button"
+          title="Stop what is running"
+          disabled={!connected}
+          onClick={() => workspace.interrupt()}
+        >
+          <Icon name="stop" size={13} /> Interrupt
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="button"
+          title="Run every code cell, from top to bottom"
+          disabled={!canRun}
+          onClick={() => workspace.runAll()}
+        >
+          <Icon name="playAll" size={13} /> Run all
+        </button>
+      )}
+      <button
+        type="button"
+        className="button"
+        title="Restart Python: clears all variables and outputs"
+        disabled={!connected}
+        onClick={() => setConfirmingRestart(true)}
+      >
+        <Icon name="restart" size={14} /> Restart
+      </button>
+      <OutlineMenu cells={state.cells} />
+      <FilesMenu files={state.files} />
+
+      {confirmingRestart && (
+        <ConfirmDialog
+          title="Restart Python?"
+          confirmLabel="Restart"
+          onCancel={() => setConfirmingRestart(false)}
+          onConfirm={() => {
+            setConfirmingRestart(false);
+            workspace.restart();
+          }}
+        >
+          <p>
+            Anything that is running stops, and all variables and outputs are cleared. Your code and notes are kept; run
+            the cells again to get the outputs back.
+          </p>
+        </ConfirmDialog>
+      )}
+    </header>
+  );
+}
+
+function SavedState({ state }: { state: WorkspaceState }) {
+  const unsaved = hasUnsavedChanges(state);
+  const label = !unsaved ? "Saved" : state.connection === "open" ? "Saving…" : "Not saved";
+  return (
+    <span className="saved" title={`Your work is saved automatically to ${state.path}`}>
+      {label}
+    </span>
+  );
+}

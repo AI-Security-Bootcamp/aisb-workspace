@@ -1,0 +1,167 @@
+# ---
+# aisb:
+#   title: "Workspace demo: every kind of cell"
+#   solutions: demo_solution.py
+#   files:
+#     - demo_utils.py
+# ---
+
+# %% [markdown]
+# # Workspace demo
+#
+# A small lab that uses every kind of cell and output Workspace knows, built around a toy attack
+# detector. It runs offline. Use it to try the interface, or to check a change to it.
+#
+# ![A sample gets a score from the detector and is flagged above a threshold](resources/detector.svg)
+#
+# | Part | What it shows |
+# |---|---|
+# | Setup | A cell whose code starts hidden |
+# | Detector settings | A form: fields that rewrite values in the code |
+# | Exercise | A failing test, and a reference solution in the cell's ⋯ menu |
+# | Outputs | Plots, tables, math, HTML, live updates, long output, errors, `input()` |
+#
+# The helpers live in [demo_utils.py](demo_utils.py); the test for the exercise starts at
+# [line 28](demo_utils.py#L28). With precision $P = \frac{TP}{TP + FP}$ and recall
+# $R = \frac{TP}{TP + FN}$, the exercise below asks for both.
+#
+# <details>
+# <summary>Hint: what do the colours on the left of a cell mean?</summary>
+#
+# The rail on a code cell's left edge and the word in its margin show whether the cell has run:
+# green for *ran*, red for *error*, dashed amber for *edited since it last ran*.
+#
+# </details>
+
+# %% Setup hide_code=true
+import sys
+import time
+
+import matplotlib.pyplot as plt
+from demo_utils import describe, make_scores, test_precision_recall
+from IPython.display import HTML, JSON, Markdown, Math, display
+
+print("Setup done: helpers imported.")
+
+# %% [markdown]
+# ## Detector settings
+#
+# The next cell is a form. Change a field, then choose **Show code** to see the same value in the code.
+
+# %% Detector settings hide_code=true
+# @markdown Describe the detector and generate its scores. Run the cell after changing a field.
+MONITOR_PROMPT = """You are a security monitor.
+
+Rate from 0 to 1 how likely the sample is to be an attack.
+Answer with the number only."""  # @param {type: "text"}
+run_name = "baseline"  # @param {type: "string"}
+samples = 200  # @param {type: "integer"}
+noise = 0.2  # @param {type: "number"}
+threshold = 0.5  # @param {type: "slider", min: 0, max: 1, step: 0.05}
+shuffle = True  # @param {type: "boolean"}
+model = "small"  # @param ["small", "medium", "large"]
+dataset = "toy-v1"  # @param ["toy-v1", "toy-v2"] {allow-input: true}
+
+scores, labels = make_scores(samples, noise, seed=1 if shuffle else 0)
+print(f"Run {run_name!r}: model={model} dataset={dataset} threshold={threshold}")
+print(f"Prompt: {len(MONITOR_PROMPT.splitlines())} lines, {len(MONITOR_PROMPT)} characters")
+print(describe("scores", scores))
+
+# %% [markdown]
+# ## Exercise: precision and recall
+#
+# Implement `precision_recall`. A sample is flagged when its score is at least `threshold`.
+# The cell ends by running the test, which fails until the function is implemented.
+
+
+# %% exercise="precision_recall"
+def precision_recall(scores: list[float], labels: list[int], threshold: float) -> tuple[float, float]:
+    """Precision and recall of flagging every sample whose score is at least `threshold`.
+
+    Returns (precision, recall). Either is 0.0 when its denominator is zero.
+    """
+    # TODO: count the true positives, then divide by the number of flagged
+    # samples (precision) and by the number of real attacks (recall).
+    pass
+
+
+test_precision_recall(precision_recall)
+
+# %% [markdown] editable=true
+# **Your notes.** This text cell is yours: click it to edit. What does raising the threshold do
+# to precision, and to recall?
+
+# %% [markdown]
+# ## Outputs
+#
+# Each cell below produces one kind of output.
+
+# %% A plot
+figure, axis = plt.subplots(figsize=(5, 2.5))
+axis.hist(
+    [s for s, label in zip(scores, labels, strict=True) if label == 0], bins=20, alpha=0.6, label="benign"
+)
+axis.hist(
+    [s for s, label in zip(scores, labels, strict=True) if label == 1], bins=20, alpha=0.6, label="attack"
+)
+axis.axvline(threshold, color="black", linestyle="--", label="threshold")
+axis.set_xlabel("detector score")
+axis.legend()
+plt.show()
+
+# %% A table, as HTML
+rows = "".join(
+    f"<tr><td>{index}</td><td>{score:.3f}</td><td>{'attack' if label else 'benign'}</td></tr>"
+    for index, (score, label) in enumerate(zip(scores[:5], labels[:5], strict=True))
+)
+HTML(f"<table><tr><th>sample</th><th>score</th><th>label</th></tr>{rows}</table>")
+
+# %% Math, Markdown and JSON
+display(Math(r"F_1 = 2 \cdot \frac{P \cdot R}{P + R}"))
+display(Markdown("Markdown output with **bold** text and inline math $e^{i\\pi} + 1 = 0$."))
+JSON(
+    {
+        "run": run_name,
+        "model": model,
+        "settings": {"samples": samples, "noise": noise, "threshold": threshold},
+    }
+)
+
+# %% HTML with a script
+HTML("""
+<div id="demo-script-target">The script in this output has not run.</div>
+<script>
+  document.getElementById("demo-script-target").textContent = "A script in this output wrote this line.";
+</script>
+""")
+
+# %% A display that a later cell updates
+status = display(HTML("<b>Status:</b> waiting for the next cell to run"), display_id=True)
+
+# %%
+status.update(HTML("<b>Status:</b> updated by the cell below"))
+print("Updated the output of the cell above.")
+
+# %% A progress bar and coloured text
+for step in range(1, 31):
+    sys.stdout.write(f"\r[{'#' * step}{'.' * (30 - step)}] {step}/30")
+    sys.stdout.flush()
+    time.sleep(0.1)
+print("\n\x1b[32mdone\x1b[0m, with \x1b[31mred\x1b[0m and \x1b[1mbold\x1b[0m text; stderr follows")
+print("a warning printed to stderr", file=sys.stderr)
+
+# %% A long output
+for index, score in enumerate(scores):
+    print(f"sample {index:3d}  score {score:.3f}  {'#' * round(score * 40)}")
+
+
+# %% An error
+def flag_rate(flagged: int, total: int) -> float:
+    return flagged / total
+
+
+flag_rate(3, 0)
+
+# %% A question for the participant
+answer = input("Which threshold would you deploy? ")
+print(f"You chose {answer}.")

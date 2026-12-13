@@ -1,0 +1,380 @@
+/* A cell: the run state in its left margin, its body, and its toolbar. */
+
+.cell {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--gutter-width) minmax(0, 1fr);
+  scroll-margin: 12px 0;
+  border-radius: 10px;
+}
+
+.cell-body {
+  min-width: 0;
+  padding: 3px 0;
+}
+
+/* ---- the margin: run state and run button ---- */
+
+.cell-gutter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  padding: 7px 9px 0 0;
+  user-select: none;
+}
+
+.run-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--faint);
+}
+
+.run-button:hover {
+  background: var(--accent-soft);
+}
+
+/* The button shows the cell's run state; hovering the cell turns it into
+   "play" (or "stop" while the cell runs). */
+.run-button .run-glyph,
+.run-button .run-action {
+  display: grid;
+  place-items: center;
+}
+
+.run-button .run-action {
+  display: none;
+  color: var(--accent);
+}
+
+.cell:hover .run-button .run-action,
+.run-button:focus-visible .run-action {
+  display: grid;
+}
+
+.cell:hover .run-button .run-glyph,
+.run-button:focus-visible .run-glyph {
+  display: none;
+}
+
+.run-label {
+  max-width: calc(var(--gutter-width) - 6px);
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.15;
+  text-align: right;
+}
+
+/* Run state at a glance: the glyph and word take the state's colour, and so
+   does a rail on the left edge of the code. */
+.cell.code .code-frame {
+  border-left-width: 3px;
+}
+
+.run-queued .run-glyph,
+.run-queued .run-label,
+.run-running .run-label,
+.run-control-state.run-queued,
+.run-control-state.run-running {
+  color: var(--accent);
+}
+
+.cell.run-queued .code-frame {
+  border-left-color: var(--accent);
+  border-left-style: dashed;
+}
+
+.cell.run-running .code-frame {
+  border-left-color: var(--accent);
+}
+
+.run-ok .run-glyph,
+.run-ok .run-label,
+.run-control-state.run-ok {
+  color: var(--ok);
+}
+
+.cell.run-ok .code-frame {
+  border-left-color: var(--ok);
+}
+
+.run-error .run-glyph,
+.run-error .run-label,
+.run-control-state.run-error {
+  color: var(--error);
+}
+
+.cell.run-error .code-frame {
+  border-left-color: var(--error);
+}
+
+.run-edited .run-glyph,
+.run-edited .run-label,
+.run-control-state.run-edited {
+  color: var(--stale);
+}
+
+.cell.run-edited .code-frame {
+  border-left-color: var(--stale);
+  border-left-style: dashed;
+}
+
+/* ---- the code ---- */
+
+.code-frame {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  overflow: hidden;
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+
+/* Only the three plain sides light up, so the rail keeps showing the run state. */
+.code-frame:focus-within {
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  border-bottom-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* The line above hidden code or a form: title, run state, "Show code". */
+.code-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-height: 40px;
+  padding: 6px 8px 6px 14px;
+}
+
+.code-title {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.code-header > .link {
+  color: var(--muted);
+}
+
+.code-header ~ .editor {
+  border-top: 1px solid var(--border);
+}
+
+.run-control {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.run-control-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* ---- toolbar ---- */
+
+.cell-toolbar {
+  position: absolute;
+  top: -21px;
+  right: 10px;
+  z-index: 2;
+  display: none;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.cell:hover > .cell-toolbar,
+.cell:focus-within > .cell-toolbar,
+/* An open menu keeps its toolbar, wherever the pointer goes. */
+.cell-toolbar:has([aria-expanded="true"]) {
+  display: flex;
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.tool:hover:not(:disabled) {
+  background: var(--sunken);
+  color: var(--text);
+}
+
+.tool.text {
+  padding: 0 8px;
+}
+
+/* ---- the strip between cells that adds a cell ---- */
+
+.add-cell {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  height: 14px;
+  margin-left: var(--gutter-width);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.add-cell:hover,
+.add-cell:focus-within {
+  opacity: 1;
+}
+
+.add-cell button {
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  margin-top: -3px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.add-cell button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ---- text cells the participant can edit ---- */
+
+.markdown-editable {
+  min-height: 34px;
+  border: 1px dashed transparent;
+  border-radius: 9px;
+  cursor: text;
+}
+
+.markdown-editable:hover,
+.markdown-editable:focus-visible {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.markdown-empty {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.markdown-editor {
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.markdown-editor-hint {
+  padding: 3px 12px 5px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+/* ---- reference solution ---- */
+
+.solution {
+  margin-top: 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+
+.solution-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.solution-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 12px;
+  color: var(--muted);
+}
+
+.solution-label {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.solution .code-block {
+  max-height: 420px;
+  margin: 0;
+  border: none;
+  border-top: 1px dashed var(--border-strong);
+  border-radius: 0;
+}
+
+.solution-missing {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ---- the box that answers input() ---- */
+
+.input-prompt {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 6px 0 2px;
+  padding: 8px 12px 10px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--accent-soft);
+}
+
+.input-prompt label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.input-prompt-text {
+  font: 12.5px/1.5 var(--mono);
+  white-space: pre-wrap;
+}

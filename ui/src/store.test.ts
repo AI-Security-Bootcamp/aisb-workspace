@@ -1,0 +1,494 @@
+import { describe, expect, it } from "vitest";
+import type { Cell, CellSourceEvent, Form, FormField, InitEvent, Output, OutputChange, ServerEvent } from "./protocol";
+import {
+  type Action,
+  applyOutputChanges,
+  fieldValue,
+  hasUnsavedChanges,
+  initialState,
+  isRunning,
+  reduce,
+  type WorkspaceState,
+} from "./store";
+
+// ---- building blocks ----
+
+const TAB = "tab1";
+
+function cell(id: string, fields: Partial<Cell> = {}): Cell {
+  return {
+    id,
+    cell_type: "code",
+    source: "",
+    title: "",
+    options: {},
+    locked: false,
+    review_baseline: null,
+    form: null,
+    has_solution: false,
+    status: "idle",
+    outputs: [],
+    execution_count: null,
+    executed_source: null,
+    run_ok: null,
+    run_by: null,
+    ...fields,
+  };
+}
+
+function init(cells: Cell[], fields: Partial<InitEvent> = {}): InitEvent {
+  return {
+    type: "init",
+    tab: TAB,
+    title: "Lab",
+    path: "lab_answers.py",
+    cells,
+    files: [],
+    kernel: { status: "idle", message: "" },
+    diagnostics: {},
+    authoring: false,
+    can_undo: false,
+    can_redo: false,
+    input_cell: null,
+    ...fields,
+  };
+}
+
+const LOCAL_ACTIONS = new Set(["connection", "local_source", "local_field", "confirmed", "input_answered", "notice"]);
+
+/** Apply server events (each a second after the one before) and local actions, in order. */
+function after(state: WorkspaceState, ...steps: (ServerEvent | Action)[]): WorkspaceState {
+  let at = 0;
+  return steps.reduce<WorkspaceState>((current, step) => {
+    const action = LOCAL_ACTIONS.has(step.type)
+      ? (step as Action)
+      : ({ type: "server", event: step as ServerEvent, at: (at += 1000) } as const);
+    return reduce(current, action);
+  }, state);
+}
+
+function opened(...cells: Cell[]): WorkspaceState {
+  return after(initialState, init(cells));
+}
+
+function sourceEvent(id: string, source: string, fields: Partial<CellSourceEvent> = {}): CellSourceEvent {
+  return {
+    type: "cell_source",
+    id,
+    source,
+    review_baseline: null,
+    form: null,
+    actor: "participant",
+    origin: TAB,
+    can_undo: true,
+    can_redo: false,
+    ...fields,
+  };
+}
+
+const text = (name: "stdout" | "stderr", content: string): Output => ({ output_type: "stream", name, text: content });
+const html = (content: string): Output => ({
+  output_type: "display_data",
+  data: { "text/html": content },
+  metadata: {},
+});
+
+function outputsAfter(state: WorkspaceState, id: string, changes: OutputChange[]) {
+  return after(state, { type: "cell_output", id, changes }).cells.find((c) => c.id === id)!.outputs;
+}
+
+// ---- snapshots ----
+
+describe("init", () => {
+  it("fills the state from the snapshot and remembers the tab's id", () => {
+    const state = after(
+      initialState,
+      init([cell("c01", { source: "print(1)" })], {
+        title: "Day 2",
+        can_undo: true,
+        kernel: { status: "failed", message: "no ipykernel" },
+      }),
+    );
+
+    expect(state).toMatchObject({
+      loaded: true,
+      tab: TAB,
+      title: "Day 2",
+      canUndo: true,
+      kernel: { status: "failed", message: "no ipykernel" },
+    });
+    expect(state.cells.map((c) => [c.id, c.source])).toEqual([["c01", "print(1)"]]);
+  });
+
+  it("shows a waiting input() even though the snapshot does not carry its prompt", () => {
+    const state = after(initialState, init([cell("c01", { status: "running" })], { input_cell: "c01" }));
+
+    expect(state.input).toEqual({ cellId: "c01", prompt: "", password: false });
+  });
+});
+
+describe("notebook", () => {
+  it("replaces the cells with the server's list", () => {
+    const state = after(opened(cell("c01"), cell("c02")), { ...init([cell("c02"), cell("c03")]), type: "notebook" });
+
+    expect(state.cells.map((c) => c.id)).toEqual(["c02", "c03"]);
+  });
+
+  it("keeps outputs that did not change as the same objects, so they are not redrawn", () => {
+    const outputs = [html("<b>plot</b>"), text("stdout", "done\n")];
+    const before = opened(cell("c01", { outputs }), cell("c02"));
+
+    const state = after(before, {
+      ...init([cell("c02"), cell("c01", { outputs: structuredClone(outputs) })]),
+      type: "notebook",
+    });
+
+    expect(state.cells[1].outputs[0]).toBe(before.cells[0].outputs[0]);
+    expect(state.cells[1].outputs[1]).toBe(before.cells[0].outputs[1]);
+  });
+
+  it("gives outputs it has not seen new keys", () => {
+    const before = opened(cell("c01", { outputs: [text("stdout", "a")] }));
+
+    const state = after(before, {
+      ...init([cell("c01", { outputs: [html("x"), text("stdout", "b")] })]),
+      type: "notebook",
+    });
+
+    const keys = state.cells[0].outputs.map((item) => item.key);
+    expect(new Set([...keys, before.cells[0].outputs[0].key]).size).toBe(3);
+  });
+
+  it("keeps the prompt of an input() request it already knows", () => {
+    const request: ServerEvent = { type: "input_request", id: "c01", prompt: "Name? ", password: true };
+    const state = after(opened(cell("c01", { status: "running" })), request, {
+      ...init([cell("c01", { status: "running" })], { input_cell: "c01" }),
+      type: "notebook",
+    });
+
+    expect(state.input).toEqual({ cellId: "c01", prompt: "Name? ", password: true });
+  });
+});
+
+// ---- source edits and their echo ----
+
+describe("cell_source", () => {
+  it("applies an edit made elsewhere", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      sourceEvent("c01", "b", { origin: "tab2", review_baseline: "a" }),
+    );
+
+    expect(state.cells[0]).toMatchObject({ source: "b", review_baseline: "a" });
+    expect(state.canUndo).toBe(true);
+  });
+
+  it("ignores the echo of this tab's own typing, which may be older than the editor", () => {
+    const state = after(
+      opened(cell("c01", { source: "" })),
+      { type: "local_source", id: "c01", source: "pri" },
+      { type: "local_source", id: "c01", source: "print" },
+      sourceEvent("c01", "pri"),
+    );
+
+    expect(state.cells[0].source).toBe("print");
+  });
+
+  it("still takes the form and undo state from its own echo", () => {
+    const form: Form = { title: "", description: "", fields: [] };
+    const state = after(
+      opened(cell("c01")),
+      { type: "local_source", id: "c01", source: "x = 1  # @param" },
+      sourceEvent("c01", "x = 1  # @param", { form, can_undo: true }),
+    );
+
+    expect(state.cells[0].form).toBe(form);
+    expect(state.canUndo).toBe(true);
+  });
+
+  it("applies its own echo when nothing typed is waiting: a form field rewrote the code", () => {
+    const state = after(opened(cell("c01", { source: "x = 1  # @param" })), sourceEvent("c01", "x = 2  # @param"));
+
+    expect(state.cells[0].source).toBe("x = 2  # @param");
+  });
+
+  it("applies its own echo again once the server has confirmed the typing", () => {
+    const state = after(
+      opened(cell("c01")),
+      { type: "local_source", id: "c01", source: "x = 1" },
+      sourceEvent("c01", "x = 1"),
+      { type: "confirmed", id: "c01", field: null },
+      sourceEvent("c01", "x = 5"),
+    );
+
+    expect(state.cells[0].source).toBe("x = 5");
+  });
+
+  it("lets someone else's edit replace typing that has not got through", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "ab" },
+      sourceEvent("c01", "rewritten", { origin: null, actor: "assistant" }),
+      sourceEvent("c01", "rewritten again"),
+    );
+
+    expect(state.cells[0].source).toBe("rewritten again");
+  });
+});
+
+describe("unconfirmed edits across snapshots", () => {
+  it("keeps typing when the server still has the text it was typed on", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "ab" },
+      { ...init([cell("c01", { source: "a" }), cell("c02")]), type: "notebook" },
+    );
+
+    expect(state.cells[0]).toMatchObject({ source: "ab", unconfirmedSource: true });
+  });
+
+  it("drops typing when the cell changed underneath it (an undo, or a restarted server)", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "ab" },
+      init([cell("c01", { source: "something else" })]),
+    );
+
+    expect(state.cells[0]).toMatchObject({ source: "something else", unconfirmedSource: false });
+  });
+});
+
+describe("form fields", () => {
+  const threshold: FormField = {
+    name: "threshold",
+    type: "number",
+    value: 0.5,
+    options: [],
+    allow_input: false,
+    min: null,
+    max: null,
+    step: null,
+  };
+  const form: Form = { title: "", description: "", fields: [threshold] };
+
+  it("shows the value set here until the server confirms it, then the server's", () => {
+    const edited = after(opened(cell("c01", { form })), {
+      type: "local_field",
+      id: "c01",
+      name: "threshold",
+      value: 0.75,
+    });
+    expect(fieldValue(edited.cells[0], "threshold", 0.5)).toBe(0.75);
+
+    // An echo of an earlier value must not move the field the participant is in.
+    const echoed = after(edited, sourceEvent("c01", "threshold = 0.7", { form }));
+    expect(fieldValue(echoed.cells[0], "threshold", 0.7)).toBe(0.75);
+
+    const confirmed = after(echoed, { type: "confirmed", id: "c01", field: "threshold" });
+    expect(fieldValue(confirmed.cells[0], "threshold", 0.7)).toBe(0.7);
+  });
+
+  it("gives way to an edit made elsewhere", () => {
+    const state = after(
+      opened(cell("c01", { form })),
+      { type: "local_field", id: "c01", name: "threshold", value: 0.75 },
+      sourceEvent("c01", "threshold = 0.1", { form, origin: null, actor: "assistant" }),
+    );
+
+    expect(fieldValue(state.cells[0], "threshold", 0.1)).toBe(0.1);
+  });
+});
+
+// ---- runs ----
+
+describe("cell_run", () => {
+  const run = (fields: Partial<Extract<ServerEvent, { type: "cell_run" }>>): ServerEvent => ({
+    type: "cell_run",
+    id: "c01",
+    status: "idle",
+    execution_count: null,
+    executed_source: null,
+    run_ok: null,
+    run_by: "participant",
+    ...fields,
+  });
+
+  it("follows a cell from queued through running to finished", () => {
+    const queued = after(opened(cell("c01", { source: "1/0" })), run({ status: "queued" }));
+    expect(queued.cells[0]).toMatchObject({ status: "queued", runStartedAt: null });
+    expect(isRunning(queued)).toBe(true);
+
+    const running = after(queued, run({ status: "running", executed_source: "1/0" }));
+    expect(running.cells[0].status).toBe("running");
+    expect(running.cells[0].runStartedAt).not.toBeNull();
+
+    const finished = after(running, run({ status: "idle", executed_source: "1/0", execution_count: 3, run_ok: false }));
+    expect(finished.cells[0]).toMatchObject({ status: "idle", execution_count: 3, run_ok: false, runStartedAt: null });
+    expect(isRunning(finished)).toBe(false);
+  });
+
+  it("keeps the start time when a running cell reports again", () => {
+    const running = after(opened(cell("c01")), run({ status: "running" }));
+    const again = after(running, run({ status: "running", execution_count: 1 }));
+
+    expect(again.cells[0].runStartedAt).toBe(running.cells[0].runStartedAt);
+  });
+
+  it("closes the input prompt when its cell stops running", () => {
+    const state = after(
+      opened(cell("c01")),
+      run({ status: "running" }),
+      { type: "input_request", id: "c01", prompt: "?", password: false },
+      run({ status: "idle", run_ok: false }),
+    );
+
+    expect(state.input).toBeNull();
+  });
+});
+
+// ---- outputs ----
+
+describe("cell_output", () => {
+  const start = opened(cell("c01", { outputs: [html("<b>one</b>"), text("stdout", "a")] }), cell("c02"));
+  const [first, second] = start.cells[0].outputs;
+
+  it("append adds an output with a key of its own and leaves the others untouched", () => {
+    const outputs = outputsAfter(start, "c01", [{ kind: "append", output: text("stderr", "warning") }]);
+
+    expect(outputs.slice(0, 2)).toEqual([first, second]);
+    expect(outputs[0]).toBe(first);
+    expect(outputs[2].output).toEqual(text("stderr", "warning"));
+    expect([first.key, second.key]).not.toContain(outputs[2].key);
+  });
+
+  it("append_text extends one stream output in place", () => {
+    const outputs = outputsAfter(start, "c01", [{ kind: "append_text", index: 1, text: "b\n" }]);
+
+    expect(outputs[1]).toEqual({ key: second.key, output: text("stdout", "ab\n") });
+    expect(outputs[0]).toBe(first);
+  });
+
+  it("replace swaps one output and keeps its key, so it is updated rather than redrawn", () => {
+    const outputs = outputsAfter(start, "c01", [{ kind: "replace", index: 0, output: html("<b>two</b>") }]);
+
+    expect(outputs[0]).toEqual({ key: first.key, output: html("<b>two</b>") });
+    expect(outputs[1]).toBe(second);
+  });
+
+  it("clear removes everything", () => {
+    expect(outputsAfter(start, "c01", [{ kind: "clear" }])).toEqual([]);
+  });
+
+  it("applies the changes of one event in order", () => {
+    const outputs = outputsAfter(start, "c01", [
+      { kind: "clear" },
+      { kind: "append", output: text("stdout", "1") },
+      { kind: "append_text", index: 0, text: "2" },
+      { kind: "append", output: html("end") },
+    ]);
+
+    expect(outputs.map((item) => item.output)).toEqual([text("stdout", "12"), html("end")]);
+  });
+
+  it("touches only the cell the event names", () => {
+    const state = after(start, { type: "cell_output", id: "c01", changes: [{ kind: "clear" }] });
+
+    expect(state.cells[1]).toBe(start.cells[1]);
+  });
+
+  it("never reuses a key within the page", () => {
+    const state = after(
+      start,
+      { type: "cell_output", id: "c01", changes: [{ kind: "clear" }, { kind: "append", output: text("stdout", "x") }] },
+      { type: "cell_output", id: "c02", changes: [{ kind: "append", output: text("stdout", "y") }] },
+    );
+
+    const keys = [first.key, second.key, state.cells[0].outputs[0].key, state.cells[1].outputs[0].key];
+    expect(new Set(keys).size).toBe(4);
+  });
+
+  it("skips a change to an output it does not have", () => {
+    const changes: OutputChange[] = [
+      { kind: "append_text", index: 7, text: "lost" },
+      { kind: "replace", index: 7, output: html("lost") },
+      { kind: "append_text", index: 0, text: "not a stream" },
+    ];
+
+    expect(applyOutputChanges(start.cells[0].outputs, changes, 100)).toEqual({
+      outputs: start.cells[0].outputs,
+      nextKey: 100,
+    });
+  });
+});
+
+// ---- everything else ----
+
+describe("saved state", () => {
+  it("counts typing as unsaved until the server has written it", () => {
+    const typed = after(opened(cell("c01", { source: "a" })), { type: "local_source", id: "c01", source: "ab" });
+    expect(hasUnsavedChanges(typed)).toBe(true);
+
+    const saved = after(typed, sourceEvent("c01", "ab"), { type: "saved" });
+    expect(hasUnsavedChanges(saved)).toBe(false);
+  });
+
+  it("is still unsaved if the server wrote an older version than the editor shows", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "ab" },
+      sourceEvent("c01", "ab"),
+      { type: "local_source", id: "c01", source: "abc" },
+      { type: "saved" },
+    );
+
+    expect(hasUnsavedChanges(state)).toBe(true);
+  });
+
+  it("treats a new cell as unsaved, and a freshly opened lab as saved", () => {
+    const state = opened(cell("c01"));
+    expect(hasUnsavedChanges(state)).toBe(false);
+    expect(hasUnsavedChanges(after(state, { ...init([cell("c01"), cell("c02")]), type: "notebook" }))).toBe(true);
+  });
+});
+
+describe("notice", () => {
+  const deleted = after(opened(cell("c01")), { type: "notice", notice: { kind: "cell_deleted" } });
+
+  it("withdraws the offer to undo a deletion at the next change", () => {
+    expect(after(deleted, { type: "local_source", id: "c01", source: "x" }).notice).toBeNull();
+    expect(after(deleted, sourceEvent("c01", "x", { origin: "tab2" })).notice).toBeNull();
+    expect(after(deleted, { ...init([]), type: "notebook" }).notice).toBeNull();
+  });
+
+  it("keeps it through events that change nothing in the lab", () => {
+    expect(after(deleted, { type: "saved" }, { type: "diagnostics", diagnostics: {} }).notice).toEqual({
+      kind: "cell_deleted",
+    });
+  });
+});
+
+describe("other events", () => {
+  it("kernel and diagnostics replace what was known", () => {
+    const diagnostics = {
+      c01: [{ line: 0, column: 0, end_line: 0, end_column: 1, message: "m", code: "F821", severity: "error" as const }],
+    };
+    const state = after(
+      opened(cell("c01")),
+      { type: "kernel", status: "failed", message: "The kernel died." },
+      { type: "diagnostics", diagnostics },
+    );
+
+    expect(state.kernel).toEqual({ status: "failed", message: "The kernel died." });
+    expect(state.diagnostics).toBe(diagnostics);
+  });
+
+  it("answering an input() request closes its prompt", () => {
+    const state = after(
+      opened(cell("c01", { status: "running" })),
+      { type: "input_request", id: "c01", prompt: "?", password: false },
+      { type: "input_answered" },
+    );
+
+    expect(state.input).toBeNull();
+  });
+});

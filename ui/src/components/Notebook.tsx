@@ -1,0 +1,57 @@
+import { Fragment, useCallback, useRef, useState } from "react";
+import { AddCell } from "../cells/AddCell";
+import { CellView } from "../cells/CellView";
+import { useWorkspace } from "../context";
+import type { CellType } from "../protocol";
+import type { WorkspaceState } from "../store";
+
+/** The cells in order, with a place to add a cell between any two. */
+export function Notebook({ state }: { state: WorkspaceState }) {
+  const workspace = useWorkspace();
+  // Which cell should take focus; `request` grows so asking twice for the same cell works.
+  const [focus, setFocus] = useState({ id: "", request: 0 });
+  const requestFocus = useCallback((id: string) => setFocus((last) => ({ id, request: last.request + 1 })), []);
+
+  const cells = useRef(state.cells);
+  cells.current = state.cells;
+
+  const addCell = async (cellType: CellType, after: string | null) => {
+    const id = await workspace.insertCell(cellType, after);
+    if (id !== null) requestFocus(id);
+  };
+
+  /** Shift+Enter: run this cell and go on to the next code cell, adding one below if there is none. */
+  const runAndAdvance = useCallback(
+    async (id: string) => {
+      workspace.run([id]);
+      const index = cells.current.findIndex((cell) => cell.id === id);
+      const next = cells.current.slice(index + 1).find((cell) => cell.cell_type === "code");
+      const nextId = next?.id ?? (await workspace.insertCell("code", id));
+      if (nextId !== null) requestFocus(nextId);
+    },
+    [workspace, requestFocus],
+  );
+
+  const firstCode = state.cells.findIndex((cell) => cell.cell_type === "code");
+
+  return (
+    <div className="notebook">
+      <AddCell onAdd={(cellType) => void addCell(cellType, null)} />
+      {state.cells.map((cell, index) => (
+        <Fragment key={cell.id}>
+          <CellView
+            cell={cell}
+            isFirst={index === 0}
+            isLast={index === state.cells.length - 1}
+            hasCodeAbove={firstCode >= 0 && firstCode < index}
+            diagnostics={state.diagnostics[cell.id]}
+            input={state.input?.cellId === cell.id ? state.input : null}
+            focusRequest={focus.id === cell.id ? focus.request : 0}
+            onRunAndAdvance={runAndAdvance}
+          />
+          <AddCell onAdd={(cellType) => void addCell(cellType, cell.id)} />
+        </Fragment>
+      ))}
+    </div>
+  );
+}

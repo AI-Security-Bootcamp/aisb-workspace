@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# The interface: its dependencies, and its build output (shipped in the wheel, never committed).
+ui/node_modules/
+src/aisb_workspace/server/static/

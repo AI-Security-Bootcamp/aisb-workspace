@@ -1,0 +1,268 @@
+// The lab as the interface uses it: its current state, and everything the
+// participant can do to it.
+//
+// `Workspace` joins the connection to the store. Typing is shown at once and
+// sent a moment later, so a burst of keystrokes is one message; every other
+// operation first sends whatever typing is still waiting, so the server always
+// acts on what is on screen.
+
+import { Connection, OperationError } from "./connection";
+import type {
+  CellType,
+  CompletionReply,
+  FieldValue,
+  FileContent,
+  InspectReply,
+  OperationName,
+  Operations,
+} from "./protocol";
+import { type Action, type CellState, initialState, reduce, type WorkspaceState } from "./store";
+
+/** How long to wait after the last keystroke before sending an edit. */
+const TYPING_DELAY_MS = 250;
+
+/** An edit waiting to be sent: a cell's source (`field: null`) or one of its form fields. */
+interface PendingEdit {
+  id: string;
+  field: string | null;
+  timer: number;
+}
+
+const editKey = (id: string, field: string | null) => (field === null ? id : `${id}\n${field}`);
+
+export class Workspace {
+  private state = initialState;
+  private readonly listeners = new Set<() => void>();
+  private readonly connection: Connection;
+  private readonly pendingEdits = new Map<string, PendingEdit>();
+  /** Edits sent and not yet answered, counted per source or field. */
+  private readonly unanswered = new Map<string, number>();
+  /** Counts connections, so an answer that belongs to an earlier one can be told apart. */
+  private connectionNumber = 0;
+
+  constructor() {
+    this.connection = new Connection(
+      (event) => {
+        this.dispatch({ type: "server", event, at: Date.now() });
+        if (event.type === "init") this.resendUnconfirmedEdits();
+      },
+      (status) => this.dispatch({ type: "connection", status }),
+    );
+  }
+
+  // ---- state, for React's useSyncExternalStore ----
+
+  readonly getState = (): WorkspaceState => this.state;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  // ---- editing ----
+
+  editSource(id: string, source: string): void {
+    // A form field changed just before must reach the server first: both rewrite the source.
+    this.flushWhere((edit) => edit.id === id && edit.field !== null);
+    this.dispatch({ type: "local_source", id, source });
+    this.schedule(id, null, TYPING_DELAY_MS);
+  }
+
+  /** Change a form field. Text is sent after a pause in typing; choices are sent at once. */
+  setFormField(id: string, name: string, value: FieldValue, timing: "typing" | "now" = "now"): void {
+    this.flushWhere((edit) => edit.id === id && edit.field === null);
+    this.dispatch({ type: "local_field", id, name, value });
+    this.schedule(id, name, timing === "typing" ? TYPING_DELAY_MS : 0);
+  }
+
+  /** Send every edit that is still waiting for a pause in typing. */
+  flushEdits(): void {
+    this.flushWhere(() => true);
+  }
+
+  /** Add a cell below `after`, or at the top if `after` is null. Resolves to the new cell's id. */
+  async insertCell(cellType: CellType, after: string | null): Promise<string | null> {
+    const reply = await this.perform("insert_cell", { source: "", cell_type: cellType, after: after ?? "" });
+    return reply?.id ?? null;
+  }
+
+  async deleteCell(id: string): Promise<void> {
+    if (await this.perform("delete_cell", { id })) {
+      this.dispatch({ type: "notice", notice: { kind: "cell_deleted" } });
+    }
+  }
+
+  moveCell(id: string, offset: number): void {
+    void this.perform("move_cell", { id, offset });
+  }
+
+  undo(): void {
+    void this.perform("undo", {});
+  }
+
+  redo(): void {
+    void this.perform("redo", {});
+  }
+
+  // ---- running ----
+
+  run(ids: string[]): void {
+    void this.perform("run", { ids });
+  }
+
+  /** Run the cells above `id` that have not run or have changed since; not the cell itself. */
+  runAbove(id: string): void {
+    void this.perform("run_above", { id });
+  }
+
+  runAll(): void {
+    void this.perform("run_all", {});
+  }
+
+  interrupt(): void {
+    void this.perform("interrupt", {});
+  }
+
+  restart(): void {
+    void this.perform("restart", {});
+  }
+
+  answerInput(value: string): void {
+    this.dispatch({ type: "input_answered" });
+    void this.perform("input_reply", { value });
+  }
+
+  // ---- reference solutions ----
+
+  async getSolution(id: string): Promise<string | null> {
+    return (await this.perform("get_solution", { id }))?.source ?? null;
+  }
+
+  /** Put the reference solution into the cell. Resolves to whether the server did. */
+  async applySolution(id: string): Promise<boolean> {
+    return (await this.perform("apply_solution", { id })) !== null;
+  }
+
+  // ---- editor help and files ----
+
+  /** Completions from the live kernel; null if it cannot answer now. */
+  complete(code: string, cursor: number): Promise<CompletionReply | null> {
+    return this.connection.request("complete", { code, cursor }).catch(() => null);
+  }
+
+  inspect(code: string, cursor: number): Promise<InspectReply | null> {
+    return this.connection.request("inspect", { code, cursor }).catch(() => null);
+  }
+
+  /** Rejects with the server's explanation if the file cannot be shown. */
+  readFile(path: string): Promise<FileContent> {
+    return this.connection.request("read_file", { path });
+  }
+
+  dismissNotice(): void {
+    this.dispatch({ type: "notice", notice: null });
+  }
+
+  // ---- internals ----
+
+  private dispatch(action: Action): void {
+    this.state = reduce(this.state, action);
+    for (const listener of this.listeners) listener();
+  }
+
+  private cell(id: string): CellState | undefined {
+    return this.state.cells.find((cell) => cell.id === id);
+  }
+
+  /**
+   * Carry out an operation on what is on screen: waiting edits go first.
+   * Resolves to the reply, or to null if the server refused (the participant is told why).
+   */
+  private async perform<Name extends OperationName>(
+    op: Name,
+    fields: Operations[Name]["fields"],
+  ): Promise<Operations[Name]["reply"] | null> {
+    this.flushEdits();
+    try {
+      return await this.connection.request(op, fields);
+    } catch (error) {
+      this.report(error);
+      return null;
+    }
+  }
+
+  private report(error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
+    this.dispatch({ type: "notice", notice: { kind: "error", message } });
+  }
+
+  private flushWhere(matches: (edit: PendingEdit) => boolean): void {
+    for (const [key, edit] of [...this.pendingEdits]) {
+      if (!matches(edit)) continue;
+      window.clearTimeout(edit.timer);
+      this.pendingEdits.delete(key);
+      this.transmit(edit.id, edit.field);
+    }
+  }
+
+  private schedule(id: string, field: string | null, delay: number): void {
+    const key = editKey(id, field);
+    window.clearTimeout(this.pendingEdits.get(key)?.timer);
+    if (delay === 0) {
+      this.pendingEdits.delete(key);
+      this.transmit(id, field);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      this.pendingEdits.delete(key);
+      this.transmit(id, field);
+    }, delay);
+    this.pendingEdits.set(key, { id, field, timer });
+  }
+
+  /** Send the current value of an unconfirmed edit, and mark it confirmed once the server has answered. */
+  private transmit(id: string, field: string | null): void {
+    const cell = this.cell(id);
+    // Without a connection the edit stays unconfirmed, and is sent when the connection is back.
+    if (cell === undefined || !this.connection.isOpen) return;
+
+    let request: Promise<unknown>;
+    if (field === null) {
+      if (!cell.unconfirmedSource) return; // someone else's edit replaced it
+      request = this.connection.request("set_source", { id, source: cell.source });
+    } else {
+      if (!(field in cell.unconfirmedFields)) return;
+      request = this.connection.request("set_form_field", { id, name: field, value: cell.unconfirmedFields[field] });
+    }
+
+    const key = editKey(id, field);
+    const sentOn = this.connectionNumber;
+    this.unanswered.set(key, (this.unanswered.get(key) ?? 0) + 1);
+    const answered = () => {
+      if (sentOn !== this.connectionNumber) return; // the connection dropped; the edit was sent again
+      const left = (this.unanswered.get(key) ?? 1) - 1;
+      this.unanswered.set(key, left);
+      // The server's echoes of an edit arrive before its answer, so from here on
+      // what the server sends for this cell is at least as new as what was typed.
+      if (left === 0 && !this.pendingEdits.has(key)) this.dispatch({ type: "confirmed", id, field });
+    };
+    request.then(answered, (error: unknown) => {
+      // Not answered if the connection dropped: the edit stays unconfirmed and is sent again.
+      if (error instanceof OperationError && error.code === "disconnected") return;
+      this.report(error);
+      answered();
+    });
+  }
+
+  /** After a reconnect: edits that never got through are sent again (the store kept only those still valid). */
+  private resendUnconfirmedEdits(): void {
+    for (const edit of this.pendingEdits.values()) window.clearTimeout(edit.timer);
+    this.pendingEdits.clear();
+    this.unanswered.clear();
+    this.connectionNumber += 1;
+    for (const cell of this.state.cells) {
+      if (cell.unconfirmedSource) this.transmit(cell.id, null);
+      for (const name of Object.keys(cell.unconfirmedFields)) this.transmit(cell.id, name);
+    }
+  }
+}

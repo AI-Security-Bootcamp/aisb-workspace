@@ -1,0 +1,273 @@
+// The messages between this interface and the Workspace server.
+// Mirrors docs/PROTOCOL.md: change both together.
+
+export type CellType = "code" | "markdown";
+export type RunStatus = "idle" | "queued" | "running";
+export type Actor = "participant" | "assistant";
+export type KernelStatus = "starting" | "idle" | "busy" | "restarting" | "failed";
+
+// ---- form cells ----
+
+export type FieldType = "string" | "text" | "number" | "integer" | "slider" | "boolean" | "dropdown";
+export type FieldValue = string | number | boolean;
+
+export interface FormField {
+  name: string;
+  type: FieldType;
+  value: FieldValue;
+  /** Choices of a dropdown. */
+  options: string[];
+  /** A dropdown that also accepts typed text. */
+  allow_input: boolean;
+  /** Bounds of a slider. */
+  min: number | null;
+  max: number | null;
+  step: number | null;
+}
+
+export interface Form {
+  title: string;
+  description: string;
+  fields: FormField[];
+}
+
+// ---- outputs (Jupyter's nbformat) ----
+
+export interface StreamOutput {
+  output_type: "stream";
+  name: "stdout" | "stderr";
+  text: string;
+}
+
+export interface DisplayOutput {
+  output_type: "display_data" | "execute_result";
+  data: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  execution_count?: number | null;
+  /** Server-side bookkeeping for `update_display`; not part of what is drawn. */
+  display_id?: string;
+}
+
+export interface ErrorOutput {
+  output_type: "error";
+  ename: string;
+  evalue: string;
+  traceback: string[];
+}
+
+export type Output = StreamOutput | DisplayOutput | ErrorOutput;
+
+export type OutputChange =
+  | { kind: "clear" }
+  | { kind: "append"; output: Output }
+  | { kind: "append_text"; index: number; text: string }
+  | { kind: "replace"; index: number; output: Output };
+
+// ---- the notebook ----
+
+export interface CellOptions {
+  exercise?: string;
+  /** `false`: no reference solution; a string: the file that holds it (the answer is text, not code). */
+  solution?: boolean | string;
+  hide_code?: boolean;
+  editable?: boolean;
+  prompts?: string[];
+  [option: string]: unknown;
+}
+
+export interface Cell {
+  id: string;
+  cell_type: CellType;
+  source: string;
+  title: string;
+  options: CellOptions;
+  /** Instruction cell: cannot be edited, moved or deleted. */
+  locked: boolean;
+  /** The source before the assistant's unreviewed edits; null when nothing awaits review. */
+  review_baseline: string | null;
+  form: Form | null;
+  has_solution: boolean;
+  status: RunStatus;
+  outputs: Output[];
+  execution_count: number | null;
+  /** The source that last ran in this kernel; null if the cell has not run. */
+  executed_source: string | null;
+  /** Whether that run finished without error; null while running or if not run. */
+  run_ok: boolean | null;
+  run_by: Actor | null;
+}
+
+export interface Diagnostic {
+  /** Zero-based positions within the cell's source. */
+  line: number;
+  column: number;
+  end_line: number;
+  end_column: number;
+  message: string;
+  code: string;
+  severity: "error" | "warning";
+}
+
+export type Diagnostics = Record<string, Diagnostic[]>;
+
+export interface ListedFile {
+  /** As written in the lab's header: pass it to `read_file`. */
+  path: string;
+  /** As the participant should see it. */
+  name: string;
+}
+
+export interface KernelState {
+  status: KernelStatus;
+  message: string;
+}
+
+export interface NotebookSnapshot {
+  title: string;
+  path: string;
+  cells: Cell[];
+  files: ListedFile[];
+  kernel: KernelState;
+  diagnostics: Diagnostics;
+  authoring: boolean;
+  can_undo: boolean;
+  can_redo: boolean;
+  /** The cell whose `input()` call is waiting for an answer. */
+  input_cell: string | null;
+}
+
+// ---- events (server → browser) ----
+
+export interface InitEvent extends NotebookSnapshot {
+  type: "init";
+  /** Identifies this tab: the `origin` of the edits it makes. */
+  tab: string;
+}
+
+export interface NotebookEvent extends NotebookSnapshot {
+  type: "notebook";
+}
+
+export interface CellSourceEvent {
+  type: "cell_source";
+  id: string;
+  source: string;
+  review_baseline: string | null;
+  form: Form | null;
+  actor: Actor;
+  /** The tab that made the edit, if a tab did. */
+  origin: string | null;
+  can_undo: boolean;
+  can_redo: boolean;
+}
+
+export interface CellRunEvent {
+  type: "cell_run";
+  id: string;
+  status: RunStatus;
+  execution_count: number | null;
+  executed_source: string | null;
+  run_ok: boolean | null;
+  run_by: Actor | null;
+}
+
+export interface CellOutputEvent {
+  type: "cell_output";
+  id: string;
+  changes: OutputChange[];
+}
+
+export interface InputRequestEvent {
+  type: "input_request";
+  id: string;
+  prompt: string;
+  password: boolean;
+}
+
+export interface KernelEvent extends KernelState {
+  type: "kernel";
+}
+
+export interface DiagnosticsEvent {
+  type: "diagnostics";
+  diagnostics: Diagnostics;
+}
+
+export interface SavedEvent {
+  type: "saved";
+}
+
+export interface OperationFailure {
+  code: string;
+  message: string;
+}
+
+export interface ReplyEvent {
+  type: "reply";
+  req: number;
+  error?: OperationFailure;
+  [field: string]: unknown;
+}
+
+/** Everything the server sends except replies, which the connection matches to their requests. */
+export type ServerEvent =
+  | InitEvent
+  | NotebookEvent
+  | CellSourceEvent
+  | CellRunEvent
+  | CellOutputEvent
+  | InputRequestEvent
+  | KernelEvent
+  | DiagnosticsEvent
+  | SavedEvent;
+
+// ---- operations (browser → server) ----
+
+type NoFields = Record<string, never>;
+type NoReply = Record<string, never>;
+
+export interface CompletionReply {
+  matches: string[];
+  /** Absent when the kernel was too busy to answer. */
+  types?: (string | null)[];
+  start?: number;
+  end?: number;
+}
+
+export interface InspectReply {
+  found: boolean;
+  text?: string;
+}
+
+export interface FileContent {
+  name: string;
+  text: string;
+}
+
+/** Each operation's fields and the fields of its reply. */
+export interface Operations {
+  set_source: { fields: { id: string; source: string }; reply: NoReply };
+  set_form_field: { fields: { id: string; name: string; value: FieldValue }; reply: NoReply };
+  /** `after`: a cell id, "" for the top, absent for the end. */
+  insert_cell: { fields: { source: string; cell_type: CellType; after?: string }; reply: { id: string } };
+  delete_cell: { fields: { id: string }; reply: NoReply };
+  move_cell: { fields: { id: string; offset: number }; reply: NoReply };
+  /** Keep or revert the assistant's unreviewed edit to a cell. */
+  resolve_review: { fields: { id: string; keep: boolean }; reply: NoReply };
+  keep_all_reviews: { fields: NoFields; reply: NoReply };
+  undo: { fields: NoFields; reply: NoReply };
+  redo: { fields: NoFields; reply: NoReply };
+  get_solution: { fields: { id: string }; reply: { source: string | null } };
+  apply_solution: { fields: { id: string }; reply: NoReply };
+  run: { fields: { ids: string[] }; reply: NoReply };
+  run_above: { fields: { id: string }; reply: NoReply };
+  run_all: { fields: NoFields; reply: NoReply };
+  interrupt: { fields: NoFields; reply: NoReply };
+  restart: { fields: NoFields; reply: NoReply };
+  input_reply: { fields: { value: string }; reply: NoReply };
+  complete: { fields: { code: string; cursor: number }; reply: CompletionReply };
+  inspect: { fields: { code: string; cursor: number }; reply: InspectReply };
+  read_file: { fields: { path: string }; reply: FileContent };
+}
+
+export type OperationName = keyof Operations;

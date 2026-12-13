@@ -1,0 +1,229 @@
+/* Jupyter's renderers are styled through `--jp-*` variables, which JupyterLab's
+   themes normally define. Here they are mapped onto our own theme, so outputs
+   follow light and dark mode like everything else. */
+
+:root {
+  --jp-ui-font-family: var(--sans);
+  --jp-ui-font-size0: 11px;
+  --jp-ui-font-size1: 13px;
+  --jp-ui-font-color0: var(--text);
+  --jp-ui-font-color1: var(--text);
+  --jp-ui-font-color2: var(--muted);
+  --jp-ui-font-color3: var(--faint);
+  --jp-ui-inverse-font-color0: var(--bg);
+  --jp-ui-inverse-font-color1: var(--bg);
+
+  --jp-content-font-family: var(--sans);
+  --jp-content-font-size0: 0.83em;
+  --jp-content-font-size1: 14px;
+  --jp-content-font-size2: 1.2em;
+  --jp-content-font-size3: 1.44em;
+  --jp-content-font-size4: 1.728em;
+  --jp-content-font-size5: 2.0736em;
+  --jp-content-line-height: 1.6;
+  --jp-content-font-color0: var(--text);
+  --jp-content-font-color1: var(--text);
+  --jp-content-font-color2: var(--muted);
+  --jp-content-font-color3: var(--faint);
+  --jp-content-link-color: var(--accent);
+  --jp-content-link-hover-color: var(--accent);
+  --jp-content-link-visited-color: var(--accent);
+  --jp-content-heading-line-height: 1.2;
+  --jp-content-heading-margin-top: 1.2em;
+  --jp-content-heading-margin-bottom: 0.8em;
+  --jp-content-heading-font-weight: 600;
+
+  --jp-code-font-family: var(--mono);
+  --jp-code-font-size: 12.5px;
+  --jp-code-line-height: 1.5;
+  --jp-code-padding: 0px;
+
+  --jp-border-width: 1px;
+  --jp-border-radius: 4px;
+  --jp-border-color0: var(--border-strong);
+  --jp-border-color1: var(--border-strong);
+  --jp-border-color2: var(--border);
+  --jp-border-color3: var(--border);
+
+  --jp-layout-color0: var(--bg);
+  --jp-layout-color1: var(--surface);
+  --jp-layout-color2: var(--sunken);
+  --jp-layout-color3: var(--border);
+  --jp-layout-color4: var(--border-strong);
+  --jp-inverse-layout-color0: var(--text);
+  --jp-inverse-layout-color1: var(--text);
+
+  --jp-brand-color1: var(--accent);
+  --jp-notebook-padding: 10px;
+
+  /* stderr: tinted, but not alarming (progress bars and warnings print there). */
+  --jp-rendermime-error-background: color-mix(in srgb, var(--stale) 9%, transparent);
+  --jp-rendermime-table-row-background: var(--sunken);
+  --jp-rendermime-table-row-hover-background: var(--accent-soft);
+
+  --jp-info-color0: var(--accent);
+  --jp-info-color1: var(--accent);
+  --jp-info-color2: var(--accent-soft);
+  --jp-info-color3: var(--accent-soft);
+  --jp-success-color0: var(--ok);
+  --jp-success-color1: var(--ok);
+  --jp-success-color2: color-mix(in srgb, var(--ok) 18%, transparent);
+  --jp-success-color3: color-mix(in srgb, var(--ok) 12%, transparent);
+  --jp-warn-color0: var(--stale);
+  --jp-warn-color1: var(--stale);
+  --jp-warn-color2: var(--stale-soft);
+  --jp-warn-color3: var(--stale-soft);
+  --jp-error-color0: var(--error);
+  --jp-error-color1: var(--error);
+  --jp-error-color2: var(--error-soft);
+  --jp-error-color3: var(--error-soft);
+
+  --jp-search-unselected-match-background-color: color-mix(in srgb, #facc15 40%, transparent);
+  --jp-search-unselected-match-color: var(--text);
+}
+
+/* ---- adjustments to the rendered outputs ---- */
+
+.outputs pre,
+.ansi-text pre {
+  margin: 0;
+  padding: 0;
+  border: none;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--jp-code-font-size);
+}
+
+.outputs .jp-RenderedText[data-mime-type="application/vnd.jupyter.stderr"] {
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+/* Plots are drawn for a white page. */
+.outputs .jp-RenderedImage img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 4px 0;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.outputs .jp-RenderedSVG svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.outputs .jp-RenderedHTMLCommon {
+  padding-right: 0;
+}
+
+.outputs .jp-RenderedHTMLCommon > :first-child {
+  margin-top: 0;
+}
+
+.outputs .jp-RenderedHTMLCommon > :last-child {
+  margin-bottom: 0;
+}
+
+/* The JSON tree's search box is styled by a JupyterLab stylesheet we do not load. */
+.jp-RenderedJSON .jp-InputGroup {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface) !important;
+}
+
+.jp-RenderedJSON .jp-InputGroup input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: none;
+  outline: none;
+  background: none;
+  font-size: 12px;
+}
+
+.jp-RenderedJSON .jp-InputGroupAction {
+  display: flex;
+  padding-right: 5px;
+}
+
+.jp-RenderedJSON .jp-InputGroupAction svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* In JupyterLab an output's table sits at the left, not centred. */
+.outputs .jp-RenderedHTMLCommon table {
+  margin-right: 0;
+  margin-left: 0;
+}
+
+/* Jupyter's ANSI colours are picked for a light page; these suit a dark one. */
+@media (prefers-color-scheme: dark) {
+  .jp-RenderedText pre .ansi-black-fg {
+    color: #8b8f99;
+  }
+
+  .jp-RenderedText pre .ansi-red-fg {
+    color: #ff8b7d;
+  }
+
+  .jp-RenderedText pre .ansi-green-fg {
+    color: #4ade80;
+  }
+
+  .jp-RenderedText pre .ansi-yellow-fg {
+    color: #f5c451;
+  }
+
+  .jp-RenderedText pre .ansi-blue-fg {
+    color: #7ea2ff;
+  }
+
+  .jp-RenderedText pre .ansi-magenta-fg {
+    color: #d2a8ff;
+  }
+
+  .jp-RenderedText pre .ansi-cyan-fg {
+    color: #67d4e8;
+  }
+
+  .jp-RenderedText pre .ansi-white-fg {
+    color: #d9d6d0;
+  }
+
+  .jp-RenderedText pre .ansi-black-intense-fg {
+    color: #a3a7b0;
+  }
+
+  .jp-RenderedText pre .ansi-red-intense-fg {
+    color: #ffa99e;
+  }
+
+  .jp-RenderedText pre .ansi-green-intense-fg {
+    color: #7ee8a6;
+  }
+
+  .jp-RenderedText pre .ansi-yellow-intense-fg {
+    color: #ffd97a;
+  }
+
+  .jp-RenderedText pre .ansi-blue-intense-fg {
+    color: #a3bcff;
+  }
+
+  .jp-RenderedText pre .ansi-magenta-intense-fg {
+    color: #e2c4ff;
+  }
+
+  .jp-RenderedText pre .ansi-cyan-intense-fg {
+    color: #93e4f3;
+  }
+
+  .jp-RenderedText pre .ansi-white-intense-fg {
+    color: #f5f3ee;
+  }
+}

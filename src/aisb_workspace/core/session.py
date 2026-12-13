@@ -424,7 +424,7 @@ class LabSession:
         try:
             reply = await self.kernel.complete(code, cursor)
         except TimeoutError:  # the kernel is busy running a cell
-            return {"matches": []}
+            return {"matches": [], "types": [], "start": cursor, "end": cursor}
         types = reply.get("metadata", {}).get("_jupyter_types_experimental", [])
         return {
             "matches": reply.get("matches", []),

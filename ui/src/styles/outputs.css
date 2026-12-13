@@ -1,0 +1,72 @@
+/* What a cell printed or displayed. The content of each output is drawn by
+   Jupyter's renderers (see jupyter.css); this file frames it. */
+
+.outputs {
+  margin: 6px 0 2px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--border);
+}
+
+/* Very long output scrolls inside its own area until "Show all" is chosen. */
+.outputs-scroll.collapsed {
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.outputs-toggle {
+  margin-top: 4px;
+  color: var(--accent);
+}
+
+.output {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.output + .output {
+  margin-top: 4px;
+}
+
+.output-stream pre,
+.ansi-text pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---- errors: our own display, not Jupyter's ---- */
+
+.output-error {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--error-soft);
+}
+
+.error-summary {
+  max-height: 9em;
+  overflow: auto;
+  color: var(--error);
+  font: 13px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.output-error summary {
+  width: max-content;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.output-error .ansi-text {
+  max-height: 420px;
+  margin-top: 6px;
+  padding: 0;
+  overflow: auto;
+}
+
+/* A traceback keeps its lines whole and scrolls sideways. */
+.output-error .ansi-text pre {
+  white-space: pre;
+  word-break: normal;
+}
