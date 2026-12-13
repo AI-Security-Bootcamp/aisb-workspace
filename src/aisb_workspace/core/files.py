@@ -38,24 +38,37 @@ class LabFiles:
         self.root = repository_root(self.folder)
         # The lab file as Workspace last read or wrote it, to notice writes by anyone else.
         self._lab_seen: tuple[int, int] | None = None
+        # Its content then: a file rewritten with the same content (git stash and pop) is still ours.
+        self._lab_text: str | None = None
         self._solutions_cache: tuple[Path, int, dict[str, str]] | None = None
 
     # ---- the lab file itself ----
 
     def read_lab(self) -> str:
         text = self.lab_path.read_text(encoding="utf-8")
-        self._lab_seen = self._lab_stamp()
+        self._lab_seen, self._lab_text = self._lab_stamp(), text
         return text
 
     def write_lab(self, text: str) -> None:
         """Save the lab, unless another program wrote the file in the meantime (`LabChangedOutside`)."""
-        if self._lab_seen is not None and self._lab_stamp() != self._lab_seen:
+        if self._lab_seen is not None and self._lab_stamp() != self._lab_seen and not self._lab_unchanged():
             raise LabChangedOutside(f"{self.lab_path} was changed by another program")
         # Write to a temporary file first, so a crash cannot leave half a lab behind.
         temporary = self.lab_path.with_name(f".{self.lab_path.name}.saving")
         temporary.write_text(text, encoding="utf-8")
         temporary.replace(self.lab_path)
-        self._lab_seen = self._lab_stamp()
+        self._lab_seen, self._lab_text = self._lab_stamp(), text
+
+    def _lab_unchanged(self) -> bool:
+        """Whether the file still holds what Workspace last read or wrote, though something rewrote it.
+
+        `git pull --autostash` and `git stash; git stash pop` put the same text back
+        with a new modification time; nothing would be lost by saving over it.
+        """
+        try:
+            return self.lab_path.read_text(encoding="utf-8") == self._lab_text
+        except (OSError, UnicodeDecodeError):
+            return False
 
     def _lab_stamp(self) -> tuple[int, int] | None:
         """Modification time and size of the lab file; None if it is gone."""
