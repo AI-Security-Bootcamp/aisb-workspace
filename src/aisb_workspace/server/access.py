@@ -10,12 +10,13 @@ That leaves one way in from outside: a web page in the participant's own
 browser, which can send requests to `localhost` too. `LocalOnly` closes it:
 
 - Only requests addressed to `localhost` or a loopback IP pass, the same check
-  Jupyter Server makes. This stops DNS rebinding, where an attacker's domain is
-  made to resolve to 127.0.0.1: the browser then sends that domain in the Host
-  header.
+  Jupyter Server makes, and `<port>.localhost` for a forwarded port (proxy.py).
+  This stops DNS rebinding, where an attacker's domain is made to resolve to
+  127.0.0.1: the browser then sends that domain in the Host header.
 - The WebSocket, which drives the session, only accepts the page's own origin.
   Browsers let any site open a WebSocket to any address, so another site (or
-  another local port) would otherwise be able to run code.
+  another local port, or a page relayed from a forwarded port) would otherwise
+  be able to run code.
 
 Everything else is served over GET and changes nothing, and other sites cannot
 read the responses, because browsers keep pages from reading other origins.
@@ -27,6 +28,8 @@ from urllib.parse import urlsplit
 from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
+
+from .proxy import forwarded_port
 
 # The only address Workspace listens on. Not configurable: listening anywhere else
 # would let other machines run code, since there is no login.
@@ -77,7 +80,9 @@ def _addressed_to_this_machine(headers: Headers) -> bool:
     try:
         return ipaddress.ip_address(hostname).is_loopback
     except ValueError:  # a name rather than an address
-        return hostname == "localhost"
+        # `7575.localhost` is a forwarded port (proxy.py). Browsers resolve *.localhost to the
+        # loopback address themselves, so no other site's name can stand behind it.
+        return hostname == "localhost" or forwarded_port(hostname) is not None
 
 
 def _same_origin(headers: Headers) -> bool:

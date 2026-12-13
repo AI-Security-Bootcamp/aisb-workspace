@@ -131,8 +131,8 @@ def test_an_edit_reaches_other_tabs_with_its_origin(workspace):
         second.receive_json()
         first.send_json({"op": "set_source", "id": "c02", "source": "print two"})
 
-        while (event := second.receive_json())["type"] == "presence":
-            pass  # who is connected: not what this test is about
+        while (event := second.receive_json())["type"] in ("presence", "ports"):
+            pass  # who is connected, and the forwarded ports: not what this test is about
 
     assert (event["type"], event["source"], event["origin"]) == ("cell_source", "print two", first_tab)
 

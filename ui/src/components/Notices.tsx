@@ -4,6 +4,7 @@ import type { KernelState } from "../protocol";
 import type { Notice, WorkspaceState } from "../store";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { portUrl } from "../ports/address";
 
 const NOTICE_LIFETIME_MS = 12_000;
 
@@ -41,6 +42,13 @@ export function NoticeToast({ state }: { state: WorkspaceState }) {
         <Undone notice={notice} state={state} />
       ) : notice.kind === "typing_replaced" ? (
         <TypingReplaced notice={notice} state={state} />
+      ) : notice.kind === "port_forwarded" ? (
+        <span className="toast-text">
+          {notice.label ? <code>{notice.label}</code> : "A server"} is listening on port {notice.port}.
+          <a className="link" href={portUrl(notice.port)} target="_blank" rel="noopener noreferrer">
+            Open <Icon name="external" size={12} />
+          </a>
+        </span>
       ) : (
         notice.message
       )}

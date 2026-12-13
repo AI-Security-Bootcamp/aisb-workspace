@@ -85,6 +85,14 @@ class Terminal:
         shown = self._tmux("capture-pane", "-p", "-J", "-t", self._pane, "-S", f"-{lines}")
         return shown.stdout.rstrip("\n") + "\n" if shown.stdout.strip() else ""
 
+    def processes(self) -> list[int]:
+        """The shells of the session's panes: whatever the participant runs there descends from one."""
+        if not self.available:
+            return []
+        # -s: every pane of every window in the session.
+        panes = self._tmux("list-panes", "-s", "-t", self._target, "-F", "#{pane_pid}")
+        return [int(pid) for pid in panes.stdout.split() if pid.isdigit()] if panes.returncode == 0 else []
+
     def end(self) -> None:
         """End the session, and with it what runs in it. The next attach starts a new one."""
         if self.available:

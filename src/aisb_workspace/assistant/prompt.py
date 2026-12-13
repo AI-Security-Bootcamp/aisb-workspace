@@ -86,6 +86,9 @@ fill in only where needed.
 participant's shell (its current folder, activated environment, variables). Read the \
 terminal to learn that state.
 - Commands you suggest are bound by the same boundaries as your own actions.
+- A server started in the terminal (such as `inspect view` on port 7575) opens in their \
+browser at http://<port>.localhost:<Workspace's port>/: Workspace forwards it, and lists \
+it under Ports in the top bar. They do not need to forward the port themselves.
 
 # Boundaries
 

@@ -1,13 +1,17 @@
 // The terminal at the bottom of the page: xterm.js showing the server's tmux
 // session (see core/terminal.py on the server). Closing the panel only
-// detaches from the session; "End session" ends it.
+// detaches from the session; "End session" ends it. Addresses it prints are
+// links; one to a server on the machine opens through Workspace (ports/).
 
 import "@xterm/xterm/css/xterm.css";
 import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { serverUrl } from "../connection";
 import { useWorkspace } from "../context";
+import { relayedLink } from "../ports/address";
+import type { Forward } from "../protocol";
 import { onThemeChange, themeColour } from "../theme";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
@@ -24,8 +28,11 @@ type Status =
 const HEIGHT_KEY = "aisb-workspace.terminal-height";
 const MIN_HEIGHT = 120;
 
-export default function TerminalPanel({ onClose }: { onClose(): void }) {
+export default function TerminalPanel({ forwards, onClose }: { forwards: Forward[] | null; onClose(): void }) {
   const workspace = useWorkspace();
+  // Read when a link is clicked, which is long after the terminal was set up.
+  const forwarded = useRef(forwards);
+  forwarded.current = forwards;
   const host = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>({ kind: "connecting" });
   // Bumped to connect again: after the session ended, or the connection was lost.
@@ -43,6 +50,26 @@ export default function TerminalPanel({ onClose }: { onClose(): void }) {
     const stopFollowingTheme = onThemeChange(() => (terminal.options.theme = terminalTheme()));
     const fit = new FitAddon();
     terminal.loadAddon(fit);
+    /**
+     * Open an address the terminal printed, in a new tab. One on the machine itself
+     * (http://127.0.0.1:7575) opens through Workspace, and clicking it forwards the port if
+     * it is not forwarded yet.
+     */
+    const openLink = (uri: string) => {
+      const relayed = relayedLink(uri);
+      if (relayed === null || forwarded.current?.some((forward) => forward.port === relayed.port)) {
+        window.open(relayed?.url ?? uri, "_blank", "noopener,noreferrer");
+        return;
+      }
+      // A browser opens a tab only during the click: open it now, and send it on once forwarded.
+      const tab = window.open("", "_blank");
+      if (tab) tab.opener = null;
+      void workspace.addPort(relayed.port).then((added) => {
+        if (added) tab?.location.assign(relayed.url);
+        else tab?.close();
+      });
+    };
+    terminal.loadAddon(new WebLinksAddon((_event, uri) => openLink(uri)));
     terminal.open(host.current!);
     fit.fit();
     // Ctrl+` toggles the panel (as in VS Code): the page handles it, not the shell.
@@ -86,7 +113,7 @@ export default function TerminalPanel({ onClose }: { onClose(): void }) {
       socket.close(); // detaches from the session; it keeps running
       terminal.dispose();
     };
-  }, [attempt]);
+  }, [attempt, workspace]);
 
   /** Drag the top edge to make the panel taller or shorter. */
   const startResize = (event: ReactPointerEvent) => {

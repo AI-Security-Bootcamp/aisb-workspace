@@ -24,6 +24,8 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ..assistant.agent import Assistant
+from ..core.files import STATE_FOLDER
+from ..core.ports import Ports, as_event
 from ..core.session import LabSession
 from ..core.terminal import Terminal, TerminalUnavailable
 from ..labfile import LabFileError, parse_lab
@@ -67,6 +69,7 @@ class Workspace:
         initial: OpenLab | None = None,
         fixed_port: bool = False,
         terminal: Terminal | None = None,
+        port: int | None = None,
     ):
         self.root = root.resolve()
         # A port from --port or the config file: a second Workspace then needs --port of its own.
@@ -77,6 +80,13 @@ class Workspace:
         self.presence = Presence()
         # The participant's terminal: one tmux session for this repository (see core/terminal.py).
         self.terminal = terminal or Terminal(self.root)
+        # Servers on this machine the browser opens through Workspace (see core/ports.py, proxy.py).
+        self.ports = Ports(
+            self.root / STATE_FOLDER / "ports.json",
+            terminal_processes=lambda: self.terminal.processes(),
+            on_change=self._broadcast_ports,
+            skip=[port] if port else [],
+        )
         self._background: set[asyncio.Task[Any]] = set()
         self._switching = asyncio.Lock()
         self.operations: dict[str, Operation] = {}
@@ -86,7 +96,12 @@ class Workspace:
     # ---- lifecycle ----
 
     def start(self) -> None:
-        """Start the open lab's kernel, and follow its file. Called once the server runs."""
+        """Follow the listening ports, and start the open lab. Called once the server runs."""
+        self.spawn(self.ports.follow())
+        self._start_lab()
+
+    def _start_lab(self) -> None:
+        """Start the open lab's kernel, and follow its file."""
         if self.lab:
             self.spawn(self.lab.session.start())
             self.lab.following = self.spawn(self.lab.session.follow_lab_file())
@@ -113,6 +128,7 @@ class Workspace:
         if self.lab:
             self.lab.session.subscribe(outbox)
         outbox(self._first_event(tab))
+        outbox(as_event(self.ports.forwards))
         self.presence.join(tab)
         self._broadcast_presence()
 
@@ -125,6 +141,11 @@ class Workspace:
 
     def _broadcast_presence(self) -> None:
         event = self.presence.event()
+        for outbox in self._tabs.values():
+            outbox(event)
+
+    def _broadcast_ports(self) -> None:
+        event = as_event(self.ports.forwards)
         for outbox in self._tabs.values():
             outbox(event)
 
@@ -183,7 +204,7 @@ class Workspace:
             self._broadcast_presence()
             if old:
                 await _close(old)
-            self.start()
+            self._start_lab()
 
     def _adopt(self) -> None:
         """Point the operations and the files at the open lab."""
@@ -220,6 +241,17 @@ class Workspace:
             await asyncio.to_thread(self.terminal.end)
             return None
 
+        async def add_port(message: Message, tab: str) -> Reply:
+            try:
+                self.ports.add(field(message, "port", int))
+            except ValueError as error:
+                raise OperationError("invalid_port", str(error)) from error
+            return None
+
+        async def remove_port(message: Message, tab: str) -> Reply:
+            self.ports.remove(field(message, "port", int))
+            return None
+
         async def set_name(message: Message, tab: str) -> Reply:
             self.presence.name(tab, field(message, "name", str))
             self._broadcast_presence()
@@ -237,6 +269,8 @@ class Workspace:
             "copy_lab": copy_lab,
             "terminal_run": terminal_run,
             "terminal_end": terminal_end,
+            "add_port": add_port,
+            "remove_port": remove_port,
             "set_name": set_name,
             "set_focus": set_focus,
         }

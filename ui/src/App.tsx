@@ -223,7 +223,7 @@ export function App() {
             </div>
             {terminalOpen && (
               <Suspense fallback={null}>
-                <TerminalPanel onClose={() => setTerminalOpen(false)} />
+                <TerminalPanel forwards={state.ports} onClose={() => setTerminalOpen(false)} />
               </Suspense>
             )}
             <NoticeToast state={state} />
