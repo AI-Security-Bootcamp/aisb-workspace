@@ -27,6 +27,9 @@ import { type Action, type CellState, initialState, isAnotherLab, reduce, type W
 import { CommHub } from "./widgets/comms";
 import { connectWidgets, widgetManager } from "./widgets/lazy";
 
+/** Where the browser keeps the name its person gave, for the next time it connects. */
+const NAME_KEY = "aisb-workspace.name";
+
 /** How long to wait after the last keystroke before sending an edit. */
 const TYPING_DELAY_MS = 250;
 
@@ -239,6 +242,26 @@ export class Workspace {
     return this.connection.request("signature", fields).catch(() => null);
   }
 
+  // ---- people ----
+
+  /** The name the others see for this browser, remembered here for next time; "" for none. */
+  setName(name: string): void {
+    const trimmed = name.trim();
+    if (trimmed) localStorage.setItem(NAME_KEY, trimmed);
+    else localStorage.removeItem(NAME_KEY);
+    void this.connection.request("set_name", { name: trimmed }).catch(() => null);
+  }
+
+  /** The name this browser gave before; "" if it gave none. */
+  savedName(): string {
+    return localStorage.getItem(NAME_KEY) ?? "";
+  }
+
+  /** Tell the others which cell this tab is working in. */
+  setFocus(cell: string | null): void {
+    void this.connection.request("set_focus", { cell }).catch(() => null);
+  }
+
   // ---- labs ----
 
   /** The labs that can be opened, or null if the server could not say. */
@@ -274,6 +297,10 @@ export class Workspace {
       if (event.type === "no_lab" || isAnotherLab(this.state, event.path)) this.comms.reset();
     }
     this.dispatch({ type: "server", event, at: Date.now() });
+    // Each connection is a new tab to the server: tell it again who this is.
+    if ((event.type === "init" || event.type === "no_lab") && this.savedName()) {
+      void this.connection.request("set_name", { name: this.savedName() }).catch(() => null);
+    }
     if (event.type === "init") {
       this.resendUnconfirmedEdits();
       void this.catchUpOnWidgets();

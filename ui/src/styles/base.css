@@ -464,3 +464,74 @@ button:disabled {
 .cm-editor:not(.cm-focused) .cm-selectionMatch {
   background: none;
 }
+
+/* ---- people: who else is in this Workspace ---- */
+
+:root {
+  --person-0: #2f7d32;
+  --person-1: #c2410c;
+  --person-2: #0e7490;
+  --person-3: #b91c1c;
+  --person-4: #6d28d9;
+  --person-5: #a16207;
+  --person-6: #be185d;
+  --person-7: #1d4ed8;
+}
+
+.people {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+}
+
+.person {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid var(--person);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--person);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.person.me {
+  background: var(--person);
+  color: #fff;
+}
+
+.presence-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.presence-tag {
+  max-width: 64px;
+  padding: 0 5px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--person);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.name-input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}

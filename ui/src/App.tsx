@@ -18,6 +18,7 @@ import {
 } from "./context";
 import { FileViewer } from "./files/FileViewer";
 import { LabPicker } from "./labs/LabPicker";
+import { NameDialog, wasAskedForName } from "./people/NameDialog";
 import { useFile } from "./files/useFile";
 import { Icon } from "./ui/Icon";
 import { SidePanel, type SidePanelTab } from "./ui/SidePanel";
@@ -61,6 +62,16 @@ export function App() {
     if (id) setFocusedCell(id);
   };
   const focusedCellStillThere = state.cells.some((cell) => cell.id === focusedCell) ? focusedCell : null;
+
+  // ---- the others in this Workspace see which cell this tab is in, and by what name ----
+  useEffect(() => {
+    if (state.connection === "open" && state.labOpen) workspace.setFocus(focusedCellStillThere);
+  }, [workspace, focusedCellStillThere, state.connection, state.labOpen]);
+  const someoneElseIsHere = state.people.some((person) => person.tab !== state.tab);
+  const [askingName, setAskingName] = useState(false);
+  useEffect(() => {
+    if (someoneElseIsHere && !workspace.savedName() && !wasAskedForName()) setAskingName(true);
+  }, [someoneElseIsHere, workspace]);
 
   // ---- going to a cell from elsewhere on the page (a chip in the chat, "to review") ----
   const [revealed, setRevealed] = useState({ id: "", count: 0 });
@@ -182,7 +193,8 @@ export function App() {
               wide={fileRequest !== null}
             />
           </div>
-          <NoticeToast notice={state.notice} />
+          <NoticeToast state={state} />
+          {askingName && <NameDialog onClose={() => setAskingName(false)} />}
         </AskAssistantContext.Provider>
       </RevealCellContext.Provider>
     </OpenFileContext.Provider>

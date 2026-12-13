@@ -5,6 +5,7 @@ import { FilesMenu } from "../files/FilesMenu";
 import { LabsMenu } from "../labs/LabsMenu";
 import { OutlineMenu } from "../outline/OutlineMenu";
 import type { KernelStatus } from "../protocol";
+import { People } from "../people/People";
 import { ReviewSummary } from "../review/ReviewSummary";
 import { hasUnsavedChanges, isRunning, type WorkspaceState } from "../store";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -64,6 +65,7 @@ export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
 
       <span className="spacer" />
 
+      <People people={state.people} tab={state.tab} />
       <ReviewSummary cells={state.cells} />
       {/* Without a connection the last known state would be a guess. */}
       <span

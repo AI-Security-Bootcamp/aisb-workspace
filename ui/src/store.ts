@@ -17,10 +17,12 @@ import type {
   KernelState,
   LabReloadedEvent,
   ListedFile,
+  Person,
   NotebookSnapshot,
   Output,
   OutputChange,
   ServerEvent,
+  UndoneEvent,
 } from "./protocol";
 
 /** One output of a cell. `key` stays the same while the output is appended to or replaced. */
@@ -62,7 +64,17 @@ export type Notice =
   | { kind: "cell_deleted" }
   | { kind: "error"; message: string }
   /** Stays until dismissed; `undoable` only while the reload is still the latest change. */
-  | ({ kind: "lab_reloaded"; undoable: boolean } & Omit<LabReloadedEvent, "type">);
+  | ({ kind: "lab_reloaded"; undoable: boolean } & Omit<LabReloadedEvent, "type">)
+  /** Offers the opposite (redo after an undo) only while it is still the latest change. */
+  | ({ kind: "undone"; undoable: boolean } & Omit<UndoneEvent, "type">)
+  /**
+   * Someone else's change (a partner, the assistant, the lab file) replaced text this tab had
+   * typed but not yet got to the server. `mine` is that text; `by` says whose change it was.
+   */
+  | { kind: "typing_replaced"; cellId: string; mine: string; by: ChangeBy };
+
+/** Whose change replaced typing: a tab (a partner), the assistant, or something else (the lab file, an undo). */
+export type ChangeBy = { tab: string } | { assistant: true } | null;
 
 /** Each cell's id and source, in order: enough to tell whether the lab file is up to date. */
 type SavedContent = readonly (readonly [id: string, source: string])[];
@@ -94,6 +106,8 @@ export interface WorkspaceState {
   savedContent: SavedContent;
   /** Why the lab is not being saved, in the server's words; "" while saving works. */
   saveProblem: string;
+  /** Everyone connected to this Workspace, this tab included. */
+  people: Person[];
   nextOutputKey: number;
 }
 
@@ -132,6 +146,7 @@ export const initialState: WorkspaceState = {
   notice: null,
   savedContent: [],
   saveProblem: "",
+  people: [],
   nextOutputKey: 1,
 };
 
@@ -231,6 +246,7 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         savedContent: event.cells.map((cell) => [cell.id, cell.source] as const),
       };
     case "lab_reloaded":
+      if (state.notice?.kind === "typing_replaced") return state; // the cells' bars still show the reload
       return {
         ...state,
         notice: {
@@ -246,12 +262,33 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
       return { ...freshState(state), tab: event.tab, loaded: true };
     case "notebook":
       return adoptSnapshot(state, event, at);
-    case "cell_source":
+    case "cell_source": {
+      const fromThisTab = event.origin === state.tab;
+      const before = state.cells.find((cell) => cell.id === event.id);
+      const by: ChangeBy =
+        event.actor === "assistant" ? { assistant: true } : event.origin ? { tab: event.origin } : null;
       return {
-        ...updateCell(state, event.id, (cell) => withServerSource(cell, event, event.origin === state.tab)),
+        ...updateCell(state, event.id, (cell) => withServerSource(cell, event, fromThisTab)),
         canUndo: event.can_undo,
         canRedo: event.can_redo,
-        notice: withoutUndoOffer(state.notice),
+        notice: (!fromThisTab && replacedTyping(before, event.source, by)) || withoutUndoOffer(state.notice),
+      };
+    }
+    case "presence":
+      return { ...state, people: event.people };
+    case "undone":
+      if (state.notice?.kind === "typing_replaced") return state;
+      return {
+        ...state,
+        notice: {
+          kind: "undone",
+          undoable: true,
+          direction: event.direction,
+          by: event.by,
+          changed: event.changed,
+          added: event.added,
+          removed: event.removed,
+        },
       };
     case "cell_run": {
       const next = updateCell(state, event.id, (cell) => ({
@@ -384,13 +421,23 @@ export function isAnotherLab(state: WorkspaceState, path: string): boolean {
  * over: its cell ids mean other cells in the new one, so unconfirmed edits would land in them.
  */
 function freshState(state: WorkspaceState): WorkspaceState {
-  return { ...initialState, connection: state.connection, clockSkew: state.clockSkew };
+  return { ...initialState, connection: state.connection, clockSkew: state.clockSkew, people: state.people };
+}
+
+/**
+ * The notice for text this tab typed and had not got to the server, which another change
+ * replaced (the server's version wins); null if nothing typed here was lost.
+ */
+function replacedTyping(before: CellState | undefined, source: string, by: ChangeBy): Notice | null {
+  if (before === undefined || !before.unconfirmedSource || before.source === source) return null;
+  return { kind: "typing_replaced", cellId: before.id, mine: before.source, by };
 }
 
 /** Replace the notebook with the server's snapshot (which arrived at `at`), keeping what is local to this tab. */
 function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: number): WorkspaceState {
   const previous = new Map(state.cells.map((cell) => [cell.id, cell]));
   let nextOutputKey = state.nextOutputKey;
+  let lost: Notice | null = null;
 
   const cells = snapshot.cells.map((cell): CellState => {
     const before = previous.get(cell.id);
@@ -399,6 +446,7 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
     // before the connection dropped, with the answer lost on the way back).
     const sentIt = before?.unconfirmedSource === true && before.sentSource === cell.source;
     const keepLocal = before !== undefined && (before.serverSource === cell.source || sentIt);
+    if (!keepLocal) lost ??= replacedTyping(before, cell.source, null);
     const outputs = cell.outputs.map((output, index): OutputItem => {
       const known = before?.outputs[index];
       if (known === undefined || known.output.output_type !== output.output_type) {
@@ -432,7 +480,7 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
     canRedo: snapshot.can_redo,
     input: snapshot.input_request && inputRequest(snapshot.input_request),
     saveProblem: snapshot.save_problem ?? "",
-    notice: withoutUndoOffer(state.notice),
+    notice: lost ?? withoutUndoOffer(state.notice),
     nextOutputKey,
   };
 }
@@ -459,7 +507,9 @@ function updateCell(
 /** "Undo" in a notice only holds while what it announces is the latest change. */
 function withoutUndoOffer(notice: Notice | null): Notice | null {
   if (notice?.kind === "cell_deleted") return null;
-  if (notice?.kind === "lab_reloaded" && notice.undoable) return { ...notice, undoable: false };
+  if ((notice?.kind === "lab_reloaded" || notice?.kind === "undone") && notice.undoable) {
+    return { ...notice, undoable: false };
+  }
   return notice;
 }
 

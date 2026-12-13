@@ -65,7 +65,9 @@ async def test_started_without_a_lab_one_can_be_opened_from_the_page(tmp_path):
             async with websockets.connect(f"{address.replace('http', 'ws')}ws") as ws:
                 assert json.loads(await ws.recv())["type"] == "no_lab"
                 await ws.send(json.dumps({"op": "list_labs", "req": 1}))
-                labs = json.loads(await ws.recv())["labs"]
+                while (reply := json.loads(await ws.recv()))["type"] != "reply":
+                    pass  # who is connected, announced on joining
+                labs = reply["labs"]
                 assert [lab["path"] for lab in labs] == ["1.1-intro/day1_answers.py"]
 
                 await ws.send(json.dumps({"op": "open_lab", "path": "1.1-intro/day1_answers.py"}))

@@ -131,7 +131,8 @@ def test_an_edit_reaches_other_tabs_with_its_origin(workspace):
         second.receive_json()
         first.send_json({"op": "set_source", "id": "c02", "source": "print two"})
 
-        event = second.receive_json()
+        while (event := second.receive_json())["type"] == "presence":
+            pass  # who is connected: not what this test is about
 
     assert (event["type"], event["source"], event["origin"]) == ("cell_source", "print two", first_tab)
 
@@ -203,3 +204,35 @@ def test_a_run_is_refused_when_the_kernel_could_not_start(tmp_path):
         reply = request(socket, "run", ids=["c02"])
 
     assert reply["error"]["code"] == "kernel_unavailable"
+
+
+# ---- who is connected ----
+
+
+def latest_presence(socket, until):
+    """The presence events a tab receives, up to the first that satisfies `until`."""
+    while True:
+        event = socket.receive_json()
+        if event["type"] == "presence" and until(event["people"]):
+            return event["people"]
+
+
+def test_each_tab_is_shown_to_the_others_with_its_name_and_cell(workspace):
+    client, _ = workspace
+
+    with client.websocket_connect(SOCKET) as first, client.websocket_connect(SOCKET) as second:
+        first_tab = first.receive_json()["tab"]
+        people = latest_presence(first, lambda people: len(people) == 2)
+        assert [person["name"] for person in people] == ["Guest 1", "Guest 2"]
+        assert [person["colour"] for person in people] == [0, 1]
+
+        first.send_json({"op": "set_name", "name": "  Sam   Smith "})
+        first.send_json({"op": "set_focus", "cell": "c02"})
+        people = latest_presence(second, lambda people: people[0]["cell"] == "c02")
+        assert people[0] == {"tab": first_tab, "name": "Sam Smith", "colour": 0, "cell": "c02"}
+
+    with client.websocket_connect(SOCKET) as third:
+        # Those who left are gone, and the lowest guest number is free again.
+        assert latest_presence(third, lambda people: True) == [
+            {"tab": "tab3", "name": "Guest 1", "colour": 0, "cell": None}
+        ]

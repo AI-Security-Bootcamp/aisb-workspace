@@ -100,11 +100,11 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         return None
 
     async def undo(message: Message, tab: str) -> Reply:
-        session.undo()
+        session.undo(by=tab)
         return None
 
     async def redo(message: Message, tab: str) -> Reply:
-        session.redo()
+        session.redo(by=tab)
         return None
 
     async def get_solution(message: Message, tab: str) -> Reply:

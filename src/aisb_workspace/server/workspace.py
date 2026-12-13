@@ -34,6 +34,7 @@ from .operations import (
     field,
     session_operations,
 )
+from .presence import Presence
 
 log = logging.getLogger(__name__)
 
@@ -62,6 +63,7 @@ class Workspace:
         self._open_lab = open_lab
         self.lab = initial
         self._tabs: dict[str, Outbox] = {}
+        self.presence = Presence()
         self._background: set[asyncio.Task[Any]] = set()
         self._switching = asyncio.Lock()
         self.operations: dict[str, Operation] = {}
@@ -98,11 +100,20 @@ class Workspace:
         if self.lab:
             self.lab.session.subscribe(outbox)
         outbox(self._first_event(tab))
+        self.presence.join(tab)
+        self._broadcast_presence()
 
     def detach(self, tab: str) -> None:
         outbox = self._tabs.pop(tab, None)
         if outbox and self.lab:
             self.lab.session.unsubscribe(outbox)
+        self.presence.leave(tab)
+        self._broadcast_presence()
+
+    def _broadcast_presence(self) -> None:
+        event = self.presence.event()
+        for outbox in self._tabs.values():
+            outbox(event)
 
     def _first_event(self, tab: str) -> dict[str, Any]:
         if self.lab is None:
@@ -155,6 +166,8 @@ class Workspace:
                     old.session.unsubscribe(outbox)
                 new.session.subscribe(outbox)
                 outbox(self._first_event(tab))
+            self.presence.forget_cells()
+            self._broadcast_presence()
             if old:
                 await _close(old)
             self.start()
@@ -178,7 +191,18 @@ class Workspace:
             await self.open(self.lab_path(field(message, "path", str)))
             return None
 
-        return {"list_labs": list_labs, "open_lab": open_lab}
+        async def set_name(message: Message, tab: str) -> Reply:
+            self.presence.name(tab, field(message, "name", str))
+            self._broadcast_presence()
+            return None
+
+        async def set_focus(message: Message, tab: str) -> Reply:
+            # `cell` is null when the tab is in no cell.
+            self.presence.focus(tab, field(message, "cell", (str, type(None)), None))
+            self._broadcast_presence()
+            return None
+
+        return {"list_labs": list_labs, "open_lab": open_lab, "set_name": set_name, "set_focus": set_focus}
 
     # ---- files next to the open lab, so instructions can show `![](resources/plot.png)` ----
 

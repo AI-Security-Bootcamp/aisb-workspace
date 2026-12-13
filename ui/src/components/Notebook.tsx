@@ -1,8 +1,8 @@
-import { Fragment, useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import { AddCell } from "../cells/AddCell";
 import { CellView } from "../cells/CellView";
 import { useWorkspace } from "../context";
-import type { CellType } from "../protocol";
+import type { CellType, Person } from "../protocol";
 import type { WorkspaceState } from "../store";
 import { PartBoundary } from "../ui/ErrorBoundary";
 
@@ -13,6 +13,8 @@ interface NotebookProps {
 }
 
 /** The cells in order, with a place to add a cell between any two. */
+const NO_ONE: readonly Person[] = [];
+
 export function Notebook({ state, highlight }: NotebookProps) {
   const workspace = useWorkspace();
   // Which cell should take focus; `request` grows so asking twice for the same cell works.
@@ -40,6 +42,16 @@ export function Notebook({ state, highlight }: NotebookProps) {
   );
 
   const firstCode = state.cells.findIndex((cell) => cell.cell_type === "code");
+  // The others working in each cell. A cell no one else is in gets the same empty list each
+  // time, so that cells re-render only when someone arrives or leaves.
+  const othersIn = useMemo(() => {
+    const byCell = new Map<string, Person[]>();
+    for (const person of state.people) {
+      if (person.tab === state.tab || person.cell === null) continue;
+      byCell.set(person.cell, [...(byCell.get(person.cell) ?? []), person]);
+    }
+    return byCell;
+  }, [state.people, state.tab]);
 
   return (
     <div className="notebook">
@@ -57,6 +69,7 @@ export function Notebook({ state, highlight }: NotebookProps) {
               focusRequest={focus.id === cell.id ? focus.request : 0}
               highlight={highlight.id === cell.id ? highlight.count : 0}
               onRunAndAdvance={runAndAdvance}
+              others={othersIn.get(cell.id) ?? NO_ONE}
             />
           </PartBoundary>
           <AddCell onAdd={(cellType) => void addCell(cellType, cell.id)} />

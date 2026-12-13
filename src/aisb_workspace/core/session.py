@@ -353,11 +353,12 @@ class LabSession:
 
     # ---- undo and redo ----
 
-    def undo(self) -> None:
-        self._restore(self._history.undo())
+    def undo(self, by: str | None = None) -> None:
+        """Undo the last change to the lab, whoever made it; `by` is the tab that asked, for the others."""
+        self._restore(self._history.undo(), "undo", by)
 
-    def redo(self) -> None:
-        self._restore(self._history.redo())
+    def redo(self, by: str | None = None) -> None:
+        self._restore(self._history.redo(), "redo", by)
 
     def _content(self) -> list[_CellContent]:
         return [
@@ -375,24 +376,35 @@ class LabSession:
             for c in self.notebook.cells
         ]
 
-    def _restore(self, content: list[_CellContent] | None) -> None:
+    def _restore(self, content: list[_CellContent] | None, direction: str, by: str | None) -> None:
         if content is None:
             return
+        before = {entry[0]: entry for entry in self._content()}
         live = {cell.id: cell for cell in self.notebook.cells}
         cells = []
         for cell_id, cell_type, source, options, title, locked, baseline, review_by, added in content:
             # Reuse the live cell where there is one, so its outputs and run state stay.
             cell = live.get(cell_id) or Cell(id=cell_id, cell_type=cell_type, source=source)
             cell.cell_type, cell.source, cell.options, cell.title = cell_type, source, options, title
-            cell.locked, cell.review_baseline, cell.review_by, cell.review_added = (
-                locked,
-                baseline,
-                review_by,
-                added,
-            )
+            cell.locked, cell.review_baseline = locked, baseline
+            cell.review_by, cell.review_added = review_by, added
             cells.append(cell)
         self.notebook.cells = cells
         self._broadcast_notebook()
+        # Everyone is told what changed: with two people in one lab, an undo may undo the other's edit.
+        after = {entry[0]: entry for entry in content}
+        self.broadcast(
+            {
+                "type": "undone",
+                "direction": direction,
+                "by": by,
+                "changed": [
+                    cell_id for cell_id in after if cell_id in before and before[cell_id] != after[cell_id]
+                ],
+                "added": [cell_id for cell_id in after if cell_id not in before],
+                "removed": sum(1 for cell_id in before if cell_id not in after),
+            }
+        )
         self._changed()
 
     # ---- reference solutions ----
