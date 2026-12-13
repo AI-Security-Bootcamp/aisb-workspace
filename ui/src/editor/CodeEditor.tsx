@@ -1,7 +1,8 @@
 // A CodeMirror 6 editor for one cell.
 //
 // Python cells get completion and hover documentation from the lab's kernel
-// (see kernelHelp.ts) and lint findings from the server. Markdown cells get
+// (see kernelHelp.ts), a way to the source of a name (viewSource.ts) and lint
+// findings from the server. Markdown cells get
 // Markdown highlighting and wrap their lines.
 
 import {
@@ -24,6 +25,7 @@ import type { Diagnostic } from "../protocol";
 import { showDiagnostics } from "./diagnostics";
 import { type KernelHelp, kernelCompletion, kernelHoverDocs } from "./kernelHelp";
 import { changedRange } from "./textChange";
+import { viewSourceOnClick } from "./viewSource";
 
 interface CodeEditorProps {
   value: string;
@@ -86,6 +88,7 @@ export function CodeEditor(props: CodeEditorProps) {
             python(),
             autocompletion({ override: [kernelCompletion(getKernelHelp)] }),
             kernelHoverDocs(getKernelHelp),
+            viewSourceOnClick(() => latest.current.kernelHelp?.viewSource),
           ]
         : [markdown(), EditorView.lineWrapping];
 

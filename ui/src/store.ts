@@ -2,7 +2,7 @@
 //
 // The server owns the notebook. This state mirrors it, plus the little that is
 // local to the tab: edits typed here that the server has not confirmed yet, when
-// a run was seen to start, and the notice shown at the bottom of the page.
+// a run started by this browser's clock, and the notice shown at the bottom of the page.
 // `reduce` is a pure function, so every rule in here can be unit-tested.
 
 import type { ConnectionStatus } from "./connection";
@@ -13,6 +13,7 @@ import type {
   ChatItem,
   Diagnostics,
   FieldValue,
+  InputRequestEvent,
   KernelState,
   ListedFile,
   NotebookSnapshot,
@@ -29,7 +30,7 @@ export interface OutputItem {
 
 export interface CellState extends Omit<Cell, "outputs"> {
   outputs: OutputItem[];
-  /** When this tab saw the current run start (ms since the epoch); null if it did not see it. */
+  /** When the current run started, by this browser's clock (ms since the epoch); null when the cell is not running. */
   runStartedAt: number | null;
   /** The source the server has. `source` is ahead of it while `unconfirmedSource` is set. */
   serverSource: string;
@@ -72,6 +73,8 @@ export interface WorkspaceState {
   canUndo: boolean;
   canRedo: boolean;
   input: InputRequest | null;
+  /** How far this browser's clock is ahead of the server's, in ms; 0 until it has been measured. */
+  clockSkew: number;
   /** The conversation with the assistant; null when Workspace runs without one. */
   assistant: AssistantSnapshot | null;
   notice: Notice | null;
@@ -89,6 +92,8 @@ export type Action =
   /** The server has dealt with every edit this tab sent for a cell's source (`field: null`) or form field. */
   | { type: "confirmed"; id: string; field: string | null }
   | { type: "input_answered" }
+  /** The browser's clock was compared with the server's; `at` is when (ms since the epoch). */
+  | { type: "clock"; skew: number; at: number }
   | { type: "notice"; notice: Notice | null };
 
 export const initialState: WorkspaceState = {
@@ -105,6 +110,7 @@ export const initialState: WorkspaceState = {
   canUndo: false,
   canRedo: false,
   input: null,
+  clockSkew: 0,
   assistant: null,
   notice: null,
   savedContent: [],
@@ -138,6 +144,16 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       });
     case "input_answered":
       return { ...state, input: null };
+    case "clock":
+      return {
+        ...state,
+        clockSkew: action.skew,
+        cells: state.cells.map((cell) =>
+          cell.status === "running" && cell.run_started_at !== null
+            ? { ...cell, runStartedAt: browserTime(cell.run_started_at, action.skew, action.at) }
+            : cell,
+        ),
+      };
     case "notice":
       return { ...state, notice: action.notice };
   }
@@ -159,6 +175,16 @@ export function hasUnsavedChanges(state: WorkspaceState): boolean {
   );
 }
 
+/**
+ * A moment the server timed (seconds, by its clock) as this browser's clock
+ * would have shown it. The two clocks may disagree: `clockSkew` corrects for
+ * what was measured, and whatever error is left can never put the moment after
+ * `now`, so a time counted from it is never negative.
+ */
+export function browserTime(serverSeconds: number, clockSkew: number, now: number): number {
+  return Math.min(now, serverSeconds * 1000 + clockSkew);
+}
+
 /** The value a form field shows: what was set in this tab if that is still unconfirmed, else the server's. */
 export function fieldValue(cell: CellState, name: string, serverValue: FieldValue): FieldValue {
   return name in cell.unconfirmedFields ? cell.unconfirmedFields[name] : serverValue;
@@ -170,7 +196,7 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
   switch (event.type) {
     case "init":
       return {
-        ...adoptSnapshot(state, event),
+        ...adoptSnapshot(state, event, at),
         tab: event.tab,
         loaded: true,
         assistant: event.assistant,
@@ -179,7 +205,7 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         savedContent: event.cells.map((cell) => [cell.id, cell.source] as const),
       };
     case "notebook":
-      return adoptSnapshot(state, event);
+      return adoptSnapshot(state, event, at);
     case "cell_source":
       return {
         ...updateCell(state, event.id, (cell) => withServerSource(cell, event, event.origin === state.tab)),
@@ -194,6 +220,8 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         executed_source: event.executed_source,
         run_ok: event.run_ok,
         run_by: event.run_by,
+        run_started_at: event.run_started_at,
+        // A run seen to start began just now, whatever the two clocks say.
         runStartedAt: event.status !== "running" ? null : cell.status === "running" ? cell.runStartedAt : at,
         // Outputs kept from an earlier session are replaced as soon as the cell runs in this one.
         outputs_are_old: event.status === "running" ? false : cell.outputs_are_old,
@@ -212,7 +240,7 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
       return { ...next, nextOutputKey };
     }
     case "input_request":
-      return { ...state, input: { cellId: event.id, prompt: event.prompt, password: event.password } };
+      return { ...state, input: inputRequest(event) };
     case "kernel":
       return { ...state, kernel: { status: event.status, message: event.message } };
     case "diagnostics":
@@ -292,8 +320,12 @@ function withServerSource(cell: CellState, event: CellSourceEvent, fromThisTab: 
   };
 }
 
-/** Replace the notebook with the server's snapshot, keeping what is local to this tab. */
-function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot): WorkspaceState {
+function inputRequest(event: InputRequestEvent): InputRequest {
+  return { cellId: event.id, prompt: event.prompt, password: event.password };
+}
+
+/** Replace the notebook with the server's snapshot (which arrived at `at`), keeping what is local to this tab. */
+function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: number): WorkspaceState {
   const previous = new Map(state.cells.map((cell) => [cell.id, cell]));
   let nextOutputKey = state.nextOutputKey;
 
@@ -316,18 +348,9 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot): Works
       unconfirmedSource: keepLocal && before.unconfirmedSource,
       unconfirmedFields: keepLocal ? before.unconfirmedFields : {},
       outputs,
-      runStartedAt: cell.status === "running" && before?.status === "running" ? before.runStartedAt : null,
+      runStartedAt: runStartOf(cell, before, state.clockSkew, at),
     };
   });
-
-  let input: InputRequest | null = null;
-  if (snapshot.input_cell !== null) {
-    // A snapshot names the waiting cell but not its prompt; keep the prompt if we saw the request.
-    input =
-      state.input?.cellId === snapshot.input_cell
-        ? state.input
-        : { cellId: snapshot.input_cell, prompt: "", password: false };
-  }
 
   return {
     ...state,
@@ -340,10 +363,19 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot): Works
     authoring: snapshot.authoring,
     canUndo: snapshot.can_undo,
     canRedo: snapshot.can_redo,
-    input,
+    input: snapshot.input_request && inputRequest(snapshot.input_request),
     notice: withoutUndoOffer(state.notice),
     nextOutputKey,
   };
+}
+
+/** When a cell in a snapshot started its current run, by this browser's clock; null if it is not running. */
+function runStartOf(cell: Cell, before: CellState | undefined, clockSkew: number, at: number): number | null {
+  if (cell.status !== "running") return null;
+  // A run this tab has been following keeps the start it already shows.
+  if (before?.status === "running" && before.runStartedAt !== null) return before.runStartedAt;
+  // One that began before this tab was looking (the page was reloaded): the server says when.
+  return cell.run_started_at === null ? null : browserTime(cell.run_started_at, clockSkew, at);
 }
 
 // ---- helpers ----

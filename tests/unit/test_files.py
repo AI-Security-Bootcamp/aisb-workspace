@@ -33,6 +33,7 @@ def test_python_prefers_the_command_line_then_the_lab_then_the_active_environmen
     monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "active"))
 
     assert files.python("/custom/python", ".venv-day2") == "/custom/python"
+    assert files.python(str(tmp_path / ".venv-day2"), None) == str(named)  # --python may be a folder too
     assert files.python(None, ".venv-day2") == str(named)
     assert files.python(None, ".venv-day2/bin/python") == str(named)  # an interpreter is fine too
     assert files.python(None, None) == str(active)

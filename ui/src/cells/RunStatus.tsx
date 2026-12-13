@@ -10,9 +10,8 @@ export function RunGlyph({ state, size = 14 }: { state: RunState; size?: number 
 }
 
 /**
- * The run state in a word or two: "ran", "running 12s" (if this tab saw the run
- * start; plain "running" if it began before the page loaded), and "by the
- * assistant" when it was the assistant that ran the cell.
+ * The run state in a word or two: "ran", "running 12s", and "by the assistant"
+ * when it was the assistant that ran the cell.
  */
 export function RunLabel({ state, cell }: { state: RunState; cell: Pick<CellState, "runStartedAt" | "run_by"> }) {
   return (

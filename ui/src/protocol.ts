@@ -12,7 +12,12 @@ export type FieldType = "string" | "text" | "number" | "integer" | "slider" | "b
 export type FieldValue = string | number | boolean;
 
 export interface FormField {
+  /** The Python variable the field sets. */
   name: string;
+  /** What to call the field instead of the variable's name; "" if the author gave none. */
+  label: string;
+  /** A line of explanation shown under the field; "" if there is none. */
+  help: string;
   type: FieldType;
   value: FieldValue;
   /** Choices of a dropdown. */
@@ -71,6 +76,8 @@ export interface CellOptions {
   solution?: boolean | string;
   hide_code?: boolean;
   editable?: boolean;
+  /** With `editable`: what to write here, shown greyed out while the cell is empty. */
+  placeholder?: string;
   prompts?: string[];
   [option: string]: unknown;
 }
@@ -99,6 +106,8 @@ export interface Cell {
   /** Whether that run finished without error; null while running or if not run. */
   run_ok: boolean | null;
   run_by: Actor | null;
+  /** When the last run started, in seconds since the epoch by the server's clock; null if the cell has not run. */
+  run_started_at: number | null;
 }
 
 export interface Diagnostic {
@@ -136,8 +145,8 @@ export interface NotebookSnapshot {
   authoring: boolean;
   can_undo: boolean;
   can_redo: boolean;
-  /** The cell whose `input()` call is waiting for an answer. */
-  input_cell: string | null;
+  /** The `input()` call that is still waiting for an answer, if any. */
+  input_request: InputRequestEvent | null;
 }
 
 // ---- the assistant's chat ----
@@ -242,6 +251,7 @@ export interface CellRunEvent {
   executed_source: string | null;
   run_ok: boolean | null;
   run_by: Actor | null;
+  run_started_at: number | null;
 }
 
 export interface CellOutputEvent {
@@ -354,6 +364,14 @@ export interface InspectReply {
   text?: string;
 }
 
+/** Where a name is defined. Both fields are absent when that is not in a file (the lab itself, or a built-in). */
+export interface LocateReply {
+  /** Absolute; `read_file` accepts it. */
+  path?: string;
+  /** Counted from 1. */
+  line?: number;
+}
+
 export interface FileContent {
   name: string;
   text: string;
@@ -384,6 +402,7 @@ export interface Operations {
   input_reply: { fields: { value: string }; reply: NoReply };
   complete: { fields: { code: string; cursor: number }; reply: CompletionReply };
   inspect: { fields: { code: string; cursor: number }; reply: InspectReply };
+  locate: { fields: { code: string; cursor: number }; reply: LocateReply };
   /** A comm message for the kernel; `buffers` are base64. */
   comm: {
     fields: { msg_type: CommEvent["msg_type"]; content: CommEvent["content"]; buffers: string[] };

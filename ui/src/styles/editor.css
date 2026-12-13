@@ -20,19 +20,25 @@
 }
 
 .cm-editor .cm-line {
-  padding: 0 12px 0 6px;
+  padding: 0 12px 0 2px;
 }
 
+/*
+ * The line numbers stay put while a long line scrolls sideways, so they need
+ * a background of their own (that of the frame around every editor) or the
+ * code would show through them.
+ */
 .cm-editor .cm-gutters {
   border: none;
-  background: transparent;
+  background: var(--surface);
   color: var(--faint);
   font-size: 11.5px;
 }
 
+/* The space to the right of a number is the gutter's, so code scrolled sideways is cut off clear of the numbers. */
 .cm-editor .cm-lineNumbers .cm-gutterElement {
-  min-width: 30px;
-  padding: 0 6px 0 12px;
+  min-width: 34px;
+  padding: 0 10px 0 12px;
 }
 
 .cm-editor .cm-cursor {
@@ -52,7 +58,7 @@
   color: var(--faint);
 }
 
-.markdown-editor .cm-line {
+.answer-box .cm-line {
   padding-left: 12px;
 }
 
@@ -101,6 +107,26 @@
   overflow: auto;
   font: 12px/1.5 var(--mono);
   white-space: pre-wrap;
+}
+
+/* Under the documentation: the way to the source of the name. */
+.hover-actions {
+  padding: 5px 12px 6px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font: 12.5px var(--sans);
+}
+
+.hover-actions .link {
+  color: var(--accent);
+}
+
+/* Why there is no source to show, at the name that was clicked. */
+.source-note {
+  max-width: 440px;
+  padding: 5px 10px;
+  color: var(--muted);
+  font: 12.5px var(--sans);
 }
 
 /* ---- the read-only file viewer ---- */

@@ -1,43 +1,25 @@
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
+import type { Output } from "../protocol";
 import type { OutputItem } from "../store";
-import { useFollowBottom } from "../ui/useFollowBottom";
 import { ErrorOutput } from "./ErrorOutput";
 import { JupyterOutput } from "./JupyterOutput";
-
-/**
- * Output taller than this (in pixels) scrolls inside an area of its own until
- * "Show all" is chosen. The area itself is lower (see `.outputs-scroll.collapsed`),
- * so that an output only a little over the limit, such as one large plot, is left alone.
- */
-const TALL_OUTPUT = 640;
+import { LongText } from "./LongText";
+import { lineCount, plainTextOf } from "./text";
 
 interface OutputAreaProps {
   outputs: OutputItem[];
-  /** While the cell runs, a collapsed area follows new output like a terminal. */
+  /** While the cell runs, a long text that is cut short follows its newest lines. */
   running: boolean;
   /** The outputs are from an earlier session of Workspace: the cell has not run in this one. */
   old: boolean;
 }
 
-/** Everything a cell printed or displayed, in order. */
+/**
+ * Everything a cell printed or displayed, in order. Plots, tables, HTML and
+ * widgets are shown whole, whatever their size; only a long text is cut short.
+ */
 export const OutputArea = memo(function OutputArea({ outputs, running, old }: OutputAreaProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [tall, setTall] = useState(false);
-  const hasOutput = outputs.length > 0;
-
-  const { scroller, content, onScroll, follow } = useFollowBottom<HTMLDivElement, HTMLDivElement>({
-    enabled: running,
-    attached: hasOutput,
-    // Outputs draw themselves asynchronously (images load, renderers arrive), so the height is watched.
-    onResize: (element) => setTall(element.offsetHeight > TALL_OUTPUT),
-  });
-
-  // Each new run follows its output again, even if the last one was scrolled away from.
-  useEffect(() => {
-    if (running) follow();
-  }, [running, follow]);
-
-  if (!hasOutput) return null;
+  if (outputs.length === 0) return null;
 
   return (
     <div className={old ? "outputs old" : "outputs"}>
@@ -49,26 +31,23 @@ export const OutputArea = memo(function OutputArea({ outputs, running, old }: Ou
           Output from an earlier session
         </div>
       )}
-      <div
-        ref={scroller}
-        className={tall && !expanded ? "outputs-scroll collapsed" : "outputs-scroll"}
-        onScroll={onScroll}
-      >
-        <div ref={content}>
-          {outputs.map(({ key, output }) =>
-            output.output_type === "error" ? (
-              <ErrorOutput key={key} error={output} />
-            ) : (
-              <JupyterOutput key={key} output={output} />
-            ),
-          )}
-        </div>
+      <div className="outputs-content">
+        {outputs.map(({ key, output }) => (
+          <OutputView key={key} output={output} running={running} />
+        ))}
       </div>
-      {tall && (
-        <button type="button" className="link outputs-toggle" onClick={() => setExpanded(!expanded)}>
-          {expanded ? "Show less" : "Show all"}
-        </button>
-      )}
     </div>
   );
 });
+
+function OutputView({ output, running }: { output: Output; running: boolean }) {
+  if (output.output_type === "error") return <ErrorOutput error={output} />;
+  const drawn = <JupyterOutput output={output} />;
+  const text = plainTextOf(output);
+  if (text === null) return drawn;
+  return (
+    <LongText lines={lineCount(text)} running={running}>
+      {drawn}
+    </LongText>
+  );
+}

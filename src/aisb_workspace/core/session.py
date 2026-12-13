@@ -490,10 +490,15 @@ class LabSession:
         name = _dotted_name_at(code, cursor)
         if name is None:
             return {}
+        # Look through decorators: a decorated test should open at the test, not at the wrapper.
         inspect = "__import__('inspect')"
+        target = f"{inspect}.unwrap({name})"
         try:
             found = await self.kernel.evaluate(
-                {"path": f"{inspect}.getsourcefile({name})", "line": f"{inspect}.getsourcelines({name})[1]"}
+                {
+                    "path": f"{inspect}.getsourcefile({target})",
+                    "line": f"{inspect}.getsourcelines({target})[1]",
+                }
             )
         except TimeoutError:  # the kernel is busy running a cell
             return {}

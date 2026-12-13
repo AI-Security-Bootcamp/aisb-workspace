@@ -10,10 +10,14 @@ interface MarkdownCellProps {
   focusRequest: number;
 }
 
+const DEFAULT_PLACEHOLDER = "Write here. Markdown formatting works.";
+
 /**
  * A text cell. Instructions that came with the lab are locked and only shown.
- * The participant's own text (notes, a written answer) turns into an editor on
- * a click and back into rendered text when focus leaves it.
+ * The participant's own text (notes, a written answer) sits in a box that
+ * looks like a place to write: it turns into an editor on a click and back
+ * into rendered text when focus leaves it. While it is empty it shows what the
+ * lab's author asks for there (`placeholder`).
  */
 export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
   const workspace = useWorkspace();
@@ -25,6 +29,10 @@ export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
 
   if (cell.locked) return <Markdown source={cell.source} />;
 
+  const placeholder = cell.options.placeholder || DEFAULT_PLACEHOLDER;
+  // A box the lab's author left for an answer, or a cell the participant added for themselves.
+  const caption = cell.options.editable === true ? "Your answer" : "Your notes";
+
   if (editing) {
     const finish = () => {
       workspace.flushEdits();
@@ -32,7 +40,7 @@ export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
     };
     return (
       <div
-        className="markdown-editor"
+        className="answer-box editing"
         onBlur={(event) => {
           // Focus moving within the editor (its own widgets) is not leaving it.
           if (!event.currentTarget.contains(event.relatedTarget)) finish();
@@ -42,13 +50,13 @@ export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
           value={cell.source}
           language="markdown"
           label="Text cell (Markdown)"
-          placeholder="Write here. Markdown formatting works."
+          placeholder={placeholder}
           autoFocus
           onChange={(source) => workspace.editSource(cell.id, source)}
           onRun={finish}
           onEscape={finish}
         />
-        <div className="markdown-editor-hint">Markdown. Click outside or press Escape when done.</div>
+        <div className="answer-hint">Markdown. Click outside or press Escape when done.</div>
       </div>
     );
   }
@@ -60,12 +68,13 @@ export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
     setEditing(true);
   };
 
+  const empty = cell.source.trim() === "";
   return (
     <div
-      className="markdown-editable"
+      className="answer-box"
       tabIndex={0}
       title="Click to edit"
-      aria-label="Your text. Press Enter to edit."
+      aria-label={`${caption}. Press Enter to edit.`}
       onClick={startEditing}
       onKeyDown={(event) => {
         if (event.key === "Enter" && event.target === event.currentTarget) {
@@ -74,10 +83,13 @@ export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
         }
       }}
     >
-      {cell.source.trim() === "" ? (
-        <p className="markdown-empty">Empty text cell. Click to write.</p>
+      {empty ? (
+        <p className="answer-placeholder">{placeholder}</p>
       ) : (
-        <Markdown source={cell.source} />
+        <>
+          <div className="answer-caption">{caption}</div>
+          <Markdown source={cell.source} />
+        </>
       )}
     </div>
   );

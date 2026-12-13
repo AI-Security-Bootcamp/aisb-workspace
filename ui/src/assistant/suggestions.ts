@@ -13,7 +13,7 @@ export const CHECK_MY_UNDERSTANDING = "Ask me a few questions to check my unders
 
 type SuggestionFacts = Pick<
   CellState,
-  "cell_type" | "status" | "source" | "executed_source" | "run_ok" | "options" | "outputs"
+  "cell_type" | "status" | "source" | "executed_source" | "run_ok" | "options" | "outputs" | "outputs_are_old"
 >;
 
 /**
@@ -25,9 +25,11 @@ export function suggestionsFor(cell: SuggestionFacts): string[] {
   const isExercise = typeof cell.options.exercise === "string";
   // "error" and "ok" hold only while the code is still what ran: after an edit, the run says nothing.
   const lastRun = runStateOf(cell);
+  // An error kept from an earlier session is as much worth asking about: the assistant can read it too.
+  const failedEarlier = cell.outputs_are_old && cell.outputs.some(({ output }) => output.output_type === "error");
 
   const suggestions: string[] = [];
-  if (lastRun === "error") {
+  if (lastRun === "error" || (lastRun === "not_run" && failedEarlier)) {
     suggestions.push(WHY_DID_THIS_FAIL);
     if (failedInATest(cell.outputs)) suggestions.push(WHAT_IS_THIS_TEST_CHECKING);
     if (isExercise) suggestions.push(HINT_NOT_SOLUTION);

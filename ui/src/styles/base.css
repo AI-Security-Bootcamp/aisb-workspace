@@ -218,7 +218,13 @@ button:disabled {
 }
 
 .outline {
-  width: 340px;
+  width: min(400px, 90vw);
+}
+
+/* A section's whole title, on two lines if need be: "Exercise 2.2.1: Write and…" is no use cut short. */
+.menu .outline-entry {
+  line-height: 1.35;
+  white-space: normal;
 }
 
 .outline-entry.level-1 {

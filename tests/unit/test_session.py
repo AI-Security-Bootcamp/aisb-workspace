@@ -471,7 +471,7 @@ async def test_locate_asks_the_kernel_about_the_name_under_the_cursor(lab, tmp_p
     found = await lab.session.locate(code, code.index("score") + 2)
 
     assert found == {"path": str(helper), "line": 1}
-    assert "getsourcefile(utils.score)" in lab.kernel.evaluated["path"]
+    assert "utils.score" in lab.kernel.evaluated["path"]
 
 
 @pytest.mark.parametrize(

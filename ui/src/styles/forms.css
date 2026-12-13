@@ -25,39 +25,68 @@
   font-size: 13px;
 }
 
+/*
+ * Labels in one column, controls in the next. The label column is as wide as
+ * the longest label, up to a share of the form: longer labels wrap.
+ */
 .form-fields {
   display: grid;
-  gap: 10px;
+  grid-template-columns: fit-content(42%) minmax(0, 1fr);
+  gap: 14px 18px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: none;
 }
 
-/* Label on the left, control on the right; in a narrow cell the control drops below. */
+/* Each field is a row of that grid; what explains the control sits under it. */
 .field {
   display: grid;
-  grid-template-columns: minmax(110px, 190px) minmax(0, 1fr);
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: center;
-  gap: 4px 12px;
+  gap: 4px 18px;
+}
+
+.field > :not(.field-label) {
+  grid-column: 2;
 }
 
 /* A long text gets the full width, under its label. */
-.field-text {
-  grid-template-columns: minmax(0, 1fr);
+.field-text > * {
+  grid-column: 1 / -1 !important;
 }
 
-@container (max-width: 460px) {
-  .field {
+/* In a narrow cell every control drops below its label. */
+@container (max-width: 520px) {
+  .form-fields {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field > * {
+    grid-column: 1 !important;
   }
 }
 
 .field-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+/* A field the author gave no label goes by its variable's name. */
+.field-variable {
   overflow: hidden;
   color: var(--muted);
   font: 12.5px var(--mono);
   text-overflow: ellipsis;
+}
+
+.field-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
 .field-input {
@@ -90,11 +119,12 @@ select.field-input {
   width: 9em;
 }
 
+/* A prompt is as tall as its text, like code in a cell: nothing to scroll inside the box. */
 textarea.field-input {
   display: block;
   min-height: 6.5em;
-  max-height: 60vh;
-  resize: vertical;
+  overflow: hidden;
+  resize: none;
   font: 13px/1.55 var(--mono);
 }
 
@@ -124,7 +154,6 @@ textarea.field-input {
 }
 
 .field-problem {
-  grid-column: 2;
   color: var(--error);
   font-size: 12px;
 }
