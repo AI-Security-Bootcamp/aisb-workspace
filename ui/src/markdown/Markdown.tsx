@@ -1,5 +1,5 @@
 import { memo, type MouseEvent, useEffect, useMemo, useRef } from "react";
-import { useOpenFile, useRevealCell } from "../context";
+import { useOpenFile, useRevealCell, useRunInTerminal } from "../context";
 import { typesetMath } from "../math";
 import { renderMarkdown } from "./render";
 
@@ -25,6 +25,7 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
   const { source, className = "", untrusted = false, cellMentions = false, typeset = true } = props;
   const openFile = useOpenFile();
   const revealCell = useRevealCell();
+  const runInTerminal = useRunInTerminal();
   const element = useRef<HTMLDivElement>(null);
   const { html, hasMath } = useMemo(
     () => renderMarkdown(source, { untrusted, cellMentions }),
@@ -47,6 +48,12 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
       void copyCodeBlock(copy);
       return;
     }
+    const run = target.closest<HTMLElement>(".run-code, .paste-code");
+    if (run !== null) {
+      const code = codeOf(run);
+      if (code !== null) runInTerminal?.(code, run.classList.contains("run-code"));
+      return;
+    }
     const link = target.closest<HTMLAnchorElement>("a[data-file-path]");
     // With a modifier key the browser opens the link in a new tab, as it would any other.
     if (link === null || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -65,8 +72,13 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
 });
 
 /** Copy the code block a copy button belongs to, and let the button say so for a moment. */
+/** The code of the block a button belongs to. */
+function codeOf(button: HTMLElement): string | null {
+  return button.closest(".code-block-frame")?.querySelector("code")?.textContent ?? null;
+}
+
 async function copyCodeBlock(button: HTMLElement): Promise<void> {
-  const code = button.parentElement?.querySelector("code");
+  const code = button.closest(".code-block-frame")?.querySelector("code");
   if (!code) return;
   let outcome = "copied";
   try {

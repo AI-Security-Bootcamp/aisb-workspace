@@ -27,10 +27,12 @@ interface TopBarProps {
   /** The assistant's chat is showing beside the notebook. */
   chatOpen: boolean;
   onToggleChat(): void;
+  terminalOpen: boolean;
+  onToggleTerminal(): void;
 }
 
 /** The bar across the top: what lab this is, whether it is saved, and the lab-wide actions. */
-export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
+export function TopBar({ state, chatOpen, onToggleChat, terminalOpen, onToggleTerminal }: TopBarProps) {
   const workspace = useWorkspace();
   const [confirmingRestart, setConfirmingRestart] = useState(false);
   const connected = state.connection === "open";
@@ -106,6 +108,15 @@ export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
       </button>
       <OutlineMenu cells={state.cells} />
       <FilesMenu files={state.files} />
+      <button
+        type="button"
+        className={terminalOpen ? "button active" : "button"}
+        title="A terminal on this machine, in the repository's folder (Ctrl+`)"
+        aria-pressed={terminalOpen}
+        onClick={onToggleTerminal}
+      >
+        <Icon name="terminal" size={14} /> <span className="button-label">Terminal</span>
+      </button>
       {state.assistant && <AssistantButton open={chatOpen} running={state.assistant.running} onToggle={onToggleChat} />}
 
       {confirmingRestart && (

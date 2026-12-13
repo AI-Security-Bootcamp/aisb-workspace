@@ -43,16 +43,24 @@ const renderer: MarkedExtension["renderer"] = {
   },
 };
 
+/** Code blocks in these languages are commands for a terminal. */
+const SHELL = /^(bash|sh|shell|zsh|console)$/i;
+
 /**
- * In the lab's own text a code block is often a command for a terminal, so it
- * gets a button that copies it (the Markdown component makes the button work).
+ * A code block gets a button that copies it; a shell block also gets buttons
+ * that run it in the terminal, or put it there to edit first (the Markdown
+ * component makes the buttons work).
  */
 const labRenderer: MarkedExtension["renderer"] = {
   ...renderer,
   code(token) {
     const block = renderer.code!.call(this, token) as string;
-    const button = `<button type="button" class="copy-code" title="Copy to the clipboard" aria-label="Copy this code"></button>`;
-    return `<div class="code-block-frame">${button}${block}</div>\n`;
+    const copy = `<button type="button" class="copy-code" title="Copy to the clipboard" aria-label="Copy this code"></button>`;
+    const terminal = SHELL.test(token.lang ?? "")
+      ? `<button type="button" class="run-code" title="Run this in the terminal" aria-label="Run this in the terminal"></button>` +
+        `<button type="button" class="paste-code" title="Put this in the terminal without running it, to edit it first" aria-label="Paste this into the terminal"></button>`
+      : "";
+    return `<div class="code-block-frame"><div class="code-actions">${terminal}${copy}</div>${block}</div>\n`;
   },
 };
 
@@ -162,10 +170,11 @@ const SANITIZE: Config = {
 };
 
 /** The buttons this module itself writes; any other button is removed. */
-const OWN_BUTTONS = ["copy-code", "cell-ref"];
+const OWN_BUTTONS = ["copy-code", "run-code", "paste-code", "cell-ref"];
 
 /** The classes this module itself writes: the only ones untrusted text may carry. */
-const OWN_CLASS = /^(code-block|code-block-frame|copy-code|cell-ref|ratings|rating|rating-value|tok-[\w-]+)$/;
+const OWN_CLASS =
+  /^(code-block|code-block-frame|code-actions|copy-code|run-code|paste-code|cell-ref|ratings|rating|rating-value|tok-[\w-]+)$/;
 
 // Sanitisers of our own, so their hooks apply to this module's output only.
 const labSanitizer = newSanitizer();

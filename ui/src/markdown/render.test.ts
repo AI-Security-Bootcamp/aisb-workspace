@@ -49,8 +49,16 @@ describe("the lab's own Markdown", () => {
   it("gives headings ids, code blocks a copy button and ratings their badges", () => {
     const html = lab("## Exercise 1\n\n> **Difficulty**: 2/5\n> **Importance**: 4/5\n\n```bash\ngit pull\n```");
     expect(html.querySelector("h2")?.id).toBe("exercise-1");
-    expect(html.querySelector(".code-block-frame > button.copy-code")).not.toBeNull();
+    expect(html.querySelector(".code-block-frame button.copy-code")).not.toBeNull();
     expect(html.querySelectorAll(".ratings .rating")).toHaveLength(2);
+  });
+
+  it("gives shell blocks buttons that run them in the terminal or paste them there, and other code none", () => {
+    const html = lab("```bash\ngit pull\n```\n\n```python\nx = 1\n```\n\n```\nplain\n```");
+    const buttons = [...html.querySelectorAll(".code-block-frame")].map((frame) =>
+      [...frame.querySelectorAll("button")].map((button) => button.className),
+    );
+    expect(buttons).toEqual([["run-code", "paste-code", "copy-code"], ["copy-code"], ["copy-code"]]);
   });
 
   it("leaves LaTeX as text for MathJax", () => {
@@ -117,6 +125,12 @@ describe.each([
     expect(unnamed.textContent).toBe("//evil.example/q.png");
   });
 
+  it("lets the assistant's commands be run, but not its own imitations of the buttons", () => {
+    const html = untrusted('```sh\nls\n```\n\n<button class="run-code">fake</button>');
+    expect(html.querySelectorAll("button.run-code")).toHaveLength(1);
+    expect(html.querySelector(".code-block-frame button.run-code")).not.toBeNull();
+  });
+
   it("still draws a picture that sits next to the lab", () => {
     const image = untrusted("![plot](resources/roc.png)").querySelector("img")!;
     expect(new URL(image.src).pathname).toBe("/files/resources/roc.png");
@@ -128,6 +142,7 @@ describe.each([
     const classes = new Set([...html.querySelectorAll("[class]")].flatMap((element) => [...element.classList]));
     expect([...classes].sort()).toEqual(
       [
+        "code-actions",
         "code-block",
         "code-block-frame",
         "copy-code",

@@ -75,6 +75,14 @@ file's version, with the edit made here one click away ("Restore mine"). While t
 a valid lab (a half-saved edit, a branch without it), Workspace keeps what is on screen and
 pauses saving until it is.
 
+### The terminal
+
+**Terminal** in the top bar (or Ctrl+\`) opens a terminal at the bottom of the page, in the
+repository's folder. It is a tmux session (`workspace-<repository>`): closing the panel, or
+Workspace, leaves it running, and the next terminal opened shows it again; only **End session**
+ends it. Shell snippets in the instructions have **Run** (runs them in the terminal) and **Paste**
+(puts them there to edit first, e.g. a placeholder) buttons. The terminal needs `tmux`.
+
 ### Working in pairs
 
 Two people can open the same Workspace, each forwarding the port from their own laptop. They

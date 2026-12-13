@@ -245,6 +245,18 @@ export class Workspace {
     return this.connection.request("signature", fields).catch(() => null);
   }
 
+  // ---- the terminal ----
+
+  /** Run code in the terminal (`execute`), or put it there to be edited first; false if refused (the participant is told why). */
+  async runInTerminal(code: string, execute: boolean): Promise<boolean> {
+    return (await this.perform("terminal_run", { code, execute })) !== null;
+  }
+
+  /** End the terminal's session: what runs there stops, and the next terminal opened is a new one. */
+  async endTerminal(): Promise<void> {
+    await this.perform("terminal_end", {});
+  }
+
   // ---- people ----
 
   /** The name the others see for this browser, remembered here for next time; "" for none. */
