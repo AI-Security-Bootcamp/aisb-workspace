@@ -227,6 +227,14 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* A lone panel's title, with its close button right after it. */
+.side-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
 .side-panel-title {
   min-width: 0;
   overflow: hidden;
@@ -234,6 +242,11 @@
   font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.side-panel-close {
+  flex: none;
+  color: var(--faint);
 }
 
 .file-title {
@@ -258,12 +271,20 @@
 }
 
 .side-panel-tab {
+  display: flex;
+  align-items: center;
   min-width: 0;
-  max-width: 220px;
-  padding: 0 10px;
+  max-width: 240px;
+  padding-right: 2px;
+  border-bottom: 2px solid transparent;
+}
+
+.side-panel-tab-name {
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 4px 0 10px;
   overflow: hidden;
   border: none;
-  border-bottom: 2px solid transparent;
   background: none;
   color: var(--muted);
   font-size: 13px;
@@ -272,12 +293,15 @@
   text-overflow: ellipsis;
 }
 
-.side-panel-tab:hover {
+.side-panel-tab-name:hover {
   color: var(--text);
 }
 
-.side-panel-tab[aria-selected="true"] {
+.side-panel-tab[data-selected="true"] {
   border-bottom-color: var(--accent);
+}
+
+.side-panel-tab[data-selected="true"] .side-panel-tab-name {
   color: var(--text);
 }
 
@@ -285,8 +309,11 @@
   color: inherit;
 }
 
-.side-panel-tab[aria-selected="true"]:has(.assistant-title) {
+.side-panel-tab[data-selected="true"]:has(.assistant-title) {
   border-bottom-color: var(--assistant);
+}
+
+.side-panel-tab[data-selected="true"] .side-panel-tab-name:has(.assistant-title) {
   color: var(--assistant);
 }
 

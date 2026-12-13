@@ -657,6 +657,21 @@ async def test_a_lab_file_changed_by_another_program_is_not_overwritten(lab):
     assert not lab.of_type("saved")
 
 
+async def test_a_lab_file_rewritten_with_the_same_content_is_still_saved(lab):
+    """`git pull --autostash` puts the participant's edits back with a new modification time."""
+    lab.session.set_source("c04", "print two", "participant")
+    await lab.session.settle()
+    saved = lab.path.read_text()
+    lab.path.write_text("stashed away")
+    lab.path.write_text(saved)
+
+    lab.session.set_source("c04", "print three", "participant")
+    await lab.session.settle()
+
+    assert "print three" in lab.path.read_text()
+    assert not lab.of_type("save_failed")
+
+
 async def test_a_failed_save_is_reported_and_the_next_one_can_succeed(lab, monkeypatch):
     def disk_full(text):
         raise OSError("No space left on device")

@@ -32,31 +32,36 @@ export function SidePanel({ tabs, front, onBringToFront, wide }: SidePanelProps)
   if (shown === undefined) return null;
   return (
     <aside className={wide ? "side-panel wide" : "side-panel"} data-front={shown.id} aria-label="Side panel">
+      {/* Each title has its close button right after it, as a browser tab does; the actions are on the right. */}
       <header className="side-panel-header">
         {tabs.length === 1 ? (
-          <span className="side-panel-title" title={shown.tooltip}>
-            {shown.title}
+          <span className="side-panel-heading">
+            <span className="side-panel-title" title={shown.tooltip}>
+              {shown.title}
+            </span>
+            <CloseButton tab={shown} />
           </span>
         ) : (
           <div className="side-panel-tabs" role="tablist">
             {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                className="side-panel-tab"
-                title={tab.tooltip}
-                aria-selected={tab === shown}
-                onClick={() => onBringToFront(tab.id)}
-              >
-                {tab.title}
-              </button>
+              <span key={tab.id} className="side-panel-tab" data-selected={tab === shown}>
+                <button
+                  type="button"
+                  role="tab"
+                  className="side-panel-tab-name"
+                  title={tab.tooltip}
+                  aria-selected={tab === shown}
+                  onClick={() => onBringToFront(tab.id)}
+                >
+                  {tab.title}
+                </button>
+                <CloseButton tab={tab} />
+              </span>
             ))}
           </div>
         )}
         <span className="spacer" />
         {shown.actions}
-        <IconButton icon="x" label="Close" onClick={shown.onClose} />
       </header>
       {tabs.map((tab) => (
         <div key={tab.id} className="side-panel-body" role="tabpanel" hidden={tab !== shown}>
@@ -64,5 +69,17 @@ export function SidePanel({ tabs, front, onBringToFront, wide }: SidePanelProps)
         </div>
       ))}
     </aside>
+  );
+}
+
+function CloseButton({ tab }: { tab: SidePanelTab }) {
+  return (
+    <IconButton
+      icon="x"
+      size={13}
+      className="icon-button side-panel-close"
+      label={tab.tooltip ? `Close ${tab.tooltip}` : "Close"}
+      onClick={tab.onClose}
+    />
   );
 }

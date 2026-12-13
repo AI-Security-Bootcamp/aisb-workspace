@@ -4,6 +4,7 @@
 
 import { type Extension, StateEffect, StateField } from "@codemirror/state";
 import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
+import { IS_MAC, MOD_KEY } from "../ui/keys";
 
 /**
  * Shows the definition of the name at `position` in `code`. Resolves to null
@@ -12,9 +13,8 @@ import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
  */
 export type ViewSource = (code: string, position: number) => Promise<string | null>;
 
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 /** The key that turns a click into "view source": Cmd on a Mac (Ctrl+click is the context menu there). */
-export const VIEW_SOURCE_KEY = IS_MAC ? "Cmd" : "Ctrl";
+export const VIEW_SOURCE_KEY = MOD_KEY;
 
 /** How long the note "no file to show" stays, unless the participant types or clicks first. */
 const NOTE_MS = 4000;

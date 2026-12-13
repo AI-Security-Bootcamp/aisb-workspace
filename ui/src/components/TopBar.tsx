@@ -10,6 +10,7 @@ import { hasUnsavedChanges, isRunning, type WorkspaceState } from "../store";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { shortcut } from "../ui/keys";
 
 // "Python" rather than "kernel": the word a participant new to notebooks already knows.
 const KERNEL_LABELS: Record<KernelStatus, string> = {
@@ -50,13 +51,13 @@ export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
       <SavedState state={state} />
       <IconButton
         icon="undo"
-        label="Undo the last change to the lab (Ctrl+Z)"
+        label={`Undo the last change to the lab (${shortcut("Z")})`}
         disabled={!state.canUndo || !connected}
         onClick={() => workspace.undo()}
       />
       <IconButton
         icon="redo"
-        label="Redo (Ctrl+Shift+Z)"
+        label={`Redo (${shortcut("Shift+Z")})`}
         disabled={!state.canRedo || !connected}
         onClick={() => workspace.redo()}
       />
