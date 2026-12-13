@@ -38,10 +38,11 @@ export function CodeCell(props: CodeCellProps) {
   const openFile = useOpenFile();
   const frame = useRef<HTMLDivElement>(null);
 
-  // While the code has a syntax error the server reports no form. Keep showing
-  // the last one (disabled) rather than have the fields vanish mid-edit.
+  // While a form's code has a syntax error the server reports no form, and says
+  // so (`form_broken`). Keep showing the last one (disabled) rather than have the
+  // fields vanish mid-edit. A cell whose fields were removed is no form any more.
   const lastForm = useRef(cell.form);
-  if (cell.form !== null) lastForm.current = cell.form;
+  if (cell.form !== null || !cell.form_broken) lastForm.current = cell.form;
   const form = cell.form ?? lastForm.current;
 
   const hasHeader = form !== null || cell.options.hide_code === true;
@@ -54,14 +55,15 @@ export function CodeCell(props: CodeCellProps) {
       complete: (code, cursor) => workspace.complete(code, cursor),
       inspect: (code, cursor) => workspace.inspect(code, cursor),
       viewSource: async (code, cursor) => {
-        const busy = workspace.getState().kernel.status === "busy";
+        const kernel = workspace.getState().kernel.status;
         const found = await workspace.locate(code, cursor);
         if (found?.path) {
           openFile({ path: found.path, line: found.line ?? null, endLine: null });
           return null;
         }
-        // The kernel answers this, and it cannot while it runs a cell.
-        if (busy) return "Python is busy: try again when the cell has finished.";
+        // The kernel answers this, and only when it has nothing else to do: until then the server says "nothing".
+        if (kernel === "busy") return "Python is busy: try again when the cell has finished.";
+        if (kernel !== "idle") return "Python is not running, so it cannot say where this is defined.";
         return "Defined in this lab or built into Python: there is no file to show.";
       },
     }),

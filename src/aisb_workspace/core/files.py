@@ -19,6 +19,10 @@ class FileAccessError(OSError):
     """A file the participant asked for cannot be shown; the message says why."""
 
 
+class LabChangedOutside(OSError):
+    """The lab file is not as Workspace left it: another program has written to it."""
+
+
 class LabFiles:
     """Paths and file access for one lab file."""
 
@@ -27,17 +31,34 @@ class LabFiles:
         self.folder = self.lab_path.parent
         # The repository the lab belongs to: the nearest folder that holds `.git`.
         self.root = next((p for p in self.lab_path.parents if (p / ".git").exists()), self.folder)
+        # The lab file as Workspace last read or wrote it, to notice writes by anyone else.
+        self._lab_seen: tuple[int, int] | None = None
+        self._solutions_cache: tuple[Path, int, dict[str, str]] | None = None
 
     # ---- the lab file itself ----
 
     def read_lab(self) -> str:
-        return self.lab_path.read_text(encoding="utf-8")
+        text = self.lab_path.read_text(encoding="utf-8")
+        self._lab_seen = self._lab_stamp()
+        return text
 
     def write_lab(self, text: str) -> None:
+        """Save the lab, unless another program wrote the file in the meantime (`LabChangedOutside`)."""
+        if self._lab_seen is not None and self._lab_stamp() != self._lab_seen:
+            raise LabChangedOutside(f"{self.lab_path} was changed by another program")
         # Write to a temporary file first, so a crash cannot leave half a lab behind.
         temporary = self.lab_path.with_name(f".{self.lab_path.name}.saving")
         temporary.write_text(text, encoding="utf-8")
         temporary.replace(self.lab_path)
+        self._lab_seen = self._lab_stamp()
+
+    def _lab_stamp(self) -> tuple[int, int] | None:
+        """Modification time and size of the lab file; None if it is gone."""
+        try:
+            status = self.lab_path.stat()
+        except OSError:
+            return None
+        return status.st_mtime_ns, status.st_size
 
     # ---- what Workspace remembers between runs ----
 
@@ -45,8 +66,8 @@ class LabFiles:
         """The lab as it was when Workspace first opened it, before the participant's changes."""
         path = self._state_path("original.py")
         if not path.is_file():
-            path.parent.mkdir(exist_ok=True)
-            path.write_text(self.read_lab(), encoding="utf-8")
+            self._ensure_state_folder()
+            path.write_text(self.lab_path.read_text(encoding="utf-8"), encoding="utf-8")
         return path.read_text(encoding="utf-8")
 
     def read_state(self, name: str) -> Any:
@@ -58,13 +79,20 @@ class LabFiles:
 
     def write_state(self, name: str, data: Any) -> None:
         path = self._state_path(f"{name}.json")
-        path.parent.mkdir(exist_ok=True)
+        self._ensure_state_folder()
         temporary = path.with_name(path.name + ".saving")
         temporary.write_text(json.dumps(data), encoding="utf-8")
         temporary.replace(path)
 
     def _state_path(self, name: str) -> Path:
         return self.folder / STATE_FOLDER / f"{self.lab_path.name}.{name}"
+
+    def _ensure_state_folder(self) -> None:
+        """Create the state folder, with a note to git that nothing in it is to be tracked."""
+        folder = self.folder / STATE_FOLDER
+        if not folder.is_dir():
+            folder.mkdir(exist_ok=True)
+            (folder / ".gitignore").write_text("*\n", encoding="utf-8")
 
     # ---- files around it ----
 
@@ -106,10 +134,16 @@ class LabFiles:
         path = self.solutions_file(configured)
         if path is None or not path.is_file():
             return {}
-        try:
-            return extract_solutions(path.read_text(encoding="utf-8"))
-        except SyntaxError:
-            return {}
+        # Parsing a solutions file takes a noticeable moment and every snapshot asks for
+        # it, so the result is kept until the file changes.
+        modified = path.stat().st_mtime_ns
+        if self._solutions_cache is None or self._solutions_cache[:2] != (path, modified):
+            try:
+                solutions = extract_solutions(path.read_text(encoding="utf-8"))
+            except SyntaxError:
+                solutions = {}
+            self._solutions_cache = (path, modified, solutions)
+        return self._solutions_cache[2]
 
     # ---- the Python that runs the lab ----
 

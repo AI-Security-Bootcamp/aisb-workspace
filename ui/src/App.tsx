@@ -5,7 +5,7 @@ import { type SyntheticEvent, useCallback, useEffect, useMemo, useState } from "
 import { ChatActions } from "./assistant/ChatActions";
 import { ChatPanel } from "./assistant/ChatPanel";
 import { Notebook } from "./components/Notebook";
-import { AccessNeeded, KernelFailure, NoticeToast, ReconnectingBanner } from "./components/Notices";
+import { AccessNeeded, KernelFailure, NoticeToast, ReconnectingBanner, SaveFailure } from "./components/Notices";
 import { TopBar } from "./components/TopBar";
 import {
   type AskAssistant,
@@ -76,7 +76,7 @@ export function App() {
     return (cellId, question) => {
       setFocusedCell(cellId);
       showChat();
-      if (question) workspace.chat(question, cellId);
+      if (question) void workspace.chat(question, cellId);
       else setComposerFocus((count) => count + 1);
     };
   }, [hasAssistant, showChat, workspace]);
@@ -123,6 +123,7 @@ export function App() {
       content: (
         <ChatPanel
           assistant={state.assistant}
+          connected={state.connection === "open"}
           focusedCell={focusedCellStillThere}
           onClearFocusedCell={() => setFocusedCell(null)}
           focusRequest={composerFocus}
@@ -157,6 +158,7 @@ export function App() {
             onToggleChat={() => (chatOpen && front === "assistant" ? closeChat() : showChat())}
           />
           {state.connection !== "open" && <ReconnectingBanner />}
+          {state.saveProblem && <SaveFailure message={state.saveProblem} />}
           {state.kernel.status === "failed" && <KernelFailure kernel={state.kernel} />}
           <div className="workspace">
             <main className="notebook-scroll" onFocusCapture={noteCell} onPointerDownCapture={noteCell}>

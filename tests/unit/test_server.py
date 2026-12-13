@@ -95,6 +95,24 @@ def test_websocket_is_refused_from_another_origin(workspace):
     assert refused.value.code == WEBSOCKET_FORBIDDEN
 
 
+def test_websocket_from_the_page_itself_is_accepted(workspace):
+    """Every real browser sends an Origin header; the page's own origin must pass."""
+    client, _ = workspace
+    sign_in(client)
+
+    with client.websocket_connect("/ws", headers={"origin": "http://testserver"}) as socket:
+        assert socket.receive_json()["type"] == "init"
+
+
+def test_a_token_file_with_loose_permissions_is_tightened(tmp_path):
+    path = tmp_path / "token"
+    path.write_text("existing-token\n")
+    path.chmod(0o644)
+
+    assert load_or_create_token(path) == "existing-token"
+    assert path.stat().st_mode & 0o077 == 0
+
+
 def test_token_is_created_once_and_private(tmp_path):
     path = tmp_path / "config" / "token"
 
@@ -171,6 +189,9 @@ def test_requests_get_replies(workspace):
         ("set_form_field", {"id": "c02", "name": "nope", "value": 1}, "invalid_value"),
         ("read_file", {"path": "missing.py"}, "file_unavailable"),
         ("set_source", {}, "bad_request"),
+        ("set_source", {"id": "c02", "source": 5}, "bad_request"),
+        ("run", {"ids": "c02"}, "bad_request"),
+        ("insert_cell", {"cell_type": "table"}, "bad_request"),
         ("fly", {}, "unknown_operation"),
     ],
 )

@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { useRevealCell, useWorkspace } from "../context";
-import type { CellState } from "../store";
+import { awaitsReview, type CellState } from "../store";
 import { Icon } from "../ui/Icon";
 
 /**
@@ -11,7 +11,7 @@ export function ReviewSummary({ cells }: { cells: CellState[] }) {
   const workspace = useWorkspace();
   const revealCell = useRevealCell();
   const lastShown = useRef<string | null>(null);
-  const pending = cells.filter((cell) => cell.review_baseline !== null);
+  const pending = cells.filter(awaitsReview);
   if (pending.length === 0) return null;
 
   /** The first cell to review, then with each click the next, round and round. */

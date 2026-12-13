@@ -8,7 +8,7 @@ are waiting for review. `LabSession` is the only code that changes it.
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from ..labfile import CellType, LabCell, LabFile, LabSettings, parse_form
+from ..labfile import CellType, LabCell, LabFile, LabSettings, is_broken_form, parse_form
 
 Actor = Literal["participant", "assistant"]
 RunStatus = Literal["idle", "queued", "running"]
@@ -24,8 +24,11 @@ class Cell:
     # Instruction cells that came with the lab cannot be changed outside authoring mode.
     locked: bool = False
     # The source before the assistant's edits that still await review; None when
-    # there is nothing to review. An empty string means the assistant added the cell.
+    # there is nothing to review.
     review_baseline: str | None = None
+    # The assistant created this cell and the participant has not kept it yet, so
+    # reverting the review removes the cell rather than emptying it.
+    added_by_assistant: bool = False
 
     # ---- run state ----
     status: RunStatus = "idle"
@@ -71,7 +74,9 @@ class Cell:
             "options": self.options,
             "locked": self.locked,
             "review_baseline": self.review_baseline,
+            "added_by_assistant": self.added_by_assistant,
             "form": form.to_json() if form else None,
+            "form_broken": self.cell_type == "code" and is_broken_form(self.source),
             "status": self.status,
             "outputs": self.outputs,
             "outputs_are_old": self.outputs_are_old,

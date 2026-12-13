@@ -52,6 +52,8 @@ edit), so a tab that has its reply has also seen those events.
 | `assistant_reset` | | |
 
 Runs, restarts and interrupts return at once; their progress arrives as events.
+`interrupt` stops the running cell and drops every run that is still waiting its turn.
+`complete`, `inspect` and `locate` answer "nothing" immediately while the kernel is busy.
 
 Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
 `kernel_unavailable`, `bad_request`, `unknown_operation`, `internal_error`.
@@ -63,14 +65,16 @@ Every event has a `type`.
 | Type | Fields | Sent when |
 |---|---|---|
 | `init` | `tab`, `assistant`, and everything in `notebook` below | A tab connects. `tab` identifies it. `assistant` is `{chat, running, model}`, or `null` when Workspace runs without an assistant. |
-| `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_request` (the `input_request` event that is still unanswered, or null) | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
-| `cell_source` | `id`, `source`, `review_baseline`, `form`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
+| `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_request` (the `input_request` event that is still unanswered, or null), `save_problem` (why the lab is not being saved, or `""`) | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
+| `cell_source` | `id`, `source`, `review_baseline`, `form`, `form_broken`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
 | `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by`, `run_started_at` | A cell was queued, started or finished. |
 | `cell_output` | `id`, `changes` | A cell's outputs changed. |
 | `input_request` | `id`, `prompt`, `password` | Running code called `input()`. Answer with `input_reply`. |
-| `kernel` | `status` (`starting`, `idle`, `busy`, `restarting`, `failed`), `message` | The kernel's state changed. |
+| `input_answered` | `id` | The waiting `input()` call of that cell was answered (by any tab). |
+| `kernel` | `status` (`starting`, `idle`, `busy`, `restarting`, `failed`), `message` | The kernel's state changed. `failed` covers a kernel that could not start and one that died; `message` says which and what to do. |
 | `diagnostics` | `diagnostics`: cell id → findings | Lint findings changed. |
 | `saved` | | The lab file was written. |
+| `save_failed` | `message` | The lab could not be saved, or Workspace has stopped saving because another program changed the file. Shown until a `saved` event. |
 | `comm` | `msg_type`, `content`, `metadata`, `buffers` (base64 strings) | The kernel sent a comm message (see "Widgets"). |
 | `reply` | `req`, reply fields or `error` | An operation with `req` finished. |
 | `chat_item` | `item` | A chat item was added or changed; replace the item with the same `id`. |
@@ -88,8 +92,10 @@ A cell in `cells`:
 | `cell_type` | `code` or `markdown`. |
 | `source`, `title`, `options` | As in the lab file (see FILE-FORMAT.md). |
 | `locked` | Instruction cell: cannot be edited, moved or deleted. |
-| `review_baseline` | The source before the assistant's unreviewed edits; `null` if nothing awaits review; `""` if the assistant added the cell. |
+| `review_baseline` | The source before the assistant's unreviewed edits; `null` if nothing awaits review. |
+| `added_by_assistant` | The assistant created this cell and it awaits review; reverting removes the cell. |
 | `form` | `null`, or `{title, description, fields}` for a form cell. |
+| `form_broken` | The cell has form fields but its code does not parse just now, which is why `form` is `null`. The interface keeps showing the last form, disabled. |
 | `has_solution` | A reference solution can be shown. |
 | `has_original` | The cell can be reset to how it was handed out (`reset_cell`). |
 | `status` | `idle`, `queued` or `running`. |

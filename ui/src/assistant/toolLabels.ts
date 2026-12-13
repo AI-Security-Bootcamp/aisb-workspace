@@ -23,12 +23,6 @@ export function describeTool(item: ToolChatItem): ToolDescription {
   return { icon, label, outcome };
 }
 
-/** A description as one line of text: "Ran c07 — failed". */
-export function labelText({ label, outcome }: Pick<ToolDescription, "label" | "outcome">): string {
-  const text = label.map((part) => (typeof part === "string" ? part : "cell" in part ? part.cell : part.code)).join("");
-  return outcome ? `${text} — ${outcome}` : text;
-}
-
 function iconAndLabel(item: ToolChatItem): Pick<ToolDescription, "icon" | "label"> {
   const input = item.input;
   const running = item.status === "running";

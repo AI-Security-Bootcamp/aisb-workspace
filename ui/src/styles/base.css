@@ -240,6 +240,28 @@ button:disabled {
   color: var(--muted);
 }
 
+/* A part of the page that could not be drawn (see PartBoundary). */
+.broken-part {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 6px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--error-soft);
+  color: var(--error);
+  font-size: 13px;
+}
+
+.broken-part pre {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+}
+
 /* ---- dialog ---- */
 
 .dialog {

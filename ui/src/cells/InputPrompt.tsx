@@ -7,9 +7,10 @@ export function InputPrompt({ request }: { request: InputRequest }) {
   const workspace = useWorkspace();
   const [value, setValue] = useState("");
 
+  // The box stays until the answer has got through (then the server's word closes it in every tab).
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    workspace.answerInput(value);
+    void workspace.answerInput(value);
   };
 
   return (

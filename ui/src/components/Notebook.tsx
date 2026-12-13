@@ -4,6 +4,7 @@ import { CellView } from "../cells/CellView";
 import { useWorkspace } from "../context";
 import type { CellType } from "../protocol";
 import type { WorkspaceState } from "../store";
+import { PartBoundary } from "../ui/ErrorBoundary";
 
 interface NotebookProps {
   state: WorkspaceState;
@@ -45,17 +46,19 @@ export function Notebook({ state, highlight }: NotebookProps) {
       <AddCell onAdd={(cellType) => void addCell(cellType, null)} />
       {state.cells.map((cell, index) => (
         <Fragment key={cell.id}>
-          <CellView
-            cell={cell}
-            isFirst={index === 0}
-            isLast={index === state.cells.length - 1}
-            hasCodeAbove={firstCode >= 0 && firstCode < index}
-            diagnostics={state.diagnostics[cell.id]}
-            input={state.input?.cellId === cell.id ? state.input : null}
-            focusRequest={focus.id === cell.id ? focus.request : 0}
-            highlight={highlight.id === cell.id ? highlight.count : 0}
-            onRunAndAdvance={runAndAdvance}
-          />
+          <PartBoundary what="cell">
+            <CellView
+              cell={cell}
+              isFirst={index === 0}
+              isLast={index === state.cells.length - 1}
+              hasCodeAbove={firstCode >= 0 && firstCode < index}
+              diagnostics={state.diagnostics[cell.id]}
+              input={state.input?.cellId === cell.id ? state.input : null}
+              focusRequest={focus.id === cell.id ? focus.request : 0}
+              highlight={highlight.id === cell.id ? highlight.count : 0}
+              onRunAndAdvance={runAndAdvance}
+            />
+          </PartBoundary>
           <AddCell onAdd={(cellType) => void addCell(cellType, cell.id)} />
         </Fragment>
       ))}

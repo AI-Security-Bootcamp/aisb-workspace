@@ -5,6 +5,8 @@ import { memo, useDeferredValue, useMemo } from "react";
 import { useWorkspace } from "../context";
 import { Markdown } from "../markdown/Markdown";
 import type { AssistantSnapshot, TurnEndChatItem, UserChatItem } from "../protocol";
+import { formatDuration } from "../ui/Elapsed";
+import { PartBoundary } from "../ui/ErrorBoundary";
 import { useFollowBottom } from "../ui/useFollowBottom";
 import { CellChip } from "./CellChip";
 import { Composer } from "./Composer";
@@ -14,6 +16,8 @@ import { isThinking, type TranscriptBlock, transcriptBlocks } from "./transcript
 
 interface ChatPanelProps {
   assistant: AssistantSnapshot;
+  /** Whether the connection to Workspace is up: a message cannot be sent without it. */
+  connected: boolean;
   /** The cell the participant was last in: what their next message is about. */
   focusedCell: string | null;
   onClearFocusedCell(): void;
@@ -21,7 +25,7 @@ interface ChatPanelProps {
   focusRequest: number;
 }
 
-export function ChatPanel({ assistant, focusedCell, onClearFocusedCell, focusRequest }: ChatPanelProps) {
+export function ChatPanel({ assistant, connected, focusedCell, onClearFocusedCell, focusRequest }: ChatPanelProps) {
   const workspace = useWorkspace();
   const blocks = useMemo(() => transcriptBlocks(assistant.chat), [assistant.chat]);
 
@@ -30,7 +34,7 @@ export function ChatPanel({ assistant, focusedCell, onClearFocusedCell, focusReq
 
   const send = (text: string) => {
     follow();
-    workspace.chat(text, focusedCell);
+    return workspace.chat(text, focusedCell);
   };
 
   return (
@@ -41,7 +45,9 @@ export function ChatPanel({ assistant, focusedCell, onClearFocusedCell, focusReq
             <p className="chat-empty">Ask for an explanation, a hint or a review of your work on this lab.</p>
           )}
           {blocks.map((block) => (
-            <BlockView key={block.id} block={block} />
+            <PartBoundary key={block.id} what="message">
+              <BlockView block={block} />
+            </PartBoundary>
           ))}
           {isThinking(blocks, assistant.running) && (
             <div className="chat-thinking">
@@ -52,6 +58,7 @@ export function ChatPanel({ assistant, focusedCell, onClearFocusedCell, focusReq
       </div>
       <Composer
         running={assistant.running}
+        connected={connected}
         focusedCell={focusedCell}
         onClearFocusedCell={onClearFocusedCell}
         focusRequest={focusRequest}
@@ -115,12 +122,8 @@ const AssistantMessage = memo(function AssistantMessage({ text, streaming }: { t
 function TurnEnd({ item }: { item: TurnEndChatItem }) {
   return (
     <div className="chat-turn-end">
-      {item.interrupted ? "Stopped" : "Done"} · {formatDuration(item.duration_ms)} · ${item.cost_usd.toFixed(2)}
+      {item.interrupted ? "Stopped" : "Done"} · {formatDuration(Math.round(item.duration_ms / 1000))} · $
+      {item.cost_usd.toFixed(2)}
     </div>
   );
-}
-
-function formatDuration(milliseconds: number): string {
-  const seconds = Math.round(milliseconds / 1000);
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
 }

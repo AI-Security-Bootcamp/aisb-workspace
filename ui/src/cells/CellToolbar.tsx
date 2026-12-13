@@ -22,7 +22,11 @@ export function CellToolbar({ cell, isFirst, isLast, hasCodeAbove, onShowSolutio
   const [confirmingReset, setConfirmingReset] = useState(false);
   const isCode = cell.cell_type === "code";
   return (
-    <div className="cell-toolbar" role="toolbar" aria-label="Cell actions">
+    <div // Shown for as long as its dialog is open, so that focus can come back to it afterwards.
+      className={confirmingReset ? "cell-toolbar pinned" : "cell-toolbar"}
+      role="toolbar"
+      aria-label="Cell actions"
+    >
       {isCode && (
         <>
           <button

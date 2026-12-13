@@ -10,6 +10,7 @@ the real implementation. Tests substitute a scripted fake.
 
 import asyncio
 import contextlib
+import logging
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -18,29 +19,40 @@ from typing import Any, Protocol
 from jupyter_client.kernelspec import KernelSpec
 from jupyter_client.manager import AsyncKernelManager
 
+log = logging.getLogger(__name__)
+
 # A Jupyter protocol message: {"msg_type": ..., "content": {...}, ...}.
 Message = dict[str, Any]
 MessageHandler = Callable[[Message], None]
 
 READY_TIMEOUT = 60.0
-# Completion and hover must not hang the editor while a cell is running.
+# Completion and hover must not hang the editor.
 EDITOR_REQUEST_TIMEOUT = 3.0
-
-
-class KernelError(RuntimeError):
-    """The kernel could not be started; the message says what to do about it."""
-
+# After its reply, a run's last output may still be on its way; wait this long for the
+# kernel to say that it is done.
+OUTPUT_DRAIN_TIMEOUT = 2.0
+# How often to check that the kernel process is still there.
+LIVENESS_INTERVAL = 1.0
+# Output handlers of finished runs are kept, because a thread or task a cell
+# started can still print after the cell is done. This many runs back is enough.
+HANDLERS_KEPT = 50
 
 # Output-producing message types on the kernel's broadcast channel.
 OUTPUT_MESSAGES = ("stream", "display_data", "execute_result", "error", "clear_output", "update_display_data")
 COMM_MESSAGES = ("comm_open", "comm_msg", "comm_close")
 
 
+class KernelError(RuntimeError):
+    """The kernel could not be started; the message says what to do about it."""
+
+
 class Kernel(Protocol):
     # Receives every comm message the kernel sends (interactive widgets talk over comms).
     on_comm: MessageHandler | None
-    # Receives output that no running cell produced, e.g. from a widget's callback.
+    # Receives output that no run produced, e.g. from a widget's callback.
     on_stray_output: MessageHandler | None
+    # Called when the kernel process ends without being asked to (a crash, or the system killing it).
+    on_death: Callable[[], None] | None
 
     async def start(self) -> None: ...
 
@@ -54,12 +66,14 @@ class Kernel(Protocol):
         """Raise KeyboardInterrupt in whatever is running."""
         ...
 
-    async def execute(self, code: str, on_message: MessageHandler, on_start: Callable[[], None]) -> Message:
-        """Run code once the kernel is free, and return the execute_reply content.
+    async def execute(self, code: str, on_message: MessageHandler) -> Message:
+        """Run code and return the execute_reply content.
 
-        `on_start` is called when it is this request's turn. `on_message` then
-        receives every output message of the run, and `input_request` messages
-        when the code calls `input()`.
+        The kernel runs one request at a time; the caller decides the order.
+        `on_message` receives every output message of the run, and
+        `input_request` messages when the code calls `input()`. It keeps
+        receiving output the run produces after it has returned (from a thread
+        it started, for example).
         """
         ...
 
@@ -69,7 +83,7 @@ class Kernel(Protocol):
 
     async def complete(self, code: str, cursor: int) -> Message: ...
 
-    async def inspect(self, code: str, cursor: int, detail_level: int = 0) -> Message: ...
+    async def inspect(self, code: str, cursor: int) -> Message: ...
 
     async def evaluate(self, expressions: dict[str, str]) -> dict[str, str | None]:
         """Evaluate expressions in the kernel without running a cell.
@@ -87,18 +101,17 @@ class JupyterKernel:
     def __init__(self, python: str, cwd: Path, startup_code: str = ""):
         self.on_comm: MessageHandler | None = None
         self.on_stray_output: MessageHandler | None = None
+        self.on_death: Callable[[], None] | None = None
         self._python = python
         self._cwd = cwd
         # Run silently in every fresh interpreter, before any cell.
         self._startup_code = startup_code
         self._manager: AsyncKernelManager | None = None
         self._client: Any = None
-        self._handlers: dict[str, MessageHandler] = {}
+        self._handlers: dict[str, MessageHandler] = {}  # request id -> where its output goes
         self._replies: dict[str, asyncio.Future[Message]] = {}
-        self._readers: list[asyncio.Task[None]] = []
-        # The kernel runs one request at a time; later runs wait their turn here,
-        # which lets us tell "queued" from "running".
-        self._turn = asyncio.Lock()
+        self._finished: dict[str, asyncio.Event] = {}  # set when the kernel reports a request done
+        self._tasks: list[asyncio.Task[None]] = []
 
     async def start(self) -> None:
         await asyncio.to_thread(self._require_ipykernel)
@@ -124,29 +137,30 @@ class JupyterKernel:
         try:
             await client.wait_for_ready(timeout=READY_TIMEOUT)
         except RuntimeError as error:
+            client.stop_channels()
+            await manager.shutdown_kernel(now=True)
             raise KernelError(f"The Python kernel did not start: {error}") from error
         self._manager, self._client = manager, client
-        self._readers = [
+        self._tasks = [
             asyncio.create_task(self._read(client.get_shell_msg, self._on_reply)),
-            asyncio.create_task(self._read(client.get_iopub_msg, self._on_output)),
-            asyncio.create_task(self._read(client.get_stdin_msg, self._on_output)),
+            asyncio.create_task(self._read(client.get_iopub_msg, self._on_broadcast)),
+            asyncio.create_task(self._read(client.get_stdin_msg, self._on_broadcast)),
+            asyncio.create_task(self._watch(manager)),
         ]
         if self._startup_code:
             await self._reply_to(client.execute(self._startup_code, silent=True, store_history=False))
 
     async def shutdown(self) -> None:
-        for reader in self._readers:
-            reader.cancel()
-        self._readers = []
+        for task in self._tasks:
+            task.cancel()
+        self._tasks = []
         if self._client:
             self._client.stop_channels()
         if self._manager:
             await self._manager.shutdown_kernel(now=True)
         self._manager, self._client = None, None
-        # Whatever was waiting for the old interpreter will never hear back.
-        for reply in self._replies.values():
-            if not reply.done():
-                reply.set_result({"status": "aborted"})
+        self._handlers.clear()
+        self._abandon_requests()
 
     async def restart(self) -> None:
         await self.shutdown()
@@ -156,19 +170,23 @@ class JupyterKernel:
         if self._manager:
             await self._manager.interrupt_kernel()
 
-    async def execute(self, code: str, on_message: MessageHandler, on_start: Callable[[], None]) -> Message:
-        async with self._turn:
-            on_start()
-            if self._client is None:
-                return {"status": "aborted"}
-            msg_id = self._client.execute(code, allow_stdin=True, stop_on_error=True)
-            self._handlers[msg_id] = on_message
-            try:
-                return await self._reply_to(msg_id)
-            finally:
-                # Output can trail the reply by a moment; let it arrive.
-                await asyncio.sleep(0.05)
-                self._handlers.pop(msg_id, None)
+    async def execute(self, code: str, on_message: MessageHandler) -> Message:
+        if self._client is None:
+            return {"status": "aborted"}
+        msg_id = self._client.execute(code, allow_stdin=True, stop_on_error=True)
+        self._handlers[msg_id] = on_message
+        while len(self._handlers) > HANDLERS_KEPT:
+            del self._handlers[next(iter(self._handlers))]
+        finished = self._finished[msg_id] = asyncio.Event()
+        try:
+            reply = await self._reply_to(msg_id)
+            # The reply and the output travel separately; the run's output is complete
+            # only once the kernel says it is idle again.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(finished.wait(), OUTPUT_DRAIN_TIMEOUT)
+            return reply
+        finally:
+            self._finished.pop(msg_id, None)
 
     def send_input(self, value: str) -> None:
         if self._client:
@@ -177,9 +195,10 @@ class JupyterKernel:
     async def complete(self, code: str, cursor: int) -> Message:
         return await self._reply_to(self._client.complete(code, cursor), EDITOR_REQUEST_TIMEOUT)
 
-    async def inspect(self, code: str, cursor: int, detail_level: int = 0) -> Message:
-        msg_id = self._client.inspect(code, cursor, detail_level=detail_level)
-        return await self._reply_to(msg_id, EDITOR_REQUEST_TIMEOUT)
+    async def inspect(self, code: str, cursor: int) -> Message:
+        return await self._reply_to(
+            self._client.inspect(code, cursor, detail_level=0), EDITOR_REQUEST_TIMEOUT
+        )
 
     async def evaluate(self, expressions: dict[str, str]) -> dict[str, str | None]:
         msg_id = self._client.execute("", silent=True, store_history=False, user_expressions=expressions)
@@ -218,22 +237,46 @@ class JupyterKernel:
         finally:
             self._replies.pop(msg_id, None)
 
+    def _abandon_requests(self) -> None:
+        """Whatever is waiting for this interpreter will never hear back from it."""
+        for reply in self._replies.values():
+            if not reply.done():
+                reply.set_result({"status": "aborted"})
+        for finished in self._finished.values():
+            finished.set()
+
     @staticmethod
     async def _read(receive: Callable[[], Any], handle: MessageHandler) -> None:
         """Pump one channel of the kernel connection into `handle`, forever."""
-        with contextlib.suppress(asyncio.CancelledError):
-            while True:
-                handle(await receive())
+        while True:
+            message = await receive()
+            try:
+                handle(message)
+            except Exception:
+                # One message we cannot handle must not silence the channel for good.
+                log.exception("Could not handle a %s message from the kernel", message.get("msg_type"))
+
+    async def _watch(self, manager: AsyncKernelManager) -> None:
+        """Notice when the kernel process ends on its own (a crash, or killed for using too much memory)."""
+        while await manager.is_alive():
+            await asyncio.sleep(LIVENESS_INTERVAL)
+        self._abandon_requests()
+        if self.on_death:
+            self.on_death()
 
     def _on_reply(self, message: Message) -> None:
         reply = self._replies.get(message["parent_header"].get("msg_id"))
         if reply and not reply.done():
             reply.set_result(message["content"])
 
-    def _on_output(self, message: Message) -> None:
+    def _on_broadcast(self, message: Message) -> None:
         kind = message["msg_type"]
-        handler = self._handlers.get(message["parent_header"].get("msg_id"))
-        if kind in COMM_MESSAGES:
+        request = message["parent_header"].get("msg_id")
+        handler = self._handlers.get(request)
+        if kind == "status":
+            if message["content"].get("execution_state") == "idle" and request in self._finished:
+                self._finished[request].set()
+        elif kind in COMM_MESSAGES:
             if self.on_comm:
                 self.on_comm(message)
         elif handler:

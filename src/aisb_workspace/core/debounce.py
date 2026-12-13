@@ -25,6 +25,12 @@ class Debounced:
             self._handle.cancel()
             self._fire()
 
+    def cancel(self) -> None:
+        """Drop a pending call without making it."""
+        if self._handle:
+            self._handle.cancel()
+            self._handle = None
+
     def _fire(self) -> None:
         self._handle = None
         self._action()

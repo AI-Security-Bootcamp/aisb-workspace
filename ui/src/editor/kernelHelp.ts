@@ -4,13 +4,17 @@
 
 import { type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { globalCompletion, localCompletionSource } from "@codemirror/lang-python";
-import type { Extension } from "@codemirror/state";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import type { EditorState, Extension } from "@codemirror/state";
 import { hoverTooltip } from "@codemirror/view";
 import { stripAnsi } from "../ansi";
 import type { CompletionReply, InspectReply } from "../protocol";
 import { VIEW_SOURCE_KEY, type ViewSource } from "./viewSource";
 
-/** How the editor asks the kernel. Each resolves to null if the kernel cannot answer now. */
+/**
+ * How the editor asks the kernel. Each resolves to null if there is no answer
+ * (no connection); while the kernel is busy the server answers "nothing" at once.
+ */
 export interface KernelHelp {
   complete(code: string, cursor: number): Promise<CompletionReply | null>;
   inspect(code: string, cursor: number): Promise<InspectReply | null>;
@@ -18,8 +22,6 @@ export interface KernelHelp {
   viewSource?: ViewSource;
 }
 
-/** The kernel is busy while a cell runs; do not keep the editor waiting for it. */
-const COMPLETION_TIMEOUT_MS = 1200;
 const HOVER_DOC_LINES = 24;
 
 /** Jedi's type names (as the kernel reports them) to CodeMirror's completion icons. */
@@ -34,18 +36,56 @@ const COMPLETION_ICONS: Record<string, string> = {
   property: "property",
 };
 
+/** How long to wait for the parser when deciding whether the cursor is in a comment (ms). */
+const PARSE_BUDGET_MS = 20;
+
+/** Whether `position` is inside a comment or the text of a string: places where code is not being written. */
+export function inCommentOrString(state: EditorState, position: number): boolean {
+  const tree = ensureSyntaxTree(state, position, PARSE_BUDGET_MS) ?? syntaxTree(state);
+  for (
+    let node: ReturnType<typeof tree.resolveInner> | null = tree.resolveInner(position, -1);
+    node;
+    node = node.parent
+  ) {
+    // The braces of an f-string hold code again.
+    if (node.name === "FormatReplacement") return false;
+    if (node.name === "Comment" || node.name === "String" || node.name === "FormatString") return true;
+  }
+  return false;
+}
+
+/**
+ * Whether suggestions should come up by themselves at `position` (as opposed
+ * to on Ctrl+Space): while a name or an attribute is being typed, in code.
+ * In a comment the list would only get in the way of Enter.
+ */
+export function completesUnasked(state: EditorState, position: number): boolean {
+  const typed = state.sliceDoc(Math.max(0, position - 1), position);
+  return /[\w.]/.test(typed) && !inCommentOrString(state, position);
+}
+
+/**
+ * Whether the kernel's answer is worth showing. One that starts at the cursor
+ * completes nothing that was typed: it lists every name there is, which is
+ * wanted after a dot (`os.`) or when asked for, and is noise anywhere else.
+ */
+export function wantsKernelMatches(state: EditorState, position: number, start: number, explicit: boolean): boolean {
+  return explicit || start < position || state.sliceDoc(Math.max(0, position - 1), position) === ".";
+}
+
 /** A completion source: the kernel first, CodeMirror's static Python completion as the fallback. */
 export function kernelCompletion(help: () => KernelHelp | undefined) {
   async function fromKernelOrStatic(context: CompletionContext): Promise<CompletionResult | null> {
-    if (!context.explicit && !context.matchBefore(/[\w.]$/)) return null;
+    if (!context.explicit && !completesUnasked(context.state, context.pos)) return null;
     const kernel = help();
     if (kernel) {
-      const timeout = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), COMPLETION_TIMEOUT_MS));
-      const reply = await Promise.race([kernel.complete(context.state.doc.toString(), context.pos), timeout]);
+      const reply = await kernel.complete(context.state.doc.toString(), context.pos);
       if (context.aborted) return null;
-      if (reply && reply.matches.length > 0 && reply.start !== undefined) {
+      const start = reply?.start;
+      const wanted = start !== undefined && wantsKernelMatches(context.state, context.pos, start, context.explicit);
+      if (reply && wanted && reply.matches.length > 0) {
         return {
-          from: reply.start,
+          from: start,
           to: reply.end,
           options: reply.matches.map((label, index) => ({
             label,

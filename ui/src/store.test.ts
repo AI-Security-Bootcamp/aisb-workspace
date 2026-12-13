@@ -34,7 +34,9 @@ function cell(id: string, fields: Partial<Cell> = {}): Cell {
     options: {},
     locked: false,
     review_baseline: null,
+    added_by_assistant: false,
     form: null,
+    form_broken: false,
     has_solution: false,
     has_original: false,
     status: "idle",
@@ -63,6 +65,7 @@ function init(cells: Cell[], fields: Partial<InitEvent> = {}): InitEvent {
     can_undo: false,
     can_redo: false,
     input_request: null,
+    save_problem: "",
     assistant: null,
     ...fields,
   };
@@ -72,6 +75,7 @@ const LOCAL_ACTIONS = new Set([
   "connection",
   "local_source",
   "local_field",
+  "source_sent",
   "confirmed",
   "input_answered",
   "clock",
@@ -100,6 +104,7 @@ function sourceEvent(id: string, source: string, fields: Partial<CellSourceEvent
     source,
     review_baseline: null,
     form: null,
+    form_broken: false,
     actor: "participant",
     origin: TAB,
     can_undo: true,
@@ -677,5 +682,121 @@ describe("the start of a run that this tab did not see begin", () => {
     });
 
     expect(state.cells[0].runStartedAt).toBeNull();
+  });
+});
+
+// ---- an input() call answered in another tab ----
+
+describe("input_answered", () => {
+  const asked: ServerEvent = { type: "input_request", id: "c01", prompt: "Name? ", password: false };
+  const waiting = () => after(opened(cell("c01", { status: "running" }), cell("c02")), asked);
+  const answeredFor = (id: string): Action => ({ type: "server", event: { type: "input_answered", id }, at: 5000 });
+
+  it("closes the prompt, whichever tab gave the answer", () => {
+    expect(waiting().input).not.toBeNull();
+    expect(reduce(waiting(), answeredFor("c01")).input).toBeNull();
+  });
+
+  it("leaves the prompt of another cell alone", () => {
+    expect(reduce(waiting(), answeredFor("c02")).input).toEqual({ cellId: "c01", prompt: "Name? ", password: false });
+  });
+});
+
+// ---- saving that fails ----
+
+describe("a lab that cannot be saved", () => {
+  const failed: ServerEvent = { type: "save_failed", message: "The lab could not be saved: disk full" };
+
+  it("keeps the server's explanation until a save succeeds", () => {
+    const failing = after(opened(cell("c01")), failed);
+    expect(failing.saveProblem).toBe("The lab could not be saved: disk full");
+
+    // More failures, edits and runs do not end it.
+    const later = after(failing, { type: "local_source", id: "c01", source: "x = 1" }, failed);
+    expect(later.saveProblem).toBe("The lab could not be saved: disk full");
+
+    expect(after(later, { type: "saved" }).saveProblem).toBe("");
+  });
+
+  it("takes the state of saving from a snapshot: a tab that connects late is told too", () => {
+    const connected = after(initialState, init([cell("c01")], { save_problem: "The lab file was changed." }));
+    expect(connected.saveProblem).toBe("The lab file was changed.");
+
+    const cleared = after(connected, { ...init([cell("c01")]), type: "notebook" });
+    expect(cleared.saveProblem).toBe("");
+  });
+});
+
+// ---- output that arrives after its cell has finished ----
+
+describe("output from a cell that is no longer running", () => {
+  it("is added like any other: a background thread may print long after the run ended", () => {
+    const finished = opened(cell("c01", { status: "idle", executed_source: "start()", run_ok: true }));
+    const late: ServerEvent = {
+      type: "cell_output",
+      id: "c01",
+      changes: [{ kind: "append", output: text("stdout", "printed by a thread\n") }],
+    };
+
+    const state = after(finished, late);
+    expect(state.cells[0].outputs.map((item) => item.output)).toEqual([text("stdout", "printed by a thread\n")]);
+    expect(state.cells[0].status).toBe("idle");
+  });
+});
+
+// ---- typing done while the connection was down ----
+
+describe("typing that outlives a dropped connection", () => {
+  const typed = (source: string): Action => ({ type: "local_source", id: "c01", source });
+  const sent = (source: string): Action => ({ type: "source_sent", id: "c01", source });
+  const reconnectedWith = (source: string) => init([cell("c01", { source })]);
+
+  it("is kept when the server still has the text it was typed on", () => {
+    const offline = after(opened(cell("c01", { source: "ab" })), typed("abc"));
+
+    const state = after(offline, reconnectedWith("ab"));
+    expect(state.cells[0]).toMatchObject({ source: "abc", serverSource: "ab", unconfirmedSource: true });
+  });
+
+  it("is kept when the server took this tab's last edit but its answer was lost on the way", () => {
+    // "abc" was sent; the connection dropped before the echo and the answer; "abcd" was typed offline.
+    const offline = after(opened(cell("c01", { source: "ab" })), typed("abc"), sent("abc"), typed("abcd"));
+
+    const state = after(offline, reconnectedWith("abc"));
+    expect(state.cells[0]).toMatchObject({ source: "abcd", serverSource: "abc", unconfirmedSource: true });
+  });
+
+  it("gives way when the server has something else: another tab or the assistant changed the cell", () => {
+    const offline = after(opened(cell("c01", { source: "ab" })), typed("abc"), sent("abc"), typed("abcd"));
+
+    const state = after(offline, reconnectedWith("something else"));
+    expect(state.cells[0]).toMatchObject({ source: "something else", unconfirmedSource: false, sentSource: null });
+  });
+
+  it("does not go by an edit the server has long answered", () => {
+    // "abc" was sent and confirmed; later the cell became "xyz" elsewhere, "xyz1" was typed here offline,
+    // and the server went back to "abc" (an undo in another tab).
+    const confirmed = after(opened(cell("c01", { source: "ab" })), typed("abc"), sent("abc"), {
+      type: "confirmed",
+      id: "c01",
+      field: null,
+    });
+    const elsewhere = sourceEvent("c01", "xyz", { origin: "another tab" });
+    const offline = after(confirmed, elsewhere, typed("xyz1"));
+
+    const state = after(offline, reconnectedWith("abc"));
+    expect(state.cells[0]).toMatchObject({ source: "abc", unconfirmedSource: false });
+  });
+});
+
+// ---- a form whose code does not parse ----
+
+describe("form_broken", () => {
+  it("follows the server: set while the form's code has a syntax error, cleared when the cell is no form any more", () => {
+    const broken = after(opened(cell("c01")), sourceEvent("c01", "n = (5  # @param", { form_broken: true }));
+    expect(broken.cells[0]).toMatchObject({ form: null, form_broken: true });
+
+    const plain = after(broken, sourceEvent("c01", "n = 5"));
+    expect(plain.cells[0]).toMatchObject({ form: null, form_broken: false });
   });
 });

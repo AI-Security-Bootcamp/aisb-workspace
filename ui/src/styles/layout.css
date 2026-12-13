@@ -30,6 +30,22 @@
   font-size: 12.5px;
 }
 
+/* The lab is open for its author, not for a participant. */
+.authoring {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--stale-soft);
+  color: var(--stale);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.saved.problem {
+  color: var(--error);
+  font-weight: 600;
+}
+
 .kernel {
   display: inline-flex;
   align-items: center;
@@ -145,13 +161,20 @@
   color: var(--error);
 }
 
-.banner.failure pre {
+/* What went wrong and what to do, in the server's words. */
+.banner-message {
+  max-width: 860px;
   max-height: 180px;
-  margin: 2px 0;
+  margin: 0 0 2px;
   overflow: auto;
   color: var(--text);
-  font: 12.5px/1.5 var(--mono);
+  line-height: 1.5;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.banner.failure .button {
+  margin-top: 2px;
 }
 
 /* ---- notebook and side panel ---- */

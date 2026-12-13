@@ -66,9 +66,24 @@ class Relay:
         # The SDK reports the conversation's running cost; we show each turn's share.
         self._cost_so_far = 0.0
 
+    def begin_turn(self) -> None:
+        self._tools, self._text, self._stopped = {}, None, False
+
     def stopped_by_participant(self) -> None:
         """Tool calls cut short from now on are the participant's doing, not failures."""
         self._stopped = True
+
+    def abandon_turn(self) -> None:
+        """The conversation broke off mid-turn: nothing that is still open will be finished."""
+        if self._text:
+            self._text["streaming"] = False
+            self._transcript.changed(self._text)
+        for item in self._tools.values():
+            if item["status"] == "running":
+                item["status"] = "cancelled"
+                self._transcript.changed(item)
+        self._cost_so_far = 0.0  # the next conversation counts its cost from zero
+        self.begin_turn()
 
     def handle(self, message: Any) -> None:
         # Show the main thread only, not the inner chatter of subagents.
@@ -139,7 +154,7 @@ class Relay:
             interrupted=interrupted,
         )
         self._cost_so_far = total_cost
-        self._tools, self._text, self._stopped = {}, None, False
+        self.begin_turn()
 
     def _tool_item(self, tool_use_id: str, name: str) -> ChatItem:
         if tool_use_id not in self._tools:

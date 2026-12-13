@@ -38,6 +38,14 @@ export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
       <h1 className="title" title={state.path}>
         {state.title}
       </h1>
+      {state.authoring && (
+        <span
+          className="authoring"
+          title="Workspace was started with --authoring: instruction cells can be edited too."
+        >
+          Authoring
+        </span>
+      )}
       <SavedState state={state} />
       <IconButton
         icon="undo"
@@ -117,6 +125,14 @@ export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
 }
 
 function SavedState({ state }: { state: WorkspaceState }) {
+  // While saving fails, nothing typed reaches the file, whatever the file last held.
+  if (state.saveProblem) {
+    return (
+      <span className="saved problem" title={state.saveProblem}>
+        Not saved
+      </span>
+    );
+  }
   const unsaved = hasUnsavedChanges(state);
   const label = !unsaved ? "Saved" : state.connection === "open" ? "Saving…" : "Not saved";
   return (

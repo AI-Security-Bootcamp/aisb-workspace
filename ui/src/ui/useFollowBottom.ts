@@ -6,8 +6,6 @@ const NEAR_BOTTOM = 40;
 interface FollowBottomOptions {
   /** Follow only while this holds (while a cell runs, say). Defaults to always. */
   enabled?: boolean;
-  /** False while the two elements are not rendered, so the hook knows when to start watching. */
-  attached?: boolean;
   /** Also called whenever the content changes size. */
   onResize?(content: HTMLElement): void;
 }
@@ -29,7 +27,6 @@ interface FollowBottom<Scroller, Content> {
 export function useFollowBottom<Scroller extends HTMLElement, Content extends HTMLElement>(
   options: FollowBottomOptions = {},
 ): FollowBottom<Scroller, Content> {
-  const { attached = true } = options;
   const scroller = useRef<Scroller>(null);
   const content = useRef<Content>(null);
   const following = useRef(true);
@@ -38,7 +35,6 @@ export function useFollowBottom<Scroller extends HTMLElement, Content extends HT
   latest.current = options;
 
   useEffect(() => {
-    if (!attached) return;
     const observer = new ResizeObserver(() => {
       latest.current.onResize?.(content.current!);
       const area = scroller.current!;
@@ -48,7 +44,7 @@ export function useFollowBottom<Scroller extends HTMLElement, Content extends HT
     observer.observe(content.current!);
     observer.observe(scroller.current!);
     return () => observer.disconnect();
-  }, [attached]);
+  }, []);
 
   const onScroll = useCallback(() => {
     const area = scroller.current!;

@@ -34,7 +34,7 @@ Python 3.11+, managed with [uv](https://docs.astral.sh/uv/). `uv sync` installs 
 | Path | Contents |
 |---|---|
 | `src/aisb_workspace/labfile/` | The lab file format: text to cells and back, form fields, reference solutions. Pure functions, no I/O. |
-| `src/aisb_workspace/core/` | The live lab. `session.py` is the single path for every change to the notebook, by participant or assistant; around it sit the kernel, outputs, the widget relay (`widgets.py`), undo history, linting and file access. |
+| `src/aisb_workspace/core/` | The live lab. `session.py` is the single path for every change to the notebook, by participant or assistant; `runner.py` decides whose turn it is on the kernel and follows each run to its end. Around them sit the kernel, outputs, the widget relay (`widgets.py`), editor help answered by the kernel (`editor_help.py`), undo history, linting and file access. |
 | `src/aisb_workspace/server/` | The web server: access token (`auth.py`), the operations a browser can request (`operations.py`), and the app that serves pages and the WebSocket (`app.py`). |
 | `src/aisb_workspace/assistant/` | The built-in assistant: its instructions (`prompt.py`), the notebook tools it works through (`tools.py`), what it may do outside the notebook (`policy.py`), the chat transcript (`transcript.py`) and the Claude Agent SDK conversation (`agent.py`). |
 | `src/aisb_workspace/cli.py` | The `aisb-workspace` command. |

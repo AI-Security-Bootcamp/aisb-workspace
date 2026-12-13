@@ -72,3 +72,13 @@ def test_up_to_date_means_ran_ok_and_not_edited_since():
 
     cell.source += "\n# edited"
     assert not cell.is_up_to_date
+
+
+def test_a_form_whose_code_does_not_parse_is_reported_as_broken_not_as_gone():
+    from aisb_workspace.core.document import Cell
+
+    broken = Cell(id="c01", cell_type="code", source="LIMIT = (5  # @param").to_json()
+    plain = Cell(id="c02", cell_type="code", source="LIMIT = 5").to_json()
+
+    assert (broken["form"], broken["form_broken"]) == (None, True)
+    assert (plain["form"], plain["form_broken"]) == (None, False)

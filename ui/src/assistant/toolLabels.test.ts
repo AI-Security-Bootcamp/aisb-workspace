@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { ToolChatItem } from "../protocol";
-import { describeTool, labelText } from "./toolLabels";
+import { describeTool, type ToolDescription } from "./toolLabels";
 
 function call(name: string, input: Record<string, unknown> = {}, fields: Partial<ToolChatItem> = {}): ToolChatItem {
   return { id: "m1", kind: "tool", name, input, status: "ok", ...fields };
+}
+
+/** A description as one line of text: "Ran c07 — failed". */
+function labelText({ label, outcome }: Pick<ToolDescription, "label" | "outcome">): string {
+  const text = label.map((part) => (typeof part === "string" ? part : "cell" in part ? part.cell : part.code)).join("");
+  return outcome ? `${text} — ${outcome}` : text;
 }
 
 const label = (item: ToolChatItem) => labelText(describeTool(item));

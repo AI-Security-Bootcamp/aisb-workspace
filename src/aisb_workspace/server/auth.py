@@ -34,6 +34,7 @@ def load_or_create_token(path: Path | None = None) -> str:
     """The user's access token, created on first use and readable only by them."""
     path = path or Path.home() / ".config" / "aisb-workspace" / "token"
     if path.is_file() and (token := path.read_text().strip()):
+        path.chmod(0o600)  # in case it was created or copied with wider permissions
         return token
     token = secrets.token_urlsafe(24)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,7 +63,10 @@ class TokenAuth:
         if scope["type"] == "http" and offered and self._matches(offered):
             # First visit with the link: remember the browser, then drop the token from the URL.
             response = RedirectResponse(scope["path"], status_code=303)
-            response.set_cookie(cookie_name, self._token, httponly=True, samesite="strict")
+            # "lax", not "strict": the link is often clicked in another web page (a browser-based
+            # terminal or mail), and a strict cookie would not survive that first redirect.
+            # Nothing changes state over GET, and the WebSocket checks its origin itself.
+            response.set_cookie(cookie_name, self._token, httponly=True, samesite="lax")
             await response(scope, receive, send)
         elif not self._matches(_cookies(headers).get(cookie_name, "")):
             await self._deny(scope, receive, send)

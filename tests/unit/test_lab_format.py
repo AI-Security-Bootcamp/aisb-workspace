@@ -82,3 +82,34 @@ def test_an_empty_answer_cell_is_just_its_marker_line():
 
     assert (lab.cells[0].source, lab.cells[0].options["placeholder"]) == ("", "Your notes")
     assert serialize_lab(lab) == text
+
+
+def test_only_a_marker_followed_by_a_space_or_nothing_starts_a_cell():
+    lab = parse_lab("# %%\n# %%timeit is a comment here\nx = 1\n")
+
+    assert [cell.source for cell in lab.cells] == ["# %%timeit is a comment here\nx = 1"]
+
+
+def test_brackets_inside_an_option_are_not_the_markdown_tag():
+    lab = parse_lab('# %% exercise="a" prompts=["What does [markdown] mean?"]\nx = 1\n')
+
+    assert lab.cells[0].cell_type == "code"
+    assert lab.cells[0].options["prompts"] == ["What does [markdown] mean?"]
+
+
+def test_text_starting_with_two_percent_signs_does_not_become_a_marker():
+    from aisb_workspace.labfile import LabCell, LabFile
+
+    text = serialize_lab(LabFile([LabCell("markdown", "%% of samples flagged"), LabCell("code", "x = 1")]))
+
+    assert [cell.cell_type for cell in parse_lab(text).cells] == ["markdown", "code"]
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["# aisb: [1]", "# aisb:\n#   files: utils.py", "# aisb:\n#   title: [not, text]"],
+    ids=["section is a list", "files is not a list", "title is not text"],
+)
+def test_header_values_of_the_wrong_kind_are_reported(header):
+    with pytest.raises(LabFileError):
+        parse_lab(f"# ---\n{header}\n# ---\n\n# %%\nx = 1\n")

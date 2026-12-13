@@ -42,6 +42,7 @@
 
 # %% Setup hide_code=true
 import sys
+import threading
 import time
 
 import ipywidgets as widgets
@@ -73,10 +74,11 @@ noise = 0.2  # @param {type: "number", label: "Noise", help: "The spread of the 
 threshold = 0.5  # @param {type: "slider", min: 0, max: 1, step: 0.05, label: "Threshold", help: "A sample is flagged when its score is at least this."}
 shuffle = True  # @param {type: "boolean", label: "Shuffle the samples"}
 model = "small"  # @param ["small", "medium", "large"]
+repeats = 5  # @param [1, 5, 10] {label: "Repeats", help: "A dropdown whose choices are numbers: the code keeps a number."}
 dataset = "toy-v1"  # @param ["toy-v1", "toy-v2"] {allow-input: true, label: "Dataset", help: "Choose one, or type the name of another."}
 
 scores, labels = make_scores(samples, noise, seed=1 if shuffle else 0)
-print(f"Run {run_name!r}: model={model} dataset={dataset} threshold={threshold}")
+print(f"Run {run_name!r}: model={model} dataset={dataset} threshold={threshold} repeats={repeats!r}")
 print(f"Prompt: {len(MONITOR_PROMPT.splitlines())} lines, {len(MONITOR_PROMPT)} characters")
 print(describe("scores", scores))
 
@@ -175,6 +177,16 @@ print("a warning printed to stderr", file=sys.stderr)
 # One line per sample: text this long is cut to about 30 lines until you choose "Show all". Only text is cut, never a plot or a table.
 for index, score in enumerate(scores):
     print(f"sample {index:3d}  score {score:.3f}  {'#' * round(score * 40)}")
+
+
+# %% Output that arrives after the cell has finished
+def report_later():
+    time.sleep(2)
+    print("Printed by a background thread, two seconds after the cell finished.")
+
+
+threading.Thread(target=report_later).start()
+print("The cell is done; one more line follows.")
 
 
 # %% An error

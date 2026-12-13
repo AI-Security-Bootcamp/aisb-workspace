@@ -21,9 +21,17 @@ export type DiffHunk = DiffLine[];
 const ALIKE_ENOUGH = 0.5;
 
 export function diffLines(before: string, after: string, context = 2): DiffHunk[] {
-  // A final newline on both sides keeps "no newline at end of file" out of the picture.
-  const patch = structuredPatch("", "", `${before}\n`, `${after}\n`, "", "", { context });
+  const patch = structuredPatch("", "", asLines(before), asLines(after), "", "", { context });
   return patch.hunks.map((hunk) => withChangedWords(hunk.lines.filter((line) => !line.startsWith("\\"))));
+}
+
+/**
+ * A text as whole lines. The final newline keeps "no newline at end of file"
+ * out of the picture; an empty text has no lines at all, so writing into an
+ * empty cell shows as additions only, not as an empty line replaced.
+ */
+function asLines(text: string): string {
+  return text === "" ? "" : `${text}\n`;
 }
 
 /** Turn a hunk's `+`/`-`/space-prefixed lines into DiffLines, pairing rewritten lines to mark their changed words. */

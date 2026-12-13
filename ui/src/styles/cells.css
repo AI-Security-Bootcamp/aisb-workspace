@@ -254,7 +254,8 @@
 .cell:hover > .cell-toolbar,
 .cell:focus-within > .cell-toolbar,
 /* An open menu keeps its toolbar, wherever the pointer goes. */
-.cell-toolbar:has([aria-expanded="true"]) {
+.cell-toolbar:has([aria-expanded="true"]),
+.cell-toolbar.pinned {
   display: flex;
 }
 

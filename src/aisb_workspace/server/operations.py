@@ -6,7 +6,7 @@ reply. They only translate: the behaviour lives in `LabSession`.
 
 import asyncio
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import Any
+from typing import Any, TypeVar
 
 from ..assistant.agent import Assistant
 from ..core.document import UnknownCell
@@ -19,6 +19,7 @@ Reply = dict[str, Any] | None
 # An operation receives the browser's message and the id of the tab that sent it.
 Operation = Callable[[Message, str], Awaitable[Reply]]
 Spawn = Callable[[Coroutine[Any, Any, Any]], None]
+Value = TypeVar("Value")
 
 
 class OperationError(Exception):
@@ -30,7 +31,7 @@ class OperationError(Exception):
 
 
 def as_operation_error(error: Exception) -> OperationError | None:
-    """The errors a browser can cause, as the codes it is told about."""
+    """The refusals a browser can cause, as the codes it is told about. None for a bug in Workspace."""
     if isinstance(error, OperationError):
         return error
     if isinstance(error, UnknownCell):
@@ -41,42 +42,57 @@ def as_operation_error(error: Exception) -> OperationError | None:
         return OperationError("invalid_value", str(error))
     if isinstance(error, FileAccessError):
         return OperationError("file_unavailable", str(error))
-    if isinstance(error, KeyError | TypeError):
-        return OperationError("bad_request", f"Missing or invalid field: {error}")
     return None
+
+
+def field(message: Message, name: str, kind: type[Value] | tuple[type, ...], default: Any = ...) -> Any:
+    """A field of the browser's message, checked: a missing or mistyped one is the browser's error."""
+    value = message.get(name, default)
+    if value is ... or (value is not default and not isinstance(value, kind)):
+        raise OperationError("bad_request", f"Missing or invalid field: {name}")
+    return value
 
 
 def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation]:
     """The operations on the notebook and its kernel.
 
-    Runs can take minutes, so they are handed to `spawn` rather than awaited:
-    the connection stays free for edits, interrupts and further requests.
+    Runs and restarts can take minutes, so they are handed to `spawn` rather
+    than awaited: the connection stays free for edits, interrupts and further
+    requests.
     """
 
+    def cell_id(message: Message) -> str:
+        return str(field(message, "id", str))
+
     async def set_source(message: Message, tab: str) -> Reply:
-        session.set_source(message["id"], message["source"], "participant", origin=tab)
+        session.set_source(cell_id(message), field(message, "source", str), "participant", origin=tab)
         return None
 
     async def set_form_field(message: Message, tab: str) -> Reply:
-        session.set_form_field(message["id"], message["name"], message["value"], "participant", origin=tab)
+        value = field(message, "value", (str, int, float, bool))
+        session.set_form_field(
+            cell_id(message), field(message, "name", str), value, "participant", origin=tab
+        )
         return None
 
     async def insert_cell(message: Message, tab: str) -> Reply:
-        cell = session.insert_cell(
-            message.get("source", ""), message.get("cell_type", "code"), message.get("after"), "participant"
-        )
+        cell_type = field(message, "cell_type", str, "code")
+        if cell_type not in ("code", "markdown"):
+            raise OperationError("bad_request", "Missing or invalid field: cell_type")
+        after = field(message, "after", str, None)
+        cell = session.insert_cell(field(message, "source", str, ""), cell_type, after, "participant")
         return {"id": cell.id}
 
     async def delete_cell(message: Message, tab: str) -> Reply:
-        session.delete_cell(message["id"])
+        session.delete_cell(cell_id(message))
         return None
 
     async def move_cell(message: Message, tab: str) -> Reply:
-        session.move_cell(message["id"], int(message["offset"]))
+        session.move_cell(cell_id(message), field(message, "offset", int))
         return None
 
     async def resolve_review(message: Message, tab: str) -> Reply:
-        session.resolve_review(message["id"], keep=bool(message["keep"]))
+        session.resolve_review(cell_id(message), keep=field(message, "keep", bool))
         return None
 
     async def keep_all_reviews(message: Message, tab: str) -> Reply:
@@ -92,14 +108,14 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         return None
 
     async def get_solution(message: Message, tab: str) -> Reply:
-        return {"source": session.solution_for(message["id"])}
+        return {"source": session.solution_for(cell_id(message))}
 
     async def apply_solution(message: Message, tab: str) -> Reply:
-        session.apply_solution(message["id"])
+        session.apply_solution(cell_id(message))
         return None
 
     async def reset_cell(message: Message, tab: str) -> Reply:
-        session.reset_cell(message["id"])
+        session.reset_cell(cell_id(message))
         return None
 
     def require_kernel() -> None:
@@ -111,14 +127,14 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
 
     async def run(message: Message, tab: str) -> Reply:
         require_kernel()
-        ids = [session.notebook.get(cell_id).id for cell_id in message["ids"]]  # reject unknown ids now
+        ids = [session.notebook.get(one).id for one in field(message, "ids", list)]  # reject unknown ids now
         spawn(session.run_cells(ids, "participant"))
         return None
 
     async def run_above(message: Message, tab: str) -> Reply:
         require_kernel()
-        session.notebook.get(message["id"])
-        spawn(session.run_above(message["id"], "participant"))
+        target = session.notebook.get(cell_id(message)).id
+        spawn(session.run_above(target, "participant"))
         return None
 
     async def run_all(message: Message, tab: str) -> Reply:
@@ -135,20 +151,24 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         return None
 
     async def input_reply(message: Message, tab: str) -> Reply:
-        session.answer_input(str(message["value"]))
+        session.answer_input(field(message, "value", str))
         return None
 
     async def complete(message: Message, tab: str) -> Reply:
-        return await session.complete(message["code"], int(message["cursor"]))
+        return await session.editor.complete(field(message, "code", str), field(message, "cursor", int))
 
     async def inspect(message: Message, tab: str) -> Reply:
-        return await session.inspect(message["code"], int(message["cursor"]))
+        return await session.editor.inspect(field(message, "code", str), field(message, "cursor", int))
 
     async def locate(message: Message, tab: str) -> Reply:
-        return await session.locate(message["code"], int(message["cursor"]))
+        return await session.editor.locate(field(message, "code", str), field(message, "cursor", int))
 
     async def comm(message: Message, tab: str) -> Reply:
-        session.widgets.from_browser(message["msg_type"], message["content"], message.get("buffers", []))
+        session.widgets.from_browser(
+            field(message, "msg_type", str),
+            field(message, "content", dict),
+            field(message, "buffers", list, []),
+        )
         return None
 
     async def open_widgets(message: Message, tab: str) -> Reply:
@@ -156,7 +176,7 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
 
     async def read_file(message: Message, tab: str) -> Reply:
         # Reading a file can block on a slow disk; keep the event loop free.
-        return await asyncio.to_thread(session.read_file, message["path"])
+        return await asyncio.to_thread(session.read_file, field(message, "path", str))
 
     operations = [
         set_source, set_form_field, insert_cell, delete_cell, move_cell, resolve_review, keep_all_reviews,
@@ -170,7 +190,7 @@ def assistant_operations(assistant: Assistant, spawn: Spawn) -> dict[str, Operat
     """The operations of the chat panel."""
 
     async def chat(message: Message, tab: str) -> Reply:
-        assistant.send(str(message["text"]), message.get("focused"))
+        assistant.send(field(message, "text", str), field(message, "focused", str, None))
         return None
 
     async def assistant_interrupt(message: Message, tab: str) -> Reply:
