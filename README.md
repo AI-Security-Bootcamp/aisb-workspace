@@ -75,11 +75,6 @@ file's version, with the edit made here one click away ("Restore mine"). While t
 a valid lab (a half-saved edit, a branch without it), Workspace keeps what is on screen and
 pauses saving until it is.
 
-### Light or dark
-
-Workspace follows the system's light or dark setting. The small button at the right end of the
-top bar switches between that, light and dark; the choice is remembered in the browser.
-
 ### The terminal
 
 **Terminal** in the top bar (or Ctrl+\`) opens a terminal at the bottom of the page, in the
