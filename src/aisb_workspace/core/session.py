@@ -44,6 +44,7 @@ class Delays:
     save: float = 0.8
     lint: float = 0.4
     output: float = 0.05
+    remember_outputs: float = 2.0
 
 
 class LabSession:
@@ -82,6 +83,12 @@ class LabSession:
         self._save_soon = Debounced(delays.save, self.save)
         self._lint_soon = Debounced(delays.lint, self._start_lint)
         self._output_soon = Debounced(delays.output, self._flush_output)
+        self._remember_outputs_soon = Debounced(delays.remember_outputs, self._remember_outputs)
+
+        # Exercise cells as they were handed out, for "reset to original".
+        handed_out = parse_lab(files.original_lab()).cells
+        self._originals = {c.options["exercise"]: c.source for c in handed_out if "exercise" in c.options}
+        self._restore_outputs()
 
         if not authoring:
             for cell in notebook.cells:
@@ -111,6 +118,7 @@ class LabSession:
         """Do everything that is waiting on a timer now: save, lint, send buffered output."""
         self._output_soon.flush()
         self._save_soon.flush()
+        self._remember_outputs_soon.flush()
         self._lint_soon.flush()
         if self._lint_task:
             await self._lint_task
@@ -131,7 +139,13 @@ class LabSession:
         """Everything a newly connected browser needs to draw the lab."""
         cells = []
         for cell in self.notebook.cells:
-            cells.append({**cell.to_json(), "has_solution": self.solution_for(cell.id) is not None})
+            cells.append(
+                {
+                    **cell.to_json(),
+                    "has_solution": self.solution_for(cell.id) is not None,
+                    "has_original": cell.exercise in self._originals,
+                }
+            )
         return {
             "title": self.notebook.settings.title or self.files.lab_path.name,
             "path": self.files.display_path(self.files.lab_path),
@@ -301,6 +315,15 @@ class LabSession:
             updated = replace_definition(cell.source, cell.exercise, solution)
         self.set_source(cell_id, updated, "participant", merge_key=("solution", cell_id))
 
+    # ---- reset to original ----
+
+    def reset_cell(self, cell_id: str) -> None:
+        """Put an exercise cell back to how it was handed out."""
+        cell = self.notebook.get(cell_id)
+        original = self._originals.get(cell.exercise or "")
+        if original is not None:
+            self.set_source(cell_id, original, "participant", merge_key=("reset", cell_id))
+
     # ---- running ----
 
     async def run_cells(self, cell_ids: Sequence[str], actor: Actor) -> bool:
@@ -356,7 +379,7 @@ class LabSession:
 
         def on_start() -> None:
             self._runs += 1
-            cell.status = "running"
+            cell.status, cell.outputs_are_old = "running", False
             cell.outputs.clear()
             cell.executed_source, cell.run_ok, cell.run_sequence = cell.source, None, self._runs
             self._pending_output[cell.id] = [{"kind": "clear"}]
@@ -404,6 +427,7 @@ class LabSession:
                     self._set_kernel_status("idle")
                 self._flush_output()
                 self._broadcast_run(cell)
+                self._remember_outputs_soon.trigger()
         return cell.run_ok is True
 
     def answer_input(self, value: str) -> None:
@@ -429,6 +453,7 @@ class LabSession:
             cell.forget_run()
         self._set_kernel_status("idle")
         self._broadcast_notebook()
+        self._remember_outputs_soon.trigger()
 
     # ---- editor help, answered from the live kernel ----
 
@@ -463,6 +488,26 @@ class LabSession:
 
     def read_file(self, path: str) -> dict[str, str]:
         return {"name": self.files.display_path(self.files.resolve(path)), "text": self.files.read_text(path)}
+
+    # ---- outputs across restarts of Workspace ----
+
+    def _remember_outputs(self) -> None:
+        """Save the outputs, so they are still there when Workspace is started again."""
+        remembered = [
+            {"position": position, "source": cell.executed_source or cell.source, "outputs": cell.outputs}
+            for position, cell in enumerate(self.notebook.cells)
+            if cell.outputs
+        ]
+        self.files.write_state("outputs", remembered)
+
+    def _restore_outputs(self) -> None:
+        """Show the outputs of an earlier run for cells that have not changed since."""
+        for entry in self.files.read_state("outputs") or []:
+            position = entry["position"]
+            cell = self.notebook.cells[position] if position < len(self.notebook.cells) else None
+            if cell and cell.cell_type == "code" and cell.source == entry["source"]:
+                cell.outputs = [output for output in map(_without_live_parts, entry["outputs"]) if output]
+                cell.outputs_are_old = bool(cell.outputs)
 
     # ---- saving and linting ----
 
@@ -547,6 +592,22 @@ class LabSession:
         else:
             self._kernel_settled.set()
         self.broadcast({"type": "kernel", "status": status, "message": message})
+
+
+_WIDGET_VIEW = "application/vnd.jupyter.widget-view+json"
+
+
+def _without_live_parts(output: outputs.Output) -> outputs.Output | None:
+    """An old output minus what needs the kernel that made it; None if nothing is left.
+
+    A widget's view cannot be shown without its model in the kernel, so only
+    the widget's text form survives a restart.
+    """
+    data = output.get("data")
+    if data is None or _WIDGET_VIEW not in data:
+        return output
+    remaining = {mime: value for mime, value in data.items() if mime != _WIDGET_VIEW}
+    return {**output, "data": remaining} if remaining else None
 
 
 def _merge_text_changes(changes: list[outputs.Change]) -> list[outputs.Change]:

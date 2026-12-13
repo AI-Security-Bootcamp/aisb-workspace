@@ -55,7 +55,7 @@ class Assistant:
         self._session = session
         self._settings = settings or AssistantSettings()
         self._tools = NotebookTools(session)
-        self._transcript = Transcript(session.broadcast)
+        self._transcript = Transcript(session.broadcast, self._earlier_chat())
         self._relay = Relay(self._transcript, TOOL_PREFIX)
         self._prompts: asyncio.Queue[str | None] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
@@ -87,6 +87,7 @@ class Assistant:
         await self.close()
         self._transcript.clear()
         self._relay = Relay(self._transcript, TOOL_PREFIX)
+        self._remember_chat()
 
     async def close(self) -> None:
         if self._worker and not self._worker.done():
@@ -109,6 +110,7 @@ class Assistant:
                     await client.query(prompt)
                     async for message in client.receive_response():
                         self._relay.handle(message)
+                    self._remember_chat()
                     if self._prompts.empty():
                         self._set_running(False)
         except Exception as error:  # show SDK and CLI failures where the participant is looking
@@ -150,6 +152,22 @@ class Assistant:
             target = self._session.files.folder / str(tool_input.get("file_path", ""))
             refusal = refusal_for_file_edit(Path(target), self._session.files.lab_path)
         return PermissionResultDeny(message=refusal) if refusal else PermissionResultAllow()
+
+    # ---- the chat across restarts of Workspace ----
+
+    def _earlier_chat(self) -> list[dict[str, Any]]:
+        """The conversation from before Workspace was restarted, for the participant to reread.
+
+        The assistant itself starts afresh, so a notice marks where its memory begins.
+        """
+        earlier: list[dict[str, Any]] = self._session.files.read_state("chat") or []
+        if earlier and earlier[-1]["kind"] != "notice":
+            notice = "Workspace was restarted. The assistant does not remember the conversation above."
+            earlier.append({"id": f"m{len(earlier) + 1}", "kind": "notice", "text": notice})
+        return earlier
+
+    def _remember_chat(self) -> None:
+        self._session.files.write_state("chat", self._transcript.items)
 
     # ---- helpers ----
 

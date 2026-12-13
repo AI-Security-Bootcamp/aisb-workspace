@@ -20,7 +20,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-# One entry in the chat panel. `kind` is "user", "assistant", "tool", "error" or "turn_end".
+# One entry in the chat panel. `kind` is "user", "assistant", "tool", "error", "turn_end" or "notice".
 ChatItem = dict[str, Any]
 Broadcast = Callable[[dict[str, Any]], None]
 
@@ -30,10 +30,10 @@ MAX_RESULT_CHARS = 2000
 class Transcript:
     """The chat items so far. Every change is broadcast as an event."""
 
-    def __init__(self, broadcast: Broadcast):
-        self.items: list[ChatItem] = []
+    def __init__(self, broadcast: Broadcast, earlier_items: list[ChatItem] | None = None):
+        self.items: list[ChatItem] = list(earlier_items or [])
         self._broadcast = broadcast
-        self._ids = itertools.count(1)
+        self._ids = itertools.count(len(self.items) + 1)
 
     def add(self, **item: Any) -> ChatItem:
         item["id"] = f"m{next(self._ids)}"

@@ -169,6 +169,7 @@ variable called `name`, with the content repository's solution markers resolved
 
 ## What Workspace stores elsewhere
 
-Outputs, the conversation with the assistant and the lab as it was handed out
-live in a `.aisb-workspace/` folder next to the lab file. That folder is local
-state and should be ignored by git.
+Workspace keeps local state in a `.aisb-workspace/` folder next to the lab file:
+the outputs of the last run, the conversation with the assistant, and a copy of
+the lab as it was first opened (the "original" an exercise can be reset to).
+The folder should be ignored by git. Deleting it loses nothing but those.

@@ -1,0 +1,113 @@
+"""What Workspace remembers when it is stopped and started again."""
+
+from aisb_workspace.assistant.agent import Assistant
+from aisb_workspace.core.files import LabFiles
+from aisb_workspace.core.session import Delays, LabSession
+
+from .fakes import FakeKernel
+
+LAB = """\
+# %% exercise="double"
+def double(x):
+    pass
+
+
+# %%
+print one
+
+# %%
+print two
+"""
+
+
+async def open_lab(path):
+    async def no_findings(cells):
+        return {}
+
+    delays = Delays(save=0, lint=0, output=0, remember_outputs=0)
+    session = LabSession.open(LabFiles(path), FakeKernel(), delays=delays, linter=no_findings)
+    await session.start()
+    return session
+
+
+async def test_outputs_are_shown_again_as_old_after_a_restart_of_workspace(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    first = await open_lab(path)
+    await first.run_cells(["c02", "c03"], "participant")
+    first.set_source("c03", "print changed", "participant")
+    await first.close()
+
+    second = await open_lab(path)
+
+    kept, edited = second.notebook.get("c02"), second.notebook.get("c03")
+    assert kept.outputs[0]["text"] == "one\n"
+    assert kept.outputs_are_old and kept.run_ok is None and kept.executed_source is None
+    # The edited cell's output belonged to code that is no longer there.
+    assert edited.outputs == [] and not edited.outputs_are_old
+
+    await second.run_cells(["c02"], "participant")
+    assert not kept.outputs_are_old
+
+
+async def test_a_widget_view_is_not_restored(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    widget = {"application/vnd.jupyter.widget-view+json": {"model_id": "w1"}}
+    outputs = [
+        {"output_type": "display_data", "data": dict(widget), "metadata": {}},
+        {
+            "output_type": "display_data",
+            "data": {**widget, "text/plain": "IntSlider(value=3)"},
+            "metadata": {},
+        },
+    ]
+    LabFiles(path).write_state("outputs", [{"position": 1, "source": "print one", "outputs": outputs}])
+
+    session = await open_lab(path)
+
+    assert [output["data"] for output in session.notebook.get("c02").outputs] == [
+        {"text/plain": "IntSlider(value=3)"}
+    ]
+
+
+async def test_an_exercise_can_be_reset_to_how_it_was_handed_out(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    first = await open_lab(path)
+    first.set_source("c01", "def double(x):\n    return x * 3", "participant")
+    await first.close()
+
+    # Even in a later run of Workspace, "original" is the lab as first opened.
+    second = await open_lab(path)
+    cells = {cell["id"]: cell["has_original"] for cell in second.snapshot()["cells"]}
+    assert cells == {"c01": True, "c02": False, "c03": False}
+
+    second.reset_cell("c01")
+    assert second.notebook.get("c01").source == "def double(x):\n    pass"
+    second.undo()
+    assert "x * 3" in second.notebook.get("c01").source
+
+
+async def test_unreadable_state_is_ignored(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    files = LabFiles(path)
+    files.write_state("outputs", [])
+    (tmp_path / ".aisb-workspace" / "day1_answers.py.outputs.json").write_text("{not json")
+
+    assert files.read_state("outputs") is None
+    assert (await open_lab(path)).notebook.get("c02").outputs == []
+
+
+async def test_the_earlier_chat_is_shown_with_a_notice_that_it_is_not_remembered(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    earlier = [{"id": "m1", "kind": "user", "text": "Why did this fail?", "cell": "c01"}]
+    LabFiles(path).write_state("chat", earlier)
+
+    assistant = Assistant(await open_lab(path))
+
+    chat = assistant.snapshot()["chat"]
+    assert [item["kind"] for item in chat] == ["user", "notice"]
+    assert chat[1]["id"] == "m2"

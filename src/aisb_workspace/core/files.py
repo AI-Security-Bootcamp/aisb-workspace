@@ -1,11 +1,15 @@
 """Where a lab lives on disk, and the files around it."""
 
+import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from ..labfile.solutions import extract_solutions
 
+# Folder next to the lab file for what Workspace remembers between runs. Not for git.
+STATE_FOLDER = ".aisb-workspace"
 # Files larger than this are not shown in the file viewer.
 MAX_VIEWABLE_BYTES = 2_000_000
 
@@ -33,6 +37,33 @@ class LabFiles:
         temporary = self.lab_path.with_name(f".{self.lab_path.name}.saving")
         temporary.write_text(text, encoding="utf-8")
         temporary.replace(self.lab_path)
+
+    # ---- what Workspace remembers between runs ----
+
+    def original_lab(self) -> str:
+        """The lab as it was when Workspace first opened it, before the participant's changes."""
+        path = self._state_path("original.py")
+        if not path.is_file():
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(self.read_lab(), encoding="utf-8")
+        return path.read_text(encoding="utf-8")
+
+    def read_state(self, name: str) -> Any:
+        """Saved state called `name`, or None if there is none (or it cannot be read)."""
+        try:
+            return json.loads(self._state_path(f"{name}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def write_state(self, name: str, data: Any) -> None:
+        path = self._state_path(f"{name}.json")
+        path.parent.mkdir(exist_ok=True)
+        temporary = path.with_name(path.name + ".saving")
+        temporary.write_text(json.dumps(data), encoding="utf-8")
+        temporary.replace(path)
+
+    def _state_path(self, name: str) -> Path:
+        return self.folder / STATE_FOLDER / f"{self.lab_path.name}.{name}"
 
     # ---- files around it ----
 

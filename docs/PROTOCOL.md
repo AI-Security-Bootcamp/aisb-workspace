@@ -34,6 +34,7 @@ edit), so a tab that has its reply has also seen those events.
 | `undo`, `redo` | | |
 | `get_solution` | `id` | `source` (null if there is none) |
 | `apply_solution` | `id` | |
+| `reset_cell` | `id` | |
 | `run` | `ids` | |
 | `run_above` | `id` | |
 | `run_all` | | |
@@ -89,8 +90,10 @@ A cell in `cells`:
 | `review_baseline` | The source before the assistant's unreviewed edits; `null` if nothing awaits review; `""` if the assistant added the cell. |
 | `form` | `null`, or `{title, description, fields}` for a form cell. |
 | `has_solution` | A reference solution can be shown. |
+| `has_original` | The cell can be reset to how it was handed out (`reset_cell`). |
 | `status` | `idle`, `queued` or `running`. |
 | `outputs` | Outputs in Jupyter notebook (nbformat) form. |
+| `outputs_are_old` | The outputs were restored from an earlier run of Workspace; the cell has not run in the current kernel. |
 | `execution_count`, `run_by` | Of the last run. |
 | `executed_source` | The source that last ran in this kernel; `null` if the cell has not run. Differs from `source` once the cell is edited. |
 | `run_ok` | Whether that run finished without error; `null` while running or if not run. |
@@ -106,6 +109,7 @@ Every item has an `id` and a `kind`:
 | `tool` | `name`, `input`, `status` (`running`, `ok`, `error`, `cancelled`), `result` (text, once finished) |
 | `error` | `text` |
 | `turn_end` | `duration_ms`, `cost_usd`, `interrupted` |
+| `notice` | `text` (a remark from Workspace itself, e.g. that it was restarted) |
 
 Notebook tools appear with their short names (`run_cells`, `edit_cell`, …);
 Claude Code's own tools keep theirs (`Read`, `Bash`, `WebFetch`, …).
