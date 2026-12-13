@@ -144,6 +144,9 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
     async def inspect(message: Message, tab: str) -> Reply:
         return await session.inspect(message["code"], int(message["cursor"]))
 
+    async def locate(message: Message, tab: str) -> Reply:
+        return await session.locate(message["code"], int(message["cursor"]))
+
     async def comm(message: Message, tab: str) -> Reply:
         session.widgets.from_browser(message["msg_type"], message["content"], message.get("buffers", []))
         return None
@@ -158,7 +161,7 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
     operations = [
         set_source, set_form_field, insert_cell, delete_cell, move_cell, resolve_review, keep_all_reviews,
         undo, redo, get_solution, apply_solution, reset_cell, run, run_above, run_all, interrupt, restart,
-        input_reply, complete, inspect, comm, open_widgets, read_file,
+        input_reply, complete, inspect, locate, comm, open_widgets, read_file,
     ]  # fmt: skip
     return {operation.__name__: operation for operation in operations}
 

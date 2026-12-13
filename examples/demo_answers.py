@@ -26,6 +26,12 @@
 # [line 28](demo_utils.py#L28). With precision $P = \frac{TP}{TP + FP}$ and recall
 # $R = \frac{TP}{TP + FN}$, the exercise below asks for both.
 #
+# A command in the instructions has a **Copy** button (point at the block). This one opens the lab:
+#
+# ```bash
+# uv run aisb-workspace examples/demo_answers.py
+# ```
+#
 # <details>
 # <summary>Hint: what do the colours on the left of a cell mean?</summary>
 #
@@ -40,11 +46,12 @@ import time
 
 import ipywidgets as widgets
 import matplotlib.pyplot as plt
-from demo_utils import describe, make_scores, test_precision_recall
 from IPython.display import HTML, JSON, Markdown, Math, display
 from rich.live import Live
 from rich.table import Table
 from tqdm.auto import tqdm
+
+from demo_utils import describe, make_scores, test_precision_recall
 
 print("Setup done: helpers imported.")
 
@@ -52,20 +59,21 @@ print("Setup done: helpers imported.")
 # ## Detector settings
 #
 # The next cell is a form. Change a field, then choose **Show code** to see the same value in the code.
+# A field shows the label its author gave it, or else the name of the variable it sets.
 
 # %% Detector settings hide_code=true
 # @markdown Describe the detector and generate its scores. Run the cell after changing a field.
 MONITOR_PROMPT = """You are a security monitor.
 
 Rate from 0 to 1 how likely the sample is to be an attack.
-Answer with the number only."""  # @param {type: "text"}
+Answer with the number only."""  # @param {type: "text", label: "Monitor prompt", help: "What the monitor is told about its job. The demo only counts its lines."}
 run_name = "baseline"  # @param {type: "string"}
-samples = 200  # @param {type: "integer"}
-noise = 0.2  # @param {type: "number"}
-threshold = 0.5  # @param {type: "slider", min: 0, max: 1, step: 0.05}
-shuffle = True  # @param {type: "boolean"}
+samples = 200  # @param {type: "integer", label: "Samples per run, benign and attacks together", help: "More samples give steadier numbers and a longer printout below."}
+noise = 0.2  # @param {type: "number", label: "Noise", help: "The spread of the scores around 0.3 (benign) and 0.7 (attack)."}
+threshold = 0.5  # @param {type: "slider", min: 0, max: 1, step: 0.05, label: "Threshold", help: "A sample is flagged when its score is at least this."}
+shuffle = True  # @param {type: "boolean", label: "Shuffle the samples"}
 model = "small"  # @param ["small", "medium", "large"]
-dataset = "toy-v1"  # @param ["toy-v1", "toy-v2"] {allow-input: true}
+dataset = "toy-v1"  # @param ["toy-v1", "toy-v2"] {allow-input: true, label: "Dataset", help: "Choose one, or type the name of another."}
 
 scores, labels = make_scores(samples, noise, seed=1 if shuffle else 0)
 print(f"Run {run_name!r}: model={model} dataset={dataset} threshold={threshold}")
@@ -74,6 +82,9 @@ print(describe("scores", scores))
 
 # %% [markdown]
 # ## Exercise: precision and recall
+#
+# > **Difficulty**: 2/5
+# > **Importance**: 4/5
 #
 # Implement `precision_recall`. A sample is flagged when its score is at least `threshold`.
 # The cell ends by running the test, which fails until the function is implemented.
@@ -92,9 +103,14 @@ def precision_recall(scores: list[float], labels: list[int], threshold: float) -
 
 test_precision_recall(precision_recall)
 
+# %% [markdown]
+# **Question:** what does raising the threshold do to precision, and to recall? Write your answer in
+# the box below: click it to start.
+
+# %% [markdown] editable=true placeholder="Your answer: what happens to precision and to recall as the threshold goes up, and why?"
+
 # %% [markdown] editable=true
-# **Your notes.** This text cell is yours: click it to edit. What does raising the threshold do
-# to precision, and to recall?
+# This text cell is yours too: an answer box that already holds some text. Click it to edit. *Markdown* works.
 
 # %% [markdown]
 # ## Outputs
@@ -156,6 +172,7 @@ print("\n\x1b[32mdone\x1b[0m, with \x1b[31mred\x1b[0m and \x1b[1mbold\x1b[0m tex
 print("a warning printed to stderr", file=sys.stderr)
 
 # %% A long output
+# One line per sample: text this long is cut to about 30 lines until you choose "Show all". Only text is cut, never a plot or a table.
 for index, score in enumerate(scores):
     print(f"sample {index:3d}  score {score:.3f}  {'#' * round(score * 40)}")
 

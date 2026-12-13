@@ -131,3 +131,28 @@ async def test_lint_reports_undefined_names_in_the_right_cell():
     finding = diagnostics["c03"][0]
     assert (finding["line"], finding["column"], finding["severity"]) == (2, 6, "error")
     assert "missing" in finding["message"]
+
+
+async def test_locate_finds_the_file_and_line_of_an_imported_function(session):
+    await session.run_cells(["c02"], "participant")  # imports `display`
+
+    found = await session.locate("display(handle)", 3)
+
+    assert found["path"].endswith("display_functions.py") and found["line"] > 1
+    # A name that is defined in the lab itself has no file to open.
+    assert await session.locate("handle.update(1)", 2) == {}
+
+
+async def test_locate_looks_through_a_decorator(session, tmp_path):
+    (tmp_path / "helpers.py").write_text(
+        "import functools\n\n\ndef report(function):\n    @functools.wraps(function)\n"
+        "    def wrapper(*args):\n        return function(*args)\n\n    return wrapper\n\n\n"
+        "@report\ndef test_thing():\n    pass\n"
+    )
+    session.set_source("c01", "from helpers import test_thing", "participant")
+    await session.run_cells(["c01"], "participant")
+
+    found = await session.locate("test_thing()", 4)
+
+    assert found["path"].endswith("helpers.py")
+    assert found["line"] in (12, 13)  # the decorated test (its decorator line), not the wrapper on line 6

@@ -71,6 +71,13 @@ class Kernel(Protocol):
 
     async def inspect(self, code: str, cursor: int, detail_level: int = 0) -> Message: ...
 
+    async def evaluate(self, expressions: dict[str, str]) -> dict[str, str | None]:
+        """Evaluate expressions in the kernel without running a cell.
+
+        Returns each expression's `repr`, or None where it raised.
+        """
+        ...
+
     def send_comm(self, msg_type: str, content: dict[str, Any], buffers: list[bytes]) -> None:
         """Send a comm message (`comm_open`, `comm_msg` or `comm_close`) to the kernel."""
         ...
@@ -173,6 +180,15 @@ class JupyterKernel:
     async def inspect(self, code: str, cursor: int, detail_level: int = 0) -> Message:
         msg_id = self._client.inspect(code, cursor, detail_level=detail_level)
         return await self._reply_to(msg_id, EDITOR_REQUEST_TIMEOUT)
+
+    async def evaluate(self, expressions: dict[str, str]) -> dict[str, str | None]:
+        msg_id = self._client.execute("", silent=True, store_history=False, user_expressions=expressions)
+        reply = await self._reply_to(msg_id, EDITOR_REQUEST_TIMEOUT)
+        results = reply.get("user_expressions", {})
+        return {
+            name: result["data"].get("text/plain") if result.get("status") == "ok" else None
+            for name, result in results.items()
+        }
 
     def send_comm(self, msg_type: str, content: dict[str, Any], buffers: list[bytes]) -> None:
         if self._client:

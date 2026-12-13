@@ -330,37 +330,57 @@
   color: var(--accent);
 }
 
-/* ---- text cells the participant can edit ---- */
+/* ---- text cells the participant writes in: a box, so they do not read as instructions ---- */
 
-.markdown-editable {
-  min-height: 34px;
-  border: 1px dashed transparent;
+.answer-box {
+  /* As wide as the instructions around it, and in line with their hint boxes. */
+  max-width: 768px;
+  min-height: 76px;
+  margin: 2px 6px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--border-strong);
   border-radius: 9px;
+  background: var(--surface);
   cursor: text;
 }
 
-.markdown-editable:hover,
-.markdown-editable:focus-visible {
-  border-color: var(--border-strong);
-  background: var(--surface);
+.answer-box:hover,
+.answer-box:focus-visible {
+  border-color: var(--accent);
+  outline: none;
 }
 
-.markdown-empty {
-  margin: 0;
-  padding: 4px 8px;
-  color: var(--faint);
-  font-size: 14px;
-}
-
-.markdown-editor {
-  border: 1px solid var(--accent);
-  border-radius: 9px;
-  background: var(--surface);
+.answer-box.editing {
+  padding: 4px 2px 0;
+  border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-.markdown-editor-hint {
-  padding: 3px 12px 5px;
+/* The box sets the margins, and the text may use its whole width. */
+.cell.markdown .answer-box .prose {
+  max-width: none;
+  padding: 0;
+}
+
+/* What to write, while nothing has been written: set like the answer that will replace it. */
+.answer-placeholder {
+  margin: 0;
+  color: var(--faint);
+  font-size: 15.5px;
+  line-height: 1.65;
+}
+
+.answer-caption {
+  margin-bottom: 4px;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.answer-hint {
+  padding: 3px 12px 6px;
   color: var(--faint);
   font-size: 11.5px;
 }
@@ -404,6 +424,12 @@
   border: none;
   border-top: 1px dashed var(--border-strong);
   border-radius: 0;
+}
+
+/* A solution that is text (a prompt) wraps its lines, as the box it is written in does. */
+.solution .code-block.prose-text {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 .solution-missing {

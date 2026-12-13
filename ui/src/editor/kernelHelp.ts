@@ -8,11 +8,14 @@ import type { Extension } from "@codemirror/state";
 import { hoverTooltip } from "@codemirror/view";
 import { stripAnsi } from "../ansi";
 import type { CompletionReply, InspectReply } from "../protocol";
+import { VIEW_SOURCE_KEY, type ViewSource } from "./viewSource";
 
 /** How the editor asks the kernel. Each resolves to null if the kernel cannot answer now. */
 export interface KernelHelp {
   complete(code: string, cursor: number): Promise<CompletionReply | null>;
   inspect(code: string, cursor: number): Promise<InspectReply | null>;
+  /** Opens the file that defines a name; without it the editor offers no "View source". */
+  viewSource?: ViewSource;
 }
 
 /** The kernel is busy while a cell runs; do not keep the editor waiting for it. */
@@ -65,7 +68,10 @@ export function kernelCompletion(help: () => KernelHelp | undefined) {
   };
 }
 
-/** Hovering a name shows what the kernel knows about it: signature and docstring. */
+/**
+ * Hovering a name shows what the kernel knows about it: signature and
+ * docstring, and under them a way to its source.
+ */
 export function kernelHoverDocs(help: () => KernelHelp | undefined): Extension {
   return hoverTooltip(async (view, position) => {
     const word = view.state.wordAt(position);
@@ -78,12 +84,33 @@ export function kernelHoverDocs(help: () => KernelHelp | undefined): Extension {
       pos: word.from,
       end: word.to,
       above: true,
-      create() {
-        const dom = document.createElement("pre");
-        dom.className = "hover-docs";
-        dom.textContent = text;
+      create(view) {
+        const dom = document.createElement("div");
+        const docs = dom.appendChild(document.createElement("pre"));
+        docs.className = "hover-docs";
+        docs.textContent = text;
+        if (kernel.viewSource) dom.append(viewSourceLink(kernel.viewSource, () => view.state.doc.toString(), position));
         return { dom };
       },
     };
   });
+}
+
+/** The line under the documentation: "View source", which gives way to a few words if there is no file to show. */
+function viewSourceLink(viewSource: ViewSource, code: () => string, position: number): HTMLElement {
+  const line = document.createElement("div");
+  line.className = "hover-actions";
+  const link = line.appendChild(document.createElement("button"));
+  link.type = "button";
+  link.className = "link";
+  link.textContent = "View source";
+  link.title = `Open the file that defines this (${VIEW_SOURCE_KEY}+click on the name does the same)`;
+  link.addEventListener("click", () => {
+    link.disabled = true;
+    void viewSource(code(), position).then((problem) => {
+      link.disabled = false;
+      if (problem !== null) line.textContent = problem;
+    });
+  });
+  return line;
 }

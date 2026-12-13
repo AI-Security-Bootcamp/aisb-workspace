@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { outlineOf, parseMarkdown } from "./parse";
+import { outlineOf, parseMarkdown, ratingsOf } from "./parse";
 
 describe("outlineOf", () => {
   it("lists headings down to level 3, as plain text with an id each", () => {
@@ -40,5 +40,25 @@ describe("parseMarkdown", () => {
 
   it("shows a heading's math in the outline as it was written", () => {
     expect(outlineOf("## Bound on $\\epsilon$")[0].text).toBe("Bound on $\\epsilon$");
+  });
+});
+
+describe("ratingsOf", () => {
+  it("reads an exercise's difficulty and importance", () => {
+    expect(ratingsOf("**Difficulty**: 2/5\n**Importance**: 4/5")).toEqual([
+      { label: "Difficulty", value: 2, outOf: 5 },
+      { label: "Importance", value: 4, outOf: 5 },
+    ]);
+  });
+
+  it("allows one rating alone, blank lines and loose spacing", () => {
+    expect(ratingsOf("**Difficulty**:3 / 5\n\n")).toEqual([{ label: "Difficulty", value: 3, outOf: 5 }]);
+  });
+
+  it("is not for any other quote", () => {
+    expect(ratingsOf("**Learning Objectives**\n- Understand monitors")).toBeNull();
+    expect(ratingsOf("**Difficulty**: 2/5\nThis one is long.")).toBeNull();
+    expect(ratingsOf("**Note**: run the setup cell first")).toBeNull();
+    expect(ratingsOf("")).toBeNull();
   });
 });

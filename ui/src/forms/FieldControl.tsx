@@ -15,9 +15,15 @@ interface FieldControlProps {
   onRun(): void;
 }
 
-/** One form field: its label (the variable's name) and the control that suits its type. */
+/**
+ * One form field: what it is called, the control that suits its type, and a
+ * line of help if the lab's author wrote one. A field without a label of its
+ * own goes by the name of the variable it sets.
+ */
 export function FieldControl({ field, value, onChange, onCommit, onRun }: FieldControlProps) {
   const id = useId();
+  const helpId = useId();
+  const describedBy = field.help ? helpId : undefined;
   const runOnModEnter = (event: React.KeyboardEvent) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
@@ -32,6 +38,7 @@ export function FieldControl({ field, value, onChange, onCommit, onRun }: FieldC
         <input
           id={id}
           type="checkbox"
+          aria-describedby={describedBy}
           checked={value === true}
           onChange={(event) => onChange(event.target.checked, "now")}
         />
@@ -41,6 +48,7 @@ export function FieldControl({ field, value, onChange, onCommit, onRun }: FieldC
       control = field.allow_input ? (
         <Combobox
           id={id}
+          describedBy={describedBy}
           value={String(value)}
           options={field.options}
           onChange={(text) => onChange(text, "typing")}
@@ -50,6 +58,7 @@ export function FieldControl({ field, value, onChange, onCommit, onRun }: FieldC
         <select
           id={id}
           className="field-input"
+          aria-describedby={describedBy}
           value={String(value)}
           onChange={(event) => onChange(event.target.value, "now")}
         >
@@ -64,13 +73,23 @@ export function FieldControl({ field, value, onChange, onCommit, onRun }: FieldC
       );
       break;
     case "slider":
-      control = <SliderInput id={id} field={field} value={Number(value)} onChange={onChange} onCommit={onCommit} />;
+      control = (
+        <SliderInput
+          id={id}
+          describedBy={describedBy}
+          field={field}
+          value={Number(value)}
+          onChange={onChange}
+          onCommit={onCommit}
+        />
+      );
       break;
     case "integer":
     case "number":
       control = (
         <NumberInput
           id={id}
+          describedBy={describedBy}
           integer={field.type === "integer"}
           value={Number(value)}
           onChange={onChange}
@@ -83,6 +102,7 @@ export function FieldControl({ field, value, onChange, onCommit, onRun }: FieldC
         <AutoGrowTextarea
           id={id}
           className="field-input"
+          aria-describedby={describedBy}
           rows={4}
           spellCheck={false}
           value={String(value)}
@@ -97,6 +117,7 @@ export function FieldControl({ field, value, onChange, onCommit, onRun }: FieldC
           id={id}
           className="field-input"
           type="text"
+          aria-describedby={describedBy}
           spellCheck={false}
           value={String(value)}
           onChange={(event) => onChange(event.target.value, "typing")}
@@ -106,18 +127,35 @@ export function FieldControl({ field, value, onChange, onCommit, onRun }: FieldC
       break;
   }
 
+  const help = field.help && (
+    <p id={helpId} className="field-help">
+      {field.help}
+    </p>
+  );
+  // A long text is a box to write in: what to write belongs above it, where it is read first.
+  const helpFirst = field.type === "text";
+
   return (
     <div className={`field field-${field.type}`} onKeyDown={runOnModEnter}>
-      <label htmlFor={id} className="field-label">
-        {field.name}
-      </label>
+      {field.label ? (
+        <label htmlFor={id} className="field-label" title={`Sets the variable ${field.name}`}>
+          {field.label}
+        </label>
+      ) : (
+        <label htmlFor={id} className="field-label field-variable">
+          {field.name}
+        </label>
+      )}
+      {helpFirst && help}
       {control}
+      {!helpFirst && help}
     </div>
   );
 }
 
 interface NumericProps {
   id: string;
+  describedBy: string | undefined;
   value: number;
   onChange(value: FieldValue, timing: "typing" | "now"): void;
   onCommit(): void;
@@ -127,7 +165,7 @@ interface NumericProps {
  * A number box. While it has focus it shows exactly what was typed ("1." or ""
  * on the way to "1.5"); only text that is a valid number is passed on.
  */
-function NumberInput({ id, integer, value, onChange, onCommit }: NumericProps & { integer: boolean }) {
+function NumberInput({ id, describedBy, integer, value, onChange, onCommit }: NumericProps & { integer: boolean }) {
   const [typed, setTyped] = useState<string | null>(null);
   const parsed = typed === null ? value : Number(typed);
   const valid =
@@ -141,6 +179,7 @@ function NumberInput({ id, integer, value, onChange, onCommit }: NumericProps & 
         step={integer ? 1 : "any"}
         value={typed ?? String(value)}
         aria-invalid={!valid}
+        aria-describedby={describedBy}
         onChange={(event) => {
           const text = event.target.value;
           setTyped(text);
@@ -159,12 +198,13 @@ function NumberInput({ id, integer, value, onChange, onCommit }: NumericProps & 
   );
 }
 
-function SliderInput({ id, field, value, onChange, onCommit }: NumericProps & { field: FormField }) {
+function SliderInput({ id, describedBy, field, value, onChange, onCommit }: NumericProps & { field: FormField }) {
   return (
     <span className="field-slider-row">
       <input
         id={id}
         type="range"
+        aria-describedby={describedBy}
         min={field.min ?? 0}
         max={field.max ?? 100}
         step={field.step ?? 1}

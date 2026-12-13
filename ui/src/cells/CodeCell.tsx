@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useWorkspace } from "../context";
+import { useOpenFile, useWorkspace } from "../context";
 import { CodeEditor } from "../editor/CodeEditor";
 import type { KernelHelp } from "../editor/kernelHelp";
 import { FormView } from "../forms/FormView";
@@ -35,6 +35,7 @@ interface CodeCellProps {
 export function CodeCell(props: CodeCellProps) {
   const { cell, state } = props;
   const workspace = useWorkspace();
+  const openFile = useOpenFile();
   const frame = useRef<HTMLDivElement>(null);
 
   // While the code has a syntax error the server reports no form. Keep showing
@@ -52,8 +53,19 @@ export function CodeCell(props: CodeCellProps) {
     () => ({
       complete: (code, cursor) => workspace.complete(code, cursor),
       inspect: (code, cursor) => workspace.inspect(code, cursor),
+      viewSource: async (code, cursor) => {
+        const busy = workspace.getState().kernel.status === "busy";
+        const found = await workspace.locate(code, cursor);
+        if (found?.path) {
+          openFile({ path: found.path, line: found.line ?? null, endLine: null });
+          return null;
+        }
+        // The kernel answers this, and it cannot while it runs a cell.
+        if (busy) return "Python is busy: try again when the cell has finished.";
+        return "Defined in this lab or built into Python: there is no file to show.";
+      },
     }),
-    [workspace],
+    [workspace, openFile],
   );
 
   // With the code hidden there is no editor to focus: go to the first control instead.

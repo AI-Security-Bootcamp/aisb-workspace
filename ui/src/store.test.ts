@@ -44,6 +44,7 @@ function cell(id: string, fields: Partial<Cell> = {}): Cell {
     executed_source: null,
     run_ok: null,
     run_by: null,
+    run_started_at: null,
     ...fields,
   };
 }
@@ -61,13 +62,21 @@ function init(cells: Cell[], fields: Partial<InitEvent> = {}): InitEvent {
     authoring: false,
     can_undo: false,
     can_redo: false,
-    input_cell: null,
+    input_request: null,
     assistant: null,
     ...fields,
   };
 }
 
-const LOCAL_ACTIONS = new Set(["connection", "local_source", "local_field", "confirmed", "input_answered", "notice"]);
+const LOCAL_ACTIONS = new Set([
+  "connection",
+  "local_source",
+  "local_field",
+  "confirmed",
+  "input_answered",
+  "clock",
+  "notice",
+]);
 
 /** Apply server events (each a second after the one before) and local actions, in order. */
 function after(state: WorkspaceState, ...steps: (ServerEvent | Action)[]): WorkspaceState {
@@ -133,10 +142,11 @@ describe("init", () => {
     expect(state.cells.map((c) => [c.id, c.source])).toEqual([["c01", "print(1)"]]);
   });
 
-  it("shows a waiting input() even though the snapshot does not carry its prompt", () => {
-    const state = after(initialState, init([cell("c01", { status: "running" })], { input_cell: "c01" }));
+  it("shows an input() call that was already waiting, with its prompt", () => {
+    const waiting = { type: "input_request", id: "c01", prompt: "Name? ", password: true } as const;
+    const state = after(initialState, init([cell("c01", { status: "running" })], { input_request: waiting }));
 
-    expect(state.input).toEqual({ cellId: "c01", prompt: "", password: false });
+    expect(state.input).toEqual({ cellId: "c01", prompt: "Name? ", password: true });
   });
 });
 
@@ -172,14 +182,16 @@ describe("notebook", () => {
     expect(new Set([...keys, before.cells[0].outputs[0].key]).size).toBe(3);
   });
 
-  it("keeps the prompt of an input() request it already knows", () => {
-    const request: ServerEvent = { type: "input_request", id: "c01", prompt: "Name? ", password: true };
-    const state = after(opened(cell("c01", { status: "running" })), request, {
-      ...init([cell("c01", { status: "running" })], { input_cell: "c01" }),
-      type: "notebook",
-    });
+  it("takes the waiting input() call from the snapshot: there, or answered meanwhile", () => {
+    const request = { type: "input_request", id: "c01", prompt: "Name? ", password: true } as const;
+    const running = [cell("c01", { status: "running" })];
+    const asked = after(opened(...running), request);
 
-    expect(state.input).toEqual({ cellId: "c01", prompt: "Name? ", password: true });
+    const stillWaiting = after(asked, { ...init(running, { input_request: request }), type: "notebook" });
+    expect(stillWaiting.input).toEqual({ cellId: "c01", prompt: "Name? ", password: true });
+
+    const answered = after(asked, { ...init(running), type: "notebook" });
+    expect(answered.input).toBeNull();
   });
 });
 
@@ -274,6 +286,8 @@ describe("unconfirmed edits across snapshots", () => {
 describe("form fields", () => {
   const threshold: FormField = {
     name: "threshold",
+    label: "",
+    help: "",
     type: "number",
     value: 0.5,
     options: [],
@@ -323,6 +337,7 @@ describe("cell_run", () => {
     executed_source: null,
     run_ok: null,
     run_by: "participant",
+    run_started_at: null,
     ...fields,
   });
 
@@ -355,6 +370,14 @@ describe("cell_run", () => {
     const again = after(running, run({ status: "running", execution_count: 1 }));
 
     expect(again.cells[0].runStartedAt).toBe(running.cells[0].runStartedAt);
+  });
+
+  it("times a run it sees start from the moment it saw it, whatever the server's clock says", () => {
+    const anHourAhead = 3600 + 5;
+    const event = run({ status: "running", run_started_at: anHourAhead });
+    const running = reduce(opened(cell("c01")), { type: "server", event, at: 5000 });
+
+    expect(running.cells[0]).toMatchObject({ runStartedAt: 5000, run_started_at: anHourAhead });
   });
 
   it("closes the input prompt when its cell stops running", () => {
@@ -594,5 +617,65 @@ describe("other events", () => {
     );
 
     expect(state.input).toBeNull();
+  });
+});
+
+// ---- how long a run has taken, when it began before the page loaded ----
+
+describe("the start of a run that this tab did not see begin", () => {
+  const SECOND = 1000;
+  /** A lab whose only cell has been running since `startedAt` (seconds, server clock), opened at `openedAt` (ms). */
+  const openedMidRun = (startedAt: number, openedAt: number, from = initialState) =>
+    reduce(from, {
+      type: "server",
+      event: init([cell("c01", { status: "running", run_started_at: startedAt })]),
+      at: openedAt,
+    });
+
+  it("is when the server says it started", () => {
+    const state = openedMidRun(100, 160 * SECOND);
+
+    expect(state.cells[0].runStartedAt).toBe(100 * SECOND);
+  });
+
+  it("is never in the future, even if the server's clock is ahead", () => {
+    const state = openedMidRun(500, 160 * SECOND);
+
+    expect(state.cells[0].runStartedAt).toBe(160 * SECOND);
+  });
+
+  it("is corrected once the two clocks have been compared", () => {
+    // The browser's clock is an hour ahead of the server's: uncorrected, the run would seem an hour old.
+    const hour = 3600 * SECOND;
+    const opened = openedMidRun(100, hour + 160 * SECOND);
+    expect(opened.cells[0].runStartedAt).toBe(100 * SECOND);
+
+    const compared = reduce(opened, { type: "clock", skew: hour, at: hour + 161 * SECOND });
+    expect(compared.cells[0].runStartedAt).toBe(hour + 100 * SECOND);
+
+    // The comparison holds for what comes after it, such as the next reload.
+    const reopened = openedMidRun(100, hour + 200 * SECOND, { ...compared, cells: [] });
+    expect(reopened.cells[0].runStartedAt).toBe(hour + 100 * SECOND);
+  });
+
+  it("stays as it is across later snapshots", () => {
+    const opened = openedMidRun(100, 160 * SECOND);
+    const later = reduce(opened, {
+      type: "server",
+      event: { ...init([cell("c01", { status: "running", run_started_at: 100 })]), type: "notebook" },
+      at: 300 * SECOND,
+    });
+
+    expect(later.cells[0].runStartedAt).toBe(100 * SECOND);
+  });
+
+  it("is unknown for a cell that is not running", () => {
+    const state = reduce(initialState, {
+      type: "server",
+      event: init([cell("c01", { run_started_at: 100 })]),
+      at: 160 * SECOND,
+    });
+
+    expect(state.cells[0].runStartedAt).toBeNull();
   });
 });

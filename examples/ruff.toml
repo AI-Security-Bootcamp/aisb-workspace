@@ -1,0 +1,6 @@
+# A lab keeps each form field's label and help on the field's own line, and a
+# cell's options on its marker line, so lab files have long lines by design.
+extend = "../pyproject.toml"
+
+[lint]
+extend-ignore = ["E501"]

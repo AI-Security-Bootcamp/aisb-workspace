@@ -6,13 +6,15 @@
 // operation first sends whatever typing is still waiting, so the server always
 // acts on what is on screen.
 
-import { Connection, OperationError } from "./connection";
+import { clockSkew } from "./clock";
+import { Connection, OperationError, serverUrl } from "./connection";
 import type {
   CellType,
   CompletionReply,
   FieldValue,
   FileContent,
   InspectReply,
+  LocateReply,
   OperationName,
   Operations,
   ServerEvent,
@@ -193,6 +195,11 @@ export class Workspace {
     return this.connection.request("inspect", { code, cursor }).catch(() => null);
   }
 
+  /** Where the name under the cursor is defined; `{}` if that is not in a file, null if the server cannot say now. */
+  locate(code: string, cursor: number): Promise<LocateReply | null> {
+    return this.connection.request("locate", { code, cursor }).catch(() => null);
+  }
+
   /** Rejects with the server's explanation if the file cannot be shown. */
   readFile(path: string): Promise<FileContent> {
     return this.connection.request("read_file", { path });
@@ -214,6 +221,7 @@ export class Workspace {
     if (event.type === "init") {
       this.resendUnconfirmedEdits();
       void this.catchUpOnWidgets();
+      void this.compareClocks();
     } else if (event.type === "kernel" && event.status === "restarting") {
       this.comms.reset(); // the widgets died with the kernel
     }
@@ -225,6 +233,18 @@ export class Workspace {
     const reply = await this.connection.request("open_widgets", {}).catch(() => null);
     // A reply that took so long that the connection was made anew is out of date.
     if (reply !== null && connection === this.connectionNumber) this.comms.catchUp(reply.widgets);
+  }
+
+  /**
+   * Find out how far this browser's clock is from the server's, so that a run
+   * which began before the page loaded shows the right time. The server's time
+   * is on every HTTP response it sends.
+   */
+  private async compareClocks(): Promise<void> {
+    const asked = Date.now();
+    const response = await fetch(serverUrl("."), { method: "HEAD", cache: "no-store" }).catch(() => null);
+    const skew = clockSkew(asked, Date.now(), response?.headers.get("Date") ?? null);
+    if (skew !== null) this.dispatch({ type: "clock", skew, at: Date.now() });
   }
 
   private dispatch(action: Action): void {

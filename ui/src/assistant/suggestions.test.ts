@@ -21,6 +21,7 @@ function cell(fields: Partial<Facts> = {}): Facts {
     run_ok: true,
     options: {},
     outputs: [],
+    outputs_are_old: false,
     ...fields,
   };
 }
@@ -82,6 +83,30 @@ describe("when the last run says nothing about the code on screen", () => {
     ["queued", { status: "queued" }],
   ] as const)("offers nothing for an exercise that is %s", (_, fields) => {
     expect(suggestionsFor(cell({ options: exercise, ...fields }))).toEqual([]);
+  });
+});
+
+describe("when the output is from an earlier session of Workspace", () => {
+  // The cell has not run in this kernel, but what it showed last time is still under it.
+  const restored = (fields: Partial<Facts> = {}) =>
+    cell({ executed_source: null, run_ok: null, outputs_are_old: true, ...fields });
+
+  it("still offers to explain an error that is on screen", () => {
+    expect(suggestionsFor(restored({ outputs: error("ZeroDivisionError") }))).toEqual([WHY_DID_THIS_FAIL]);
+    expect(suggestionsFor(restored({ outputs: error("AssertionError"), options: exercise }))).toEqual([
+      WHY_DID_THIS_FAIL,
+      WHAT_IS_THIS_TEST_CHECKING,
+      HINT_NOT_SOLUTION,
+    ]);
+  });
+
+  it("offers nothing for old output without an error: whether it passed is not known", () => {
+    expect(suggestionsFor(restored({ options: exercise }))).toEqual([]);
+  });
+
+  it("stops once the cell runs again", () => {
+    const rerunning = restored({ outputs: error("ZeroDivisionError"), status: "running" });
+    expect(suggestionsFor(rerunning)).toEqual([]);
   });
 });
 

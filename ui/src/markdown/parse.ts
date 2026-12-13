@@ -75,3 +75,38 @@ function slugify(text: string): string {
     .trim()
     .replace(/\s+/g, "-");
 }
+
+// ---- an exercise's ratings ----
+
+/** One line of an exercise's ratings: `**Difficulty**: 2/5`. */
+export interface Rating {
+  label: string;
+  value: number;
+  outOf: number;
+}
+
+const RATING_LINE = /^\*\*([\p{L} ]+)\*\*:\s*(\d+)\s*\/\s*(\d+)$/u;
+
+/**
+ * The ratings a blockquote holds, if ratings are all it holds: the labs put
+ *
+ *     > **Difficulty**: 2/5
+ *     > **Importance**: 4/5
+ *
+ * under each exercise's heading. Markdown joins such lines into one paragraph,
+ * so they are recognised here and drawn as separate badges instead. `text` is
+ * the blockquote's content without its `>` markers; null if it is anything else.
+ */
+export function ratingsOf(text: string): Rating[] | null {
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const ratings: Rating[] = [];
+  for (const line of lines) {
+    const match = RATING_LINE.exec(line);
+    if (match === null) return null;
+    ratings.push({ label: match[1].trim(), value: Number(match[2]), outOf: Number(match[3]) });
+  }
+  return ratings.length > 0 ? ratings : null;
+}

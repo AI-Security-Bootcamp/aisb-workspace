@@ -176,6 +176,8 @@ def _serialize_cell(cell: LabCell) -> str:
         marker += " [markdown]"
     for key, value in cell.options.items():
         marker += f" {key}={json.dumps(value, ensure_ascii=False)}"
+    if not cell.source:
+        return marker  # an empty cell is just its marker line
     source = _comment(cell.source) if cell.cell_type == "markdown" else cell.source
     return f"{marker}\n{source}".rstrip("\n")
 

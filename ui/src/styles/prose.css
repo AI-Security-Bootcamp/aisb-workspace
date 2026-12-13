@@ -94,6 +94,49 @@
   font-size: inherit;
 }
 
+/* A code block's copy button: out of the way until the block is pointed at. */
+.code-block-frame {
+  position: relative;
+}
+
+.copy-code {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11.5px;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.12s;
+}
+
+.copy-code::before {
+  content: "Copy";
+}
+
+.copy-code[data-outcome="copied"]::before {
+  content: "Copied";
+}
+
+.copy-code[data-outcome="selected"]::before {
+  content: "Selected: press Ctrl+C";
+}
+
+.code-block-frame:hover .copy-code,
+.copy-code:focus-visible,
+.copy-code[data-outcome] {
+  opacity: 1;
+}
+
+.copy-code:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
 .prose blockquote {
   margin: 0.9em 0;
   padding: 8px 16px;
@@ -104,6 +147,35 @@
 
 .prose blockquote p {
   margin: 0.3em 0;
+}
+
+/* An exercise's difficulty and importance, as two small badges under its heading. */
+.prose .ratings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0.5em 0 0.9em;
+}
+
+.prose .rating {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 1px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.prose .rating-value {
+  color: var(--faint);
+}
+
+.prose .rating-value b {
+  color: var(--text);
+  font-weight: 650;
 }
 
 /* Hints and answers. */

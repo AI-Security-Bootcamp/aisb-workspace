@@ -1,8 +1,8 @@
 // Markdown to safe HTML, for instructions, notes, form descriptions and the
 // assistant's messages.
 //
-// GitHub-flavoured Markdown (marked), with Python code blocks highlighted,
-// headings given ids (for the outline and `#anchor` links), LaTeX kept intact
+// GitHub-flavoured Markdown (marked), with Python code blocks highlighted
+// and given a copy button, headings given ids (for the outline and `#anchor` links), LaTeX kept intact
 // for MathJax, and the result sanitised (DOMPurify). Paths relative to the lab's
 // folder are pointed at the server's `/files/` route.
 
@@ -13,7 +13,7 @@ import { CELL_MENTION_AT_START, nextMentionIndex } from "../assistant/mentions";
 import { serverUrl } from "../connection";
 import { escapeHtml, highlightPython } from "../editor/highlight";
 import { classifyLink, isRelativePath } from "./links";
-import { type HeadingToken, parseMarkdown } from "./parse";
+import { type HeadingToken, parseMarkdown, ratingsOf } from "./parse";
 
 const renderer: MarkedExtension["renderer"] = {
   code({ text, lang }) {
@@ -21,13 +21,39 @@ const renderer: MarkedExtension["renderer"] = {
     const body = language === "python" || language === "py" ? highlightPython(text) : escapeHtml(text);
     return `<pre class="code-block"><code>${body}</code></pre>\n`;
   },
+  blockquote({ text }) {
+    // An exercise's difficulty and importance: side by side as badges, not run together as one sentence.
+    const ratings = ratingsOf(text);
+    if (ratings === null) return false; // any other quote is drawn as usual
+    const badges = ratings.map(
+      ({ label, value, outOf }) =>
+        `<span class="rating">${escapeHtml(label)} <span class="rating-value"><b>${value}</b>/${outOf}</span></span>`,
+    );
+    return `<p class="ratings">${badges.join("")}</p>\n`;
+  },
   heading(token: HeadingToken) {
     const id = token.id ? ` id="${escapeHtml(token.id)}"` : "";
     return `<h${token.depth}${id}>${this.parser.parseInline(token.tokens)}</h${token.depth}>\n`;
   },
 };
 
-const labMarkdown = new Marked({ gfm: true, renderer });
+/**
+ * In the lab's own text a code block is often a command for a terminal, so it
+ * gets a button that copies it (the Markdown component makes the button work).
+ */
+const labRenderer: MarkedExtension["renderer"] = {
+  ...renderer,
+  code(token) {
+    const block = renderer.code!.call(this, token) as string;
+    const button = `<button type="button" class="copy-code" title="Copy to the clipboard" aria-label="Copy this code"></button>`;
+    return `<div class="code-block-frame">${button}${block}</div>\n`;
+  },
+};
+
+const labMarkdown = new Marked({ gfm: true, renderer: labRenderer });
+
+/** Markdown that a cell displays as output: drawn by Jupyter's renderer, which has no use for the button. */
+const outputMarkdown = new Marked({ gfm: true, renderer });
 
 /** A cell as the chat shows it: a chip that leads to the cell (see the Markdown component). */
 const cellChip = (id: string) => `<button type="button" class="cell-ref" data-cell="${id}">${id}</button>`;
@@ -36,7 +62,7 @@ const cellChip = (id: string) => `<button type="button" class="cell-ref" data-ce
 const chatMarkdown = new Marked({
   gfm: true,
   renderer: {
-    ...renderer,
+    ...labRenderer,
     codespan({ text }) {
       const mention = CELL_MENTION_AT_START.exec(text);
       return mention && mention[0] === text ? cellChip(mention[1]) : false;
@@ -79,7 +105,7 @@ export function renderMarkdown(source: string, options: MarkdownOptions = {}): R
  * sanitises the result itself (Jupyter's Markdown output renderer does).
  */
 export function markdownToUnsafeHtml(source: string): string {
-  return labMarkdown.parse(source, { async: false });
+  return outputMarkdown.parse(source, { async: false });
 }
 
 // A sanitiser of our own, so its hooks apply to this module's output only.

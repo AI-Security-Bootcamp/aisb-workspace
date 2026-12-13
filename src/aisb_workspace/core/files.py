@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -112,24 +113,36 @@ class LabFiles:
 
     # ---- the Python that runs the lab ----
 
-    def python(self, override: str | None, configured_environment: str | None) -> str:
+    def python(self, override: str | None, configured: str | None) -> str:
         """The interpreter for the lab's kernel.
 
-        In order: the one Workspace was started with (`--python`), the virtual
-        environment the lab names in its header, the active virtual
-        environment, the repository's `.venv`, and finally Workspace's own Python.
+        In order: the one Workspace was started with (`--python`), the one the
+        lab names in its header (relative to the repository root), the active
+        virtual environment, the repository's `.venv`, and the `python3` on the
+        PATH. Each may be a virtual environment or an interpreter. Workspace's
+        own Python comes last: installed as a tool, it lacks the labs' packages.
         """
         if override:
-            return override
-        environments = [
-            self.root / configured_environment if configured_environment else None,
+            # Whatever was asked for is used, even if it turns out not to work: the
+            # failure then names it, instead of some other Python quietly running the lab.
+            return _interpreter(Path(override).absolute()) or shutil.which(override) or override
+        candidates = [
+            self.root / configured if configured else None,
             Path(os.environ["VIRTUAL_ENV"]) if os.environ.get("VIRTUAL_ENV") else None,
             self.root / ".venv",
         ]
-        for environment in environments:
-            if environment is None:
-                continue
-            for interpreter in (environment / "bin" / "python", environment / "Scripts" / "python.exe"):
-                if interpreter.is_file():
-                    return str(interpreter)
-        return sys.executable
+        for candidate in candidates:
+            found = _interpreter(candidate) if candidate else None
+            if found:
+                return found
+        return shutil.which("python3") or sys.executable
+
+
+def _interpreter(path: Path) -> str | None:
+    """The Python at `path`: the file itself, or the interpreter of the virtual environment there."""
+    if path.is_file():
+        return str(path)
+    for inside in (path / "bin" / "python", path / "Scripts" / "python.exe"):
+        if inside.is_file():
+            return str(inside)
+    return None

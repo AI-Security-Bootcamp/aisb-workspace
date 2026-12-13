@@ -104,3 +104,24 @@ def test_dropdown_that_allows_input_accepts_other_text():
     source = 'model = "small"  # @param ["small", "large"] {allow-input: true}'
 
     assert fields(set_field_value(source, "model", "custom"))["model"].value == "custom"
+
+
+def test_fields_can_have_a_label_and_help_text():
+    source = 'LIMIT = 50  # @param {type: "integer", label: "Samples per mode", help: "More is slower."}'
+
+    field = fields(source)["LIMIT"]
+
+    assert (field.label, field.help) == ("Samples per mode", "More is slower.")
+    assert parse_form(source).to_json()["fields"][0]["label"] == "Samples per mode"
+
+
+def test_text_with_a_line_that_looks_like_a_cell_marker_does_not_split_the_cell():
+    from aisb_workspace.labfile import LabCell, LabFile, parse_lab, serialize_lab
+
+    value = "Example of notebook code:\n# %% [markdown]\n# %%\nprint(1)"
+    source = set_field_value('PROMPT = ""  # @param {type: "text"}', "PROMPT", value)
+
+    reloaded = parse_lab(serialize_lab(LabFile([LabCell("code", source)])))
+
+    assert len(reloaded.cells) == 1
+    assert fields(reloaded.cells[0].source)["PROMPT"].value == value

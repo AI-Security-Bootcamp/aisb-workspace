@@ -40,6 +40,8 @@ class Cell:
     # Position of that run among all runs in the current kernel (higher = later).
     run_sequence: int | None = None
     run_by: Actor | None = None
+    # When that run started, as seconds since the epoch (the interface shows how long it has been).
+    run_started_at: float | None = None
 
     @property
     def exercise(self) -> str | None:
@@ -57,6 +59,7 @@ class Cell:
         self.status, self.outputs, self.execution_count = "idle", [], None
         self.outputs_are_old = False
         self.executed_source, self.run_ok, self.run_sequence, self.run_by = None, None, None, None
+        self.run_started_at = None
 
     def to_json(self) -> dict[str, Any]:
         form = parse_form(self.source) if self.cell_type == "code" else None
@@ -76,6 +79,7 @@ class Cell:
             "executed_source": self.executed_source,
             "run_ok": self.run_ok,
             "run_by": self.run_by,
+            "run_started_at": self.run_started_at,
         }
 
 

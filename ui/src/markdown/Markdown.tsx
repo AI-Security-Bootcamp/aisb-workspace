@@ -12,7 +12,13 @@ interface MarkdownProps {
   typeset?: boolean;
 }
 
-/** Rendered Markdown. Links to files next to the lab open in the file viewer. */
+/** How long a copy button says "Copied". */
+const COPIED_MS = 1600;
+
+/**
+ * Rendered Markdown. Links to files next to the lab open in the file viewer,
+ * and each code block has a button that copies it.
+ */
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
   const { source, className = "", cellMentions = false, typeset = true } = props;
   const openFile = useOpenFile();
@@ -31,6 +37,11 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
       revealCell(cell.dataset.cell!);
       return;
     }
+    const copy = target.closest<HTMLElement>(".copy-code");
+    if (copy !== null) {
+      void copyCodeBlock(copy);
+      return;
+    }
     const link = target.closest<HTMLAnchorElement>("a[data-file-path]");
     // With a modifier key the browser opens the link in a new tab, as it would any other.
     if (link === null || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -47,3 +58,20 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
     <div ref={element} className={`prose ${className}`} onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
   );
 });
+
+/** Copy the code block a copy button belongs to, and let the button say so for a moment. */
+async function copyCodeBlock(button: HTMLElement): Promise<void> {
+  const code = button.parentElement?.querySelector("code");
+  if (!code) return;
+  let outcome = "copied";
+  try {
+    await navigator.clipboard.writeText(code.textContent ?? "");
+  } catch {
+    // No clipboard access (the page is not served from localhost or over HTTPS):
+    // select the code instead, so that Ctrl/Cmd+C copies it.
+    window.getSelection()?.selectAllChildren(code);
+    outcome = "selected";
+  }
+  button.dataset.outcome = outcome;
+  window.setTimeout(() => delete button.dataset.outcome, COPIED_MS);
+}

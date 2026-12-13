@@ -84,7 +84,7 @@ export function SolutionPanel({ cell, onClose }: SolutionPanelProps) {
       {solution === null ? (
         <p className="solution-missing">The reference solution for this exercise could not be found.</p>
       ) : (
-        <pre className="code-block">
+        <pre className={isCode ? "code-block" : "code-block prose-text"}>
           <code dangerouslySetInnerHTML={{ __html: html }} />
         </pre>
       )}
