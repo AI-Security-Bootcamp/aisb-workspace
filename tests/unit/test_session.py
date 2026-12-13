@@ -55,7 +55,11 @@ class Lab:
             LabFiles(path), self.kernel, clock=self.clock, delays=Delays(save=0, lint=0, output=0), **options
         )
         self.events = []
+
+    async def start(self):
+        await self.session.start()
         self.session.subscribe(self.events.append)
+        return self
 
     def cell(self, cell_id):
         return self.session.notebook.get(cell_id)
@@ -65,8 +69,8 @@ class Lab:
 
 
 @pytest.fixture
-def lab(tmp_path):
-    return Lab(tmp_path)
+async def lab(tmp_path):
+    return await Lab(tmp_path).start()
 
 
 # ---- editing ----
@@ -117,7 +121,7 @@ async def test_instruction_cells_are_locked_but_answer_cells_are_not(lab):
 
 
 async def test_authoring_mode_unlocks_instructions(tmp_path):
-    lab = Lab(tmp_path, authoring=True)
+    lab = await Lab(tmp_path, authoring=True).start()
 
     lab.session.set_source("c01", "New instructions", "participant")
 
@@ -216,7 +220,7 @@ async def test_a_failing_cell_stops_the_cells_queued_behind_it(lab):
 
 
 async def test_output_bursts_are_sent_as_one_change(tmp_path):
-    lab = Lab(tmp_path, text="# %%\nprint a\nprint b\nprint c\n")
+    lab = await Lab(tmp_path, text="# %%\nprint a\nprint b\nprint c\n").start()
     lab.session._output_soon._delay = 60  # nothing is sent until the run ends
 
     await lab.session.run_cells(["c01"], "participant")
@@ -229,7 +233,7 @@ async def test_output_bursts_are_sent_as_one_change(tmp_path):
 
 
 async def test_display_update_reaches_the_cell_that_owns_the_display(tmp_path):
-    lab = Lab(tmp_path, text="# %%\nshow bar 0%\n\n# %%\nupdate bar 100%\n")
+    lab = await Lab(tmp_path, text="# %%\nshow bar 0%\n\n# %%\nupdate bar 100%\n").start()
 
     await lab.session.run_cells(["c01", "c02"], "participant")
 
@@ -238,7 +242,7 @@ async def test_display_update_reaches_the_cell_that_owns_the_display(tmp_path):
 
 
 async def test_input_request_is_answered(tmp_path):
-    lab = Lab(tmp_path, text="# %%\ninput Name?\n")
+    lab = await Lab(tmp_path, text="# %%\ninput Name?\n").start()
 
     run = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
     while not lab.of_type("input_request"):
@@ -254,7 +258,7 @@ async def test_input_request_is_answered(tmp_path):
 
 
 async def test_cells_wait_their_turn_as_queued(tmp_path):
-    lab = Lab(tmp_path, text="# %%\nwait\n\n# %%\nprint after\n")
+    lab = await Lab(tmp_path, text="# %%\nwait\n\n# %%\nprint after\n").start()
 
     run = asyncio.ensure_future(lab.session.run_cells(["c01", "c02"], "participant"))
     await asyncio.sleep(0)
@@ -276,9 +280,7 @@ async def test_restart_forgets_runs_and_outputs(lab):
 
 
 async def test_kernel_that_cannot_start_is_reported_not_raised(tmp_path):
-    lab = Lab(tmp_path, kernel=FakeKernel(fail_to_start=True))
-
-    await lab.session.start()
+    lab = await Lab(tmp_path, kernel=FakeKernel(fail_to_start=True)).start()
 
     assert lab.session.snapshot()["kernel"] == {"status": "failed", "message": "no ipykernel"}
 
@@ -334,13 +336,17 @@ async def test_solution_comes_from_the_solutions_file_by_exercise_name(lab):
 
 
 async def test_solution_can_be_switched_off_per_exercise(tmp_path):
-    lab = Lab(tmp_path, text='# %% exercise="double" solution=false\ndef double(x):\n    pass\n')
+    lab = await Lab(
+        tmp_path, text='# %% exercise="double" solution=false\ndef double(x):\n    pass\n'
+    ).start()
 
     assert lab.session.solution_for("c01") is None
 
 
 async def test_apply_solution_replaces_only_the_definition(tmp_path):
-    lab = Lab(tmp_path, text='# %% exercise="double"\ndef double(x):\n    pass\n\n\ncheck(double)\n')
+    lab = await Lab(
+        tmp_path, text='# %% exercise="double"\ndef double(x):\n    pass\n\n\ncheck(double)\n'
+    ).start()
 
     lab.session.apply_solution("c01")
 
@@ -354,7 +360,7 @@ async def test_text_solution_from_a_file_fills_the_text_field(tmp_path):
     text = (
         '# %% exercise="prompt" solution="reference_prompt.txt"\nPROMPT = "todo"  # @param {type: "text"}\n'
     )
-    lab = Lab(tmp_path, text=text)
+    lab = await Lab(tmp_path, text=text).start()
 
     assert lab.session.solution_for("c01") == "Flag anything odd.\nScore 0-10."
     lab.session.apply_solution("c01")
@@ -380,7 +386,7 @@ async def test_lint_findings_are_broadcast_when_they_change(tmp_path):
     async def one_finding(cells):
         return {"c04": [{"line": 0, "message": "undefined name"}]}
 
-    lab = Lab(tmp_path, linter=one_finding)
+    lab = await Lab(tmp_path, linter=one_finding).start()
 
     lab.session.set_source("c04", "prnt one", "participant")
     await lab.session.settle()
@@ -392,9 +398,28 @@ async def test_lint_findings_are_broadcast_when_they_change(tmp_path):
 
 async def test_listed_files_can_be_read(tmp_path):
     (tmp_path / "utils.py").write_text("HELPER = 1\n")
-    lab = Lab(tmp_path, text="# ---\n# aisb:\n#   files: [utils.py]\n# ---\n\n# %%\nprint x\n")
+    lab = await Lab(tmp_path, text="# ---\n# aisb:\n#   files: [utils.py]\n# ---\n\n# %%\nprint x\n").start()
 
     assert lab.session.snapshot()["files"] == [{"path": "utils.py", "name": "utils.py"}]
     assert lab.session.read_file("utils.py") == {"name": "utils.py", "text": "HELPER = 1\n"}
     with pytest.raises(OSError):
         lab.session.read_file("missing.py")
+
+
+async def test_a_run_requested_while_the_kernel_starts_waits_for_it(tmp_path):
+    lab = Lab(tmp_path)
+
+    run = asyncio.ensure_future(lab.session.run_cells(["c04"], "participant"))
+    await asyncio.sleep(0)
+    assert lab.cell("c04").status == "queued"
+
+    await lab.session.start()
+
+    assert await run
+
+
+async def test_runs_fail_fast_when_the_kernel_could_not_start(tmp_path):
+    lab = await Lab(tmp_path, kernel=FakeKernel(fail_to_start=True)).start()
+
+    assert not await lab.session.run_cells(["c04"], "participant")
+    assert lab.cell("c04").status == "idle"

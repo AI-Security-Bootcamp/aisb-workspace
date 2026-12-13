@@ -69,6 +69,8 @@ class LabSession:
         self._listeners: set[Listener] = set()
         self._history: History[list[_CellContent]] = History(self._content, clock or SystemClock())
         self._runs = 0  # runs started in the current kernel
+        # Set once the kernel has finished starting (or failed to), so runs can wait for it.
+        self._kernel_settled = asyncio.Event()
         self._input_cell: str | None = None  # the cell whose `input()` call is waiting
         self._saved_text = serialize_lab(notebook.to_lab())
         self._pending_output: dict[str, list[outputs.Change]] = {}
@@ -343,6 +345,11 @@ class LabSession:
         return []
 
     async def _run(self, cell: Cell) -> bool:
+        # A run requested while the kernel is still starting waits for it.
+        await self._kernel_settled.wait()
+        if self.kernel_status == "failed":
+            return False
+
         def on_start() -> None:
             self._runs += 1
             cell.status, cell.outputs = "running", []
@@ -523,6 +530,10 @@ class LabSession:
 
     def _set_kernel_status(self, status: str, message: str = "") -> None:
         self.kernel_status, self.kernel_message = status, message
+        if status in ("starting", "restarting"):
+            self._kernel_settled.clear()
+        else:
+            self._kernel_settled.set()
         self.broadcast({"type": "kernel", "status": status, "message": message})
 
 
