@@ -73,6 +73,42 @@ def test_pages_and_files_are_served_to_this_machine(workspace):
         assert client.get("/", headers={"host": name}).status_code == 200, name
 
 
+def test_workspace_is_never_shown_in_another_pages_frame(workspace):
+    """A relayed page, or any site, could otherwise lure clicks and keystrokes into Workspace."""
+    client, _ = workspace
+
+    for path in ("/", "/files/plot.png"):
+        response = client.get(path)
+        assert response.headers["content-security-policy"].startswith("frame-ancestors 'self'"), path
+        assert response.headers["x-frame-options"] == "SAMEORIGIN", path
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "sandboxed"),
+    [
+        ("report.html", "<script>new WebSocket('ws://localhost:8765/ws')</script>", True),
+        ("plot.svg", "<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>", True),
+        ("data.xml", "<a/>", True),
+        ("figure.png", "png", False),
+        ("paper.pdf", "%PDF-1.4", False),  # Chrome shows no PDF in a sandboxed page
+        ("notes.txt", "text", False),
+    ],
+)
+def test_documents_next_to_the_lab_that_can_run_script_get_an_origin_of_their_own(
+    workspace, name, content, sandboxed
+):
+    """Lab output (model-written HTML, SVG) opened from /files must not run as Workspace."""
+    client, session = workspace
+    (session.files.folder / name).write_text(content)
+
+    headers = client.get(f"/files/{name}").headers
+
+    assert headers["x-content-type-options"] == "nosniff"
+    policies = headers.get_list("content-security-policy")
+    assert any(policy.startswith("sandbox allow-scripts") for policy in policies) == sandboxed
+    assert "allow-same-origin" not in " ".join(policies)
+
+
 def test_requests_addressed_to_another_name_are_refused(workspace):
     """A DNS-rebinding page reaches 127.0.0.1 under its own domain name."""
     client, _ = workspace

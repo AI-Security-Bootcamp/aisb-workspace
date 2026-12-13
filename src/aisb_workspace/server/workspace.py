@@ -23,6 +23,7 @@ from typing import Any
 from starlette.responses import PlainTextResponse
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import Message as ASGIMessage
 
 from ..assistant.agent import Assistant
 from ..core.files import STATE_FOLDER
@@ -339,7 +340,26 @@ class Workspace:
     # ---- files next to the open lab, so instructions can show `![](resources/plot.png)` ----
 
     async def serve_file(self, scope: Scope, receive: Receive, send: Send) -> None:
-        await self._files_app(scope, receive, send)
+        """Serve a file of the lab's folder. A document that could run script runs in a sandbox.
+
+        Labs write HTML and SVG (reports, plots, model output) that may be adversarial. Opened
+        from here, they would run with Workspace's own origin and could drive it through its
+        WebSocket. The sandbox gives them an origin of their own (its WebSocket is refused); their
+        scripts, forms and downloads still work, so an exported interactive chart still does.
+        Images in instructions load as before: these headers only bind a page opened on its own.
+        """
+
+        async def sending(message: ASGIMessage) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                content_type = dict(headers).get(b"content-type", b"").split(b";")[0].strip().lower()
+                headers.append((b"x-content-type-options", b"nosniff"))
+                if content_type in _SCRIPTABLE_DOCUMENTS:
+                    headers.append((b"content-security-policy", _FILE_SANDBOX))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self._files_app(scope, receive, sending)
 
 
 # Operations whose use the instructors want to see: reaching for help.
@@ -387,6 +407,18 @@ def _version() -> str:
         return importlib.metadata.version("aisb-workspace")
     except importlib.metadata.PackageNotFoundError:
         return "unknown"
+
+
+# Documents that can run script when opened on their own. PDFs are not among them: Chrome will
+# not show a PDF in a sandboxed page.
+_SCRIPTABLE_DOCUMENTS = {
+    b"text/html",
+    b"application/xhtml+xml",
+    b"image/svg+xml",
+    b"text/xml",
+    b"application/xml",
+}
+_FILE_SANDBOX = b"sandbox allow-scripts allow-popups allow-forms allow-downloads"
 
 
 async def _close(lab: OpenLab) -> None:
