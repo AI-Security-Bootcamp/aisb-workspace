@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useAskAssistant, useWorkspace } from "../context";
 import type { CellState } from "../store";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { Popover } from "../ui/Popover";
@@ -17,6 +19,7 @@ interface CellToolbarProps {
 export function CellToolbar({ cell, isFirst, isLast, hasCodeAbove, onShowSolution }: CellToolbarProps) {
   const workspace = useWorkspace();
   const ask = useAskAssistant();
+  const [confirmingReset, setConfirmingReset] = useState(false);
   const isCode = cell.cell_type === "code";
   return (
     <div className="cell-toolbar" role="toolbar" aria-label="Cell actions">
@@ -74,7 +77,7 @@ export function CellToolbar({ cell, isFirst, isLast, hasCodeAbove, onShowSolutio
         size={14}
         onClick={() => void workspace.deleteCell(cell.id)}
       />
-      {cell.has_solution && (
+      {(cell.has_solution || cell.has_original) && (
         <Popover
           className="menu"
           trigger={(open, toggle) => (
@@ -91,19 +94,49 @@ export function CellToolbar({ cell, isFirst, isLast, hasCodeAbove, onShowSolutio
         >
           {(close) => (
             <div role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  close();
-                  onShowSolution();
-                }}
-              >
-                Show reference solution
-              </button>
+              {cell.has_original && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    setConfirmingReset(true);
+                  }}
+                >
+                  Reset to original
+                </button>
+              )}
+              {cell.has_solution && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    onShowSolution();
+                  }}
+                >
+                  Show reference solution
+                </button>
+              )}
             </div>
           )}
         </Popover>
+      )}
+      {confirmingReset && (
+        <ConfirmDialog
+          title="Reset this cell to its original?"
+          confirmLabel="Reset"
+          onCancel={() => setConfirmingReset(false)}
+          onConfirm={() => {
+            setConfirmingReset(false);
+            workspace.resetCell(cell.id);
+          }}
+        >
+          <p>
+            The cell&apos;s current code is replaced with the code the lab was handed out with. Undo brings your version
+            back.
+          </p>
+        </ConfirmDialog>
       )}
     </div>
   );

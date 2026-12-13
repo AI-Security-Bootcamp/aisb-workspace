@@ -101,7 +101,7 @@ export function CodeCell(props: CodeCellProps) {
       </div>
 
       {props.solutionOpen && <SolutionPanel cell={cell} onClose={props.onCloseSolution} />}
-      <OutputArea outputs={cell.outputs} running={cell.status === "running"} />
+      <OutputArea outputs={cell.outputs} running={cell.status === "running"} old={cell.outputs_are_old} />
       {props.input && <InputPrompt request={props.input} />}
       <Suggestions cell={cell} />
     </>

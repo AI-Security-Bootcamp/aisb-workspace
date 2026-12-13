@@ -15,10 +15,12 @@ interface OutputAreaProps {
   outputs: OutputItem[];
   /** While the cell runs, a collapsed area follows new output like a terminal. */
   running: boolean;
+  /** The outputs are from an earlier session of Workspace: the cell has not run in this one. */
+  old: boolean;
 }
 
 /** Everything a cell printed or displayed, in order. */
-export const OutputArea = memo(function OutputArea({ outputs, running }: OutputAreaProps) {
+export const OutputArea = memo(function OutputArea({ outputs, running, old }: OutputAreaProps) {
   const [expanded, setExpanded] = useState(false);
   const [tall, setTall] = useState(false);
   const hasOutput = outputs.length > 0;
@@ -38,7 +40,15 @@ export const OutputArea = memo(function OutputArea({ outputs, running }: OutputA
   if (!hasOutput) return null;
 
   return (
-    <div className="outputs">
+    <div className={old ? "outputs old" : "outputs"}>
+      {old && (
+        <div
+          className="outputs-old-note"
+          title="Workspace kept this output from the last time it ran. Run the cell to produce it afresh."
+        >
+          Output from an earlier session
+        </div>
+      )}
       <div
         ref={scroller}
         className={tall && !expanded ? "outputs-scroll collapsed" : "outputs-scroll"}

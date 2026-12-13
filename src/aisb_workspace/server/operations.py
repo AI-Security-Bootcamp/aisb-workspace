@@ -98,6 +98,10 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         session.apply_solution(message["id"])
         return None
 
+    async def reset_cell(message: Message, tab: str) -> Reply:
+        session.reset_cell(message["id"])
+        return None
+
     def require_kernel() -> None:
         """Refuse a run outright when there is no kernel, rather than queue it for nothing."""
         if session.kernel_status == "failed":
@@ -153,8 +157,8 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
 
     operations = [
         set_source, set_form_field, insert_cell, delete_cell, move_cell, resolve_review, keep_all_reviews,
-        undo, redo, get_solution, apply_solution, run, run_above, run_all, interrupt, restart, input_reply,
-        complete, inspect, comm, open_widgets, read_file,
+        undo, redo, get_solution, apply_solution, reset_cell, run, run_above, run_all, interrupt, restart,
+        input_reply, complete, inspect, comm, open_widgets, read_file,
     ]  # fmt: skip
     return {operation.__name__: operation for operation in operations}
 

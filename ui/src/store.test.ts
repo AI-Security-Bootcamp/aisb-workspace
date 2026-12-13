@@ -36,8 +36,10 @@ function cell(id: string, fields: Partial<Cell> = {}): Cell {
     review_baseline: null,
     form: null,
     has_solution: false,
+    has_original: false,
     status: "idle",
     outputs: [],
+    outputs_are_old: false,
     execution_count: null,
     executed_source: null,
     run_ok: null,
@@ -336,6 +338,16 @@ describe("cell_run", () => {
     const finished = after(running, run({ status: "idle", executed_source: "1/0", execution_count: 3, run_ok: false }));
     expect(finished.cells[0]).toMatchObject({ status: "idle", execution_count: 3, run_ok: false, runStartedAt: null });
     expect(isRunning(finished)).toBe(false);
+  });
+
+  it("stops calling outputs old once the cell starts to run, not while it waits its turn", () => {
+    const restored = opened(cell("c01", { outputs: [text("stdout", "from last week")], outputs_are_old: true }));
+
+    const queued = after(restored, run({ status: "queued" }));
+    expect(queued.cells[0].outputs_are_old).toBe(true);
+
+    const running = after(queued, run({ status: "running" }));
+    expect(running.cells[0].outputs_are_old).toBe(false);
   });
 
   it("keeps the start time when a running cell reports again", () => {

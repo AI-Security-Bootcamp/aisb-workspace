@@ -96,6 +96,25 @@
   font-size: 11.5px;
 }
 
+/* A remark from Workspace itself: a line across the conversation with the words in its middle. */
+.chat-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  color: var(--faint);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.chat-notice::before,
+.chat-notice::after {
+  flex: 1;
+  min-width: 12px;
+  border-top: 1px solid var(--border);
+  content: "";
+}
+
 .chat-thinking {
   display: flex;
   align-items: center;

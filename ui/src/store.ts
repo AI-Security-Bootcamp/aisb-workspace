@@ -195,6 +195,8 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         run_ok: event.run_ok,
         run_by: event.run_by,
         runStartedAt: event.status !== "running" ? null : cell.status === "running" ? cell.runStartedAt : at,
+        // Outputs kept from an earlier session are replaced as soon as the cell runs in this one.
+        outputs_are_old: event.status === "running" ? false : cell.outputs_are_old,
       }));
       // A cell that is no longer running cannot be waiting for input.
       const inputOver = state.input?.cellId === event.id && event.status !== "running";
