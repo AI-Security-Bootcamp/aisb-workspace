@@ -40,7 +40,8 @@ AUTO_MODE = {
     "environment": [
         "$defaults",
         "**Purpose**: the built-in assistant of AISB Workspace, helping a participant of an AI "
-        "security bootcamp with hands-on lab exercises. Labs study attacks on AI systems.",
+        "security bootcamp with hands-on lab exercises. Labs study AI security related topics "
+        "and may include adversarial exercises.",
         "**This machine**: a bootcamp lab machine. Whatever the participant's account can change "
         "here is theirs to change, and running a lab's attacks against this machine's own "
         "services is the exercise. Other bootcamp users may share the machine; that is expected.",
