@@ -33,6 +33,7 @@
     "@lumino/messaging": "^2.0.5",
     "@lumino/widgets": "^2.11.0",
     "diff": "^9.0.0",
+    "diff-match-patch": "^1.0.5",
     "dompurify": "^3.5.1",
     "marked": "^18.4.1",
     "react": "^18.3.1",
@@ -40,6 +41,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@types/diff-match-patch": "^1.0.36",
     "@types/node": "^22.20.8",
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",

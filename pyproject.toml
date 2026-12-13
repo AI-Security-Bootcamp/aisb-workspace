@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "claude-agent-sdk>=0.2.190",
+    "diff-match-patch>=20230430",
     "fastapi>=0.115",
     "ipykernel>=6.29",
     "jedi>=0.19",
@@ -62,6 +63,6 @@ strict = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["jupyter_client.*", "claude_agent_sdk.*", "jedi.*"]
+module = ["jupyter_client.*", "claude_agent_sdk.*", "jedi.*", "diff_match_patch.*"]
 ignore_missing_imports = true
 follow_imports = "skip"

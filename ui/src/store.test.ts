@@ -257,6 +257,33 @@ describe("pairing", () => {
     expect(state.notice).toMatchObject({ kind: "typing_replaced", mine: "a + mine", by: null });
   });
 
+  it("carries this tab's unsent typing over onto a partner's edit of another line", () => {
+    const base = "first = 1\nsecond = 2\n";
+    const state = after(
+      opened(cell("c01", { source: base })),
+      { type: "local_source", id: "c01", source: "first = 1  # A\nsecond = 2\n" },
+      sourceEvent("c01", "first = 1\nsecond = 2  # B\n", { origin: "tab2" }),
+    );
+
+    expect(state.cells[0]).toMatchObject({
+      source: "first = 1  # A\nsecond = 2  # B\n",
+      serverSource: "first = 1\nsecond = 2  # B\n",
+      unconfirmedSource: true,
+    });
+    expect(state.notice).toBeNull();
+  });
+
+  it("shows the server's text once all of this tab's edits are answered (it may hold a partner's edit merged in)", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "a # A" },
+      sourceEvent("c01", "b\na # A", { origin: TAB }),
+      { type: "confirmed", id: "c01", field: null },
+    );
+
+    expect(state.cells[0]).toMatchObject({ source: "b\na # A", unconfirmedSource: false });
+  });
+
   it("raises nothing for this tab's own echo", () => {
     const state = after(
       opened(cell("c01", { source: "a" })),

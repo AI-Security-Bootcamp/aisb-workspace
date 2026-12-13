@@ -65,7 +65,11 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         return str(field(message, "id", str))
 
     async def set_source(message: Message, tab: str) -> Reply:
-        session.set_source(cell_id(message), field(message, "source", str), "participant", origin=tab)
+        # `base`, optional: the source the edit was made from, for merging (see LabSession.set_source).
+        base = field(message, "base", str, None)
+        session.set_source(
+            cell_id(message), field(message, "source", str), "participant", origin=tab, base=base
+        )
         return None
 
     async def set_form_field(message: Message, tab: str) -> Reply:

@@ -24,7 +24,7 @@ edit), so a tab that has its reply has also seen those events.
 
 | Operation | Fields | Reply |
 |---|---|---|
-| `set_source` | `id`, `source` | |
+| `set_source` | `id`, `source`, `base` (optional: the source the edit was made from; if the cell changed since, the edit is merged into the current source, and where both changed the same text this edit wins) | |
 | `set_form_field` | `id`, `name`, `value` | |
 | `insert_cell` | `source`, `cell_type` (`code` or `markdown`), `after` (a cell id, `""` for the top, absent for the end) | `id` |
 | `delete_cell` | `id` | |

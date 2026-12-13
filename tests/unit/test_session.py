@@ -692,3 +692,23 @@ async def test_a_failed_save_is_reported_and_the_next_one_can_succeed(lab, monke
 
     assert "print three" in lab.path.read_text()
     assert lab.session.snapshot()["save_problem"] == ""
+
+
+# ---- two people typing in one cell ----
+
+
+async def test_an_edit_made_from_an_older_source_is_merged_into_the_current_one(lab):
+    lab.session.set_source("c04", "print one\nprint('from A')", "participant", origin="tab1")
+
+    # B typed at the start, from the source before A's edit.
+    lab.session.set_source("c04", "# B\nprint one", "participant", origin="tab2", base="print one")
+
+    assert lab.cell("c04").source == "# B\nprint one\nprint('from A')"
+
+
+async def test_where_both_changed_the_same_text_the_later_edit_wins(lab):
+    lab.session.set_source("c04", "print 'A'", "participant", origin="tab1")
+
+    lab.session.set_source("c04", "print 'B'", "participant", origin="tab2", base="print one")
+
+    assert lab.cell("c04").source == "print 'B'"

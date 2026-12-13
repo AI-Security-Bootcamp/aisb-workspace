@@ -6,6 +6,7 @@
 // `reduce` is a pure function, so every rule in here can be unit-tested.
 
 import type { ConnectionStatus } from "./connection";
+import { rebase } from "./merge";
 import type {
   AssistantSnapshot,
   Cell,
@@ -172,7 +173,9 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       return updateCell(state, action.id, () => ({ sentSource: action.source }));
     case "confirmed":
       return updateCell(state, action.id, (cell) => {
-        if (action.field === null) return { unconfirmedSource: false, sentSource: null };
+        // Everything sent was answered and nothing newer waits: the server's text is the cell's now.
+        // It differs from what is shown only where the server merged someone else's edit in.
+        if (action.field === null) return { unconfirmedSource: false, sentSource: null, source: cell.serverSource };
         const unconfirmedFields = { ...cell.unconfirmedFields };
         delete unconfirmedFields[action.field];
         return { unconfirmedFields };
@@ -267,6 +270,21 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
       const before = state.cells.find((cell) => cell.id === event.id);
       const by: ChangeBy =
         event.actor === "assistant" ? { assistant: true } : event.origin ? { tab: event.origin } : null;
+      // Someone else's edit, while this tab has typing on its way: carry the typing over onto it.
+      const merged =
+        !fromThisTab && before?.unconfirmedSource ? rebase(before.serverSource, before.source, event.source) : null;
+      if (merged !== null) {
+        return {
+          ...updateCell(state, event.id, (cell) => ({
+            ...withServerSource(cell, event, false),
+            source: merged,
+            unconfirmedSource: merged !== event.source, // still to be sent, on top of their edit
+          })),
+          canUndo: event.can_undo,
+          canRedo: event.can_redo,
+          notice: withoutUndoOffer(state.notice),
+        };
+      }
       return {
         ...updateCell(state, event.id, (cell) => withServerSource(cell, event, fromThisTab)),
         canUndo: event.can_undo,
