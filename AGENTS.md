@@ -40,6 +40,7 @@ Python 3.11+, managed with [uv](https://docs.astral.sh/uv/). `uv sync` installs 
 | `src/aisb_workspace/cli.py` | The `aisb-workspace` command. |
 | `ui/` | The interface in the browser: Vite, React and TypeScript. `src/protocol.ts` mirrors `docs/PROTOCOL.md`; `connection.ts` is the WebSocket; `store.ts` holds the tab's state and the pure function that applies each event to it; `workspace.ts` joins the two and is what components call. Components sit in folders by what they draw (`cells/`, `forms/`, `outputs/`, `files/`, `outline/`, `markdown/`, `editor/`, `assistant/` for the chat panel, its activity trail and the questions offered next to cells, `review/` for keeping or reverting the assistant's edits, `widgets/` for ipywidgets: the comm layer over the WebSocket and the widget manager, which loads with the first widget). Outputs are drawn by JupyterLab's own renderers (`outputs/jupyter.ts`). |
 | `src/aisb_workspace/server/static/` | The built interface, which the server serves. Build output: not in git, shipped in the wheel. |
+| `scripts/build.sh` | Builds the interface and then a wheel that contains it, for installing on participants' machines. |
 | `examples/` | `demo_answers.py`, a small offline lab that uses every kind of cell and output; use it to try a change to the interface. |
 | `docs/PROTOCOL.md` | The messages between browser and server. Update it with any change to operations or events. |
 | `docs/FILE-FORMAT.md` | Specification of the lab file format. Update it with any change to `labfile/`. |

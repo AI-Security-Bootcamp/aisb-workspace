@@ -7,11 +7,30 @@ before it fixes.
 A lab is a plain Python file (see [docs/FILE-FORMAT.md](docs/FILE-FORMAT.md)), so it also
 runs in VS Code without Workspace and versions cleanly in git.
 
+## Installing
+
+Build a wheel once, on a machine with Node 22 and [uv](https://docs.astral.sh/uv/):
+
+```bash
+scripts/build.sh
+```
+
+Then install it where the labs run; that machine needs neither Node nor this repository:
+
+```bash
+uv tool install dist/aisb_workspace-0.1.0-py3-none-any.whl
+```
+
+The wheel contains the interface, and its dependencies include Claude Code for the assistant.
+
 ## Running a lab
 
 ```bash
-uv run aisb-workspace path/to/day2_answers.py
+aisb-workspace path/to/day2_answers.py
 ```
+
+From a checkout of this repository, use `uv run aisb-workspace …` after building the interface
+(`cd ui && npm install && npm run build`).
 
 Workspace prints a link that contains an access token; open it in a browser. It listens on
 this machine only, so on a remote machine forward the port over SSH first (VS Code
@@ -23,8 +42,9 @@ environment, or the one given with `--python`. That environment needs the `ipyke
 
 ## The assistant
 
-The built-in assistant is [Claude Code](https://docs.claude.com/en/docs/claude-code), so the
-machine needs Claude Code credentials (a login, or the `ANTHROPIC_*` environment variables).
+The built-in assistant is [Claude Code](https://docs.claude.com/en/docs/claude-code), which is
+installed with Workspace. It needs credentials in the environment Workspace is started from: a
+Claude Code login, or the `ANTHROPIC_*` variables (for example pointing at OpenRouter).
 It defaults to Claude Opus at medium effort; change that with `--model` and `--effort`, or
 run without it with `--no-assistant`.
 
