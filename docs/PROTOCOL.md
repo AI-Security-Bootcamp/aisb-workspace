@@ -1,0 +1,104 @@
+# Browser–server protocol
+
+The interface talks to the Workspace server over one WebSocket per browser tab,
+at `/ws`. Messages are JSON objects. The server holds all state: a tab that
+connects (or reconnects) first receives an `init` event with everything it
+needs to draw the lab.
+
+Access to the socket, like every other route, needs the session cookie that the
+start-up link sets (see `server/auth.py`).
+
+## Operations (browser → server)
+
+```json
+{"op": "set_source", "id": "c03", "source": "print(1)", "req": 7}
+```
+
+`op` names the operation. `req` is optional: when present, the server answers
+with a `reply` event carrying the same `req`, plus the fields listed under
+"Reply". A refused operation replies with
+`{"error": {"code": "...", "message": "..."}}`.
+
+| Operation | Fields | Reply |
+|---|---|---|
+| `set_source` | `id`, `source` | |
+| `set_form_field` | `id`, `name`, `value` | |
+| `insert_cell` | `source`, `cell_type` (`code` or `markdown`), `after` (a cell id, `""` for the top, absent for the end) | `id` |
+| `delete_cell` | `id` | |
+| `move_cell` | `id`, `offset` (negative is up) | |
+| `resolve_review` | `id`, `keep` | |
+| `keep_all_reviews` | | |
+| `undo`, `redo` | | |
+| `get_solution` | `id` | `source` (null if there is none) |
+| `apply_solution` | `id` | |
+| `run` | `ids` | |
+| `run_above` | `id` | |
+| `run_all` | | |
+| `interrupt` | | |
+| `restart` | | |
+| `input_reply` | `value` | |
+| `complete` | `code`, `cursor` | `matches`, `types`, `start`, `end` |
+| `inspect` | `code`, `cursor` | `found`, `text` |
+| `read_file` | `path` (relative to the lab's folder, or absolute) | `name`, `text` |
+
+Runs, restarts and interrupts return at once; their progress arrives as events.
+
+Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
+`bad_request`, `unknown_operation`, `internal_error`.
+
+## Events (server → browser)
+
+Every event has a `type`.
+
+| Type | Fields | Sent when |
+|---|---|---|
+| `init` | `tab`, and everything in `notebook` below | A tab connects. `tab` identifies it. |
+| `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_cell` | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
+| `cell_source` | `id`, `source`, `review_baseline`, `form`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
+| `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by` | A cell was queued, started or finished. |
+| `cell_output` | `id`, `changes` | A cell's outputs changed. |
+| `input_request` | `id`, `prompt`, `password` | Running code called `input()`. Answer with `input_reply`. |
+| `kernel` | `status` (`starting`, `idle`, `busy`, `restarting`, `failed`), `message` | The kernel's state changed. |
+| `diagnostics` | `diagnostics`: cell id → findings | Lint findings changed. |
+| `saved` | | The lab file was written. |
+| `reply` | `req`, reply fields or `error` | An operation with `req` finished. |
+
+### Cells
+
+A cell in `cells`:
+
+| Field | Meaning |
+|---|---|
+| `id` | Stable while Workspace runs, e.g. `c03`. |
+| `cell_type` | `code` or `markdown`. |
+| `source`, `title`, `options` | As in the lab file (see FILE-FORMAT.md). |
+| `locked` | Instruction cell: cannot be edited, moved or deleted. |
+| `review_baseline` | The source before the assistant's unreviewed edits; `null` if nothing awaits review; `""` if the assistant added the cell. |
+| `form` | `null`, or `{title, description, fields}` for a form cell. |
+| `has_solution` | A reference solution can be shown. |
+| `status` | `idle`, `queued` or `running`. |
+| `outputs` | Outputs in Jupyter notebook (nbformat) form. |
+| `execution_count`, `run_by` | Of the last run. |
+| `executed_source` | The source that last ran in this kernel; `null` if the cell has not run. Differs from `source` once the cell is edited. |
+| `run_ok` | Whether that run finished without error; `null` while running or if not run. |
+
+### Output changes
+
+`cell_output.changes` is a list applied in order to the cell's `outputs`:
+
+| Change | Effect |
+|---|---|
+| `{"kind": "clear"}` | Remove all outputs. |
+| `{"kind": "append", "output": {...}}` | Add an output at the end. |
+| `{"kind": "append_text", "index": 2, "text": "..."}` | Add text to the stream output at `index`. |
+| `{"kind": "replace", "index": 2, "output": {...}}` | Replace the output at `index`. |
+
+Changes are buffered for a few tens of milliseconds, so a print loop arrives as
+a few updates per second.
+
+## Other routes
+
+| Route | Serves |
+|---|---|
+| `/` | The interface. |
+| `/files/<path>` | Files in the lab's folder, for images in instructions. |

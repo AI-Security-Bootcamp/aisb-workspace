@@ -35,9 +35,14 @@ Python 3.11+, managed with [uv](https://docs.astral.sh/uv/). `uv sync` installs 
 |---|---|
 | `src/aisb_workspace/labfile/` | The lab file format: text to cells and back, form fields, reference solutions. Pure functions, no I/O. |
 | `src/aisb_workspace/core/` | The live lab. `session.py` is the single path for every change to the notebook, by participant or assistant; around it sit the kernel, outputs, undo history, linting and file access. |
+| `src/aisb_workspace/server/` | The web server: access token (`auth.py`), the operations a browser can request (`operations.py`), and the app that serves pages and the WebSocket (`app.py`). |
+| `src/aisb_workspace/cli.py` | The `aisb-workspace` command. |
+| `docs/PROTOCOL.md` | The messages between browser and server. Update it with any change to operations or events. |
 | `docs/FILE-FORMAT.md` | Specification of the lab file format. Update it with any change to `labfile/`. |
 | `tests/unit/` | Unit tests. They use the scripted kernel in `fakes.py`, a fake clock and zero delays, so none waits for real time. |
 | `tests/integration/` | Tests that start a real kernel or run the real linter. |
+
+Run a lab with `uv run aisb-workspace path/to/day2_answers.py` and open the link it prints.
 
 Checks, each run from the repository root:
 
