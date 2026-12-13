@@ -83,3 +83,28 @@ def _unwrapped_body(block: ast.If, lines: list[str]) -> list[str]:
     body = lines[block.lineno : last.end_lineno]
     # Lines indented less than the body (text inside a multi-line string) stay as they are.
     return [line if line[:extra_indent].strip() else line[extra_indent:] for line in body]
+
+
+def replace_definition(source: str, name: str, definition: str) -> str:
+    """Return `source` with its top-level definition of `name` swapped for `definition`.
+
+    If `source` does not define `name` (or does not parse), the definition is added at the end.
+    """
+    try:
+        body = ast.parse(source).body
+    except SyntaxError:
+        body = []
+    lines = source.split("\n")
+    for node in body:
+        is_definition = (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and node.name == name
+        )
+        is_assignment = isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name for target in node.targets
+        )
+        if is_definition or is_assignment:
+            decorators = getattr(node, "decorator_list", [])
+            first = min([node.lineno, *(d.lineno for d in decorators)])
+            assert node.end_lineno is not None
+            return "\n".join([*lines[: first - 1], *definition.split("\n"), *lines[node.end_lineno :]])
+    return f"{source.rstrip()}\n\n\n{definition}".lstrip("\n")
