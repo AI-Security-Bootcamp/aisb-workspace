@@ -1,0 +1,59 @@
+import sys
+
+from aisb_workspace.core.files import LabFiles
+
+
+def lab_in_repository(tmp_path):
+    (tmp_path / ".git").mkdir()
+    section = tmp_path / "2.2-monitoring"
+    section.mkdir()
+    lab = section / "day2_answers.py"
+    lab.write_text("")
+    return LabFiles(lab)
+
+
+def fake_environment(folder):
+    (folder / "bin").mkdir(parents=True)
+    interpreter = folder / "bin" / "python"
+    interpreter.write_text("")
+    return interpreter
+
+
+def test_the_repository_root_is_where_dot_git_is(tmp_path):
+    files = lab_in_repository(tmp_path)
+
+    assert files.root == tmp_path
+    assert files.display_path(files.lab_path) == "2.2-monitoring/day2_answers.py"
+
+
+def test_python_prefers_the_command_line_then_the_lab_then_the_active_environment(tmp_path, monkeypatch):
+    files = lab_in_repository(tmp_path)
+    named = fake_environment(tmp_path / ".venv-day2")
+    active = fake_environment(tmp_path / "active")
+    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "active"))
+
+    assert files.python("/custom/python", ".venv-day2") == "/custom/python"
+    assert files.python(None, ".venv-day2") == str(named)
+    assert files.python(None, ".venv-day2/bin/python") == str(named)  # an interpreter is fine too
+    assert files.python(None, None) == str(active)
+    assert files.python(None, ".venv-missing") == str(active)
+
+
+def test_python_falls_back_to_the_one_on_the_path(tmp_path, monkeypatch):
+    files = lab_in_repository(tmp_path)
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+    monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/python3")
+    assert files.python(None, None) == "/usr/bin/python3"
+
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert files.python(None, None) == sys.executable
+
+
+def test_the_only_solution_file_in_the_folder_is_used_unless_one_is_named(tmp_path):
+    files = lab_in_repository(tmp_path)
+    (files.folder / "section2_solution.py").write_text("def f():\n    return 1\n")
+    assert files.load_solutions(None) == {"f": "def f():\n    return 1"}
+
+    (files.folder / "other_solution.py").write_text("def g(): ...\n")
+    assert files.load_solutions(None) == {}  # ambiguous: the lab has to name one
+    assert list(files.load_solutions("other_solution.py")) == ["g"]

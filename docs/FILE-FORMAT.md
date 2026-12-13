@@ -83,6 +83,7 @@ Workspace's file viewer at that line.
 | Option | Meaning |
 |---|---|
 | `editable=true` | A cell for the participant's own written answer (a prose exercise). It starts with the text in the file and is theirs to edit. |
+| `placeholder="..."` | With `editable=true`: greyed-out text shown while the cell is empty, saying what to write. Leave the cell's body empty. |
 
 ### Code cells
 
@@ -124,6 +125,13 @@ file stays ordinary Python.
 | `# @param ["a", "b"]` | A dropdown. Add `{allow-input: true}` to also accept typed text. |
 | `# @param` | The type follows from the value. |
 
+A field's object may also carry `label` (shown instead of the variable name)
+and `help` (a line of explanation under the field):
+
+```python
+DATASET_LIMIT = 50  # @param {type: "integer", label: "Samples per mode", help: "More samples: steadier numbers, longer runs."}
+```
+
 Two more comment lines describe the form:
 
 - `# @markdown <text>`: explanatory text shown above the fields. Several lines
@@ -154,7 +162,7 @@ A lab file may start with settings in a YAML comment block. All are optional.
 | `title` | The lab's name in the interface. Defaults to the file name. |
 | `solutions` | The file reference solutions are read from, relative to the lab file. Defaults to the only `*_solution.py` or `*_reference.py` in the lab's folder. |
 | `files` | Files worth reading alongside the lab, such as utilities and tests, relative to the lab file. Workspace lists them for the participant. |
-| `python` | The virtual environment that runs the lab's code, relative to the repository root. Without it, Workspace uses the `--python` it was started with, or else the active environment. |
+| `python` | The Python that runs the lab's code: a virtual environment or an interpreter, relative to the repository root (or absolute). `--python` on the command line overrides it. Without either, Workspace uses the active virtual environment, the repository's `.venv`, or the `python3` on the PATH. |
 
 Workspace keeps the header as written. Other top-level keys (for example
 jupytext's own `jupyter:` section) are ignored and preserved.

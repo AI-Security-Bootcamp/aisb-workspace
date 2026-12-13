@@ -73,3 +73,12 @@ def test_file_without_header_has_default_settings():
 def test_broken_header_is_reported(text):
     with pytest.raises(LabFileError):
         parse_lab(text)
+
+
+def test_an_empty_answer_cell_is_just_its_marker_line():
+    text = '# %% [markdown] editable=true placeholder="Your notes"\n\n# %%\nx = 1\n'
+
+    lab = parse_lab(text)
+
+    assert (lab.cells[0].source, lab.cells[0].options["placeholder"]) == ("", "Your notes")
+    assert serialize_lab(lab) == text

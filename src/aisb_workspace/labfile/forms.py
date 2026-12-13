@@ -34,6 +34,9 @@ class FormField:
     name: str
     type: FieldType
     value: FieldValue
+    # What the participant sees instead of the variable name, and a line of help below it.
+    label: str = ""
+    help: str = ""
     # Choices of a dropdown, and whether other text may be typed in as well.
     options: list[str] = field(default_factory=list)
     allow_input: bool = False
@@ -144,6 +147,8 @@ def _field_from_statement(node: ast.stmt, comments: dict[int, str]) -> FormField
         name=node.targets[0].id,
         type=field_type,
         value=value,
+        label=str(spec.get("label", "")),
+        help=str(spec.get("help", "")),
         options=options,
         allow_input=bool(spec.get("allow-input", False)),
         min=spec.get("min"),
@@ -223,5 +228,8 @@ def _python_literal(value: FieldValue, multiline: bool) -> str:
         body = value.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
         if body.endswith('"'):
             body = body[:-1] + '\\"'
+        # A line that starts with the cell marker would split the cell when the file
+        # is read back; write its "#" as an escape, which Python reads as the same text.
+        body = re.sub(r"^# %%", r"\\x23 %%", body, flags=re.MULTILINE)
         return f'"""{body}"""'
     return json.dumps(value, ensure_ascii=False)
