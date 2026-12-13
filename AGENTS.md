@@ -1,5 +1,5 @@
 AI Security Bootcamp is an intense 1-week program for senior security professionals (ranging from technical experts to less technical professionals), focused on frontier AI Security.
-This repository contains sources for AISB Workspace, an interface for participants to work through the labs. 
+This repository contains sources for **AISB Workspace**, an interface for participants to work through the labs. 
 
 Historically, participants followed instructions to create plain python files with `# %%` cell delimiters and executed them with VS Code Python Interactive window.
 The purpose of Workspace is to provide a higher level interface that lets participants abstract more from the code and enable (limited) use of assistant coding agents during exercises
@@ -7,13 +7,12 @@ while retaining the option to complete all exercises entirely manually and surfa
 
 ## Lab files
 - The bootcamp content is structured into labs: series of exercises that participants complete in pairs. Most exercises are coding exercises but can also be conceptual or something in between.
-- Instructions for each lab are provided as one Python `*_instructions.py` file in format documented in [FILE-FORMAT.md](./docs/FILE-FORMAT.md).
+- Instructions for each lab are provided as one Python `*_answers.py` file in format documented in [FILE-FORMAT.md](./docs/FILE-FORMAT.md).
 - The content lives in [aisb](https://github.com/AI-Security-Bootcamp/aisb) repository. The single source of truth are `*_solution.py` files located there.
-  The build system generates other files from them including the `*_instructions.py` files (see also [Writing *_solution.py files](https://github.com/AI-Security-Bootcamp/aisb/blob/main/CLAUDE.md#writing-_solutionpy-files)).
+  The build system generates other files from them including the `*_answers.py` files (see also [Writing *_solution.py files](https://github.com/AI-Security-Bootcamp/aisb/blob/main/CLAUDE.md#writing-_solutionpy-files)).
 
-**Important note:** This is currently a PoC. The public version on `AI-Security-Bootcamp/aisb` `main` doesn't currently support `*_instructions.py` files. 
-Instead, any code relevant for AISB workspace lives in the `aisb-workspace` branch of `AI-Security-Bootcamp/aisb` for now, including the `*_instructions.py` files and code to generate them.
-Any changes there must be backwards compatible: `*_instructions.md` files there must be still usable without AISB Workspace.
+**Important note:** This is currently a PoC. The public version on `AI-Security-Bootcamp/aisb` `main` doesn't currently support `*_answers.py` files in the format accepted by Workspace. 
+Instead, any code relevant for AISB workspace lives in the `aisb-workspace` branch of `AI-Security-Bootcamp/aisb` for now. `*_answers.py` files there are not generated from a `*_solution.py` file in order to give us maximal freedom in what answer files look like and so that we don't need to worry about instructions that apply only in the old or the new context. The new `*_answers.py` files in `aisb-workspace` branch still rely on the same generated `_test.py` and utility files. Changes in `aisb-workspace` must be backwards compatible: `*_instructions.md` files there must be still usable without AISB Workspace.
 
 ## Guiding principles
 When designing a non-trivial feature, follow these principles.
