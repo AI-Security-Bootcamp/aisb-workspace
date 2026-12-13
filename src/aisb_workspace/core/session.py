@@ -22,6 +22,7 @@ from .files import LabFiles
 from .history import History
 from .kernel import Kernel, KernelError, Message
 from .lint import Diagnostics, lint
+from .widgets import WidgetRelay
 
 Event = dict[str, Any]
 Listener = Callable[[Event], None]
@@ -66,6 +67,7 @@ class LabSession:
         self.kernel_message = ""
         self.diagnostics: Diagnostics = {}
         self._linter = linter
+        self.widgets = WidgetRelay(kernel, self.broadcast)
         self._listeners: set[Listener] = set()
         self._history: History[list[_CellContent]] = History(self._content, clock or SystemClock())
         self._runs = 0  # runs started in the current kernel
@@ -350,9 +352,12 @@ class LabSession:
         if self.kernel_status == "failed":
             return False
 
+        folder = outputs.Folder(cell.outputs)
+
         def on_start() -> None:
             self._runs += 1
-            cell.status, cell.outputs = "running", []
+            cell.status = "running"
+            cell.outputs.clear()
             cell.executed_source, cell.run_ok, cell.run_sequence = cell.source, None, self._runs
             self._pending_output[cell.id] = [{"kind": "clear"}]
             self._flush_output()
@@ -361,6 +366,8 @@ class LabSession:
 
         def on_message(message: Message) -> None:
             kind = message["msg_type"]
+            if self.widgets.capture(message):
+                return  # an Output widget shows this, not the cell
             if kind == "execute_input":
                 cell.execution_count = message["content"]["execution_count"]
             elif kind == "input_request":
@@ -380,7 +387,7 @@ class LabSession:
                 for owner in self.notebook.cells:
                     self._queue_output(owner, outputs.update_display(owner.outputs, message))
             else:
-                self._queue_output(cell, outputs.fold(cell.outputs, message))
+                self._queue_output(cell, folder.apply(message))
 
         reply: Message = {}
         try:
@@ -416,6 +423,7 @@ class LabSession:
             self._set_kernel_status("failed", str(error))
             return
         self._runs, self._input_cell = 0, None
+        self.widgets.reset()
         self._pending_output.clear()
         for cell in self.notebook.cells:
             cell.forget_run()

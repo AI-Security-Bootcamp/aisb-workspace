@@ -55,6 +55,32 @@ def fold(outputs: list[Output], message: Message) -> list[Change]:
     return []
 
 
+class Folder:
+    """Folds a stream of kernel messages into one output list.
+
+    Unlike `fold`, it honours `clear_output(wait=True)`: the old outputs stay
+    until the next one arrives, so a redrawn plot or progress display does not
+    flicker.
+    """
+
+    def __init__(self, outputs: list[Output]):
+        self.outputs = outputs
+        self._clear_pending = False
+
+    def apply(self, message: Message) -> list[Change]:
+        if message["msg_type"] == "clear_output" and message["content"].get("wait"):
+            self._clear_pending = True
+            return []
+        changes = fold(self.outputs, message)
+        if changes and self._clear_pending:
+            self._clear_pending = False
+            if changes[0]["kind"] != "clear":
+                # Redo the fold on an empty list: the deferred clear happens first.
+                self.outputs.clear()
+                changes = [{"kind": "clear"}, *fold(self.outputs, message)]
+        return changes
+
+
 def update_display(outputs: list[Output], message: Message) -> list[Change]:
     """Apply an `update_display_data` message: replace the outputs that share its display id."""
     content = message["content"]

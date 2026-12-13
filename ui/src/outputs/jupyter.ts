@@ -16,7 +16,9 @@ import {
 } from "@jupyterlab/rendermime";
 import { Widget } from "@lumino/widgets";
 import { markdownToUnsafeHtml } from "../markdown/render";
-import type { DisplayOutput, StreamOutput } from "../protocol";
+import { disposeAttached } from "./lumino";
+import type { Output } from "../protocol";
+import { widgetViewRendererFactory } from "../widgets/WidgetViewRenderer";
 
 import "@jupyterlab/rendermime/style/base.css";
 import "@jupyterlab/mathjax-extension/style/base.css";
@@ -31,6 +33,9 @@ const registry = new RenderMimeRegistry({
   markdownParser: { render: async (source) => markdownToUnsafeHtml(source) },
 });
 
+// A displayed widget comes with a plain-text stand-in ("IntSlider(value=5)"); the widget itself wins.
+registry.addFactory(widgetViewRendererFactory, -10);
+
 /**
  * Draws one output inside a host element, and redraws it in place when the
  * output changes (more text, a refreshed display) instead of starting over.
@@ -41,7 +46,7 @@ export class OutputRenderer {
 
   constructor(private readonly host: HTMLElement) {}
 
-  async render(output: StreamOutput | DisplayOutput): Promise<void> {
+  async render(output: Output): Promise<void> {
     // The outputs come from the participant's own kernel, so they are trusted,
     // exactly like the outputs of cells run in a Jupyter session: scripts in HTML run.
     const model = new OutputModel({ value: toNbformat(output), trusted: true });
@@ -61,9 +66,8 @@ export class OutputRenderer {
     await this.renderer.renderModel(model);
   }
 
-  /** Call while the host is still in the page: Lumino detaches the renderer from it. */
   dispose(): void {
-    this.renderer?.dispose();
+    if (this.renderer !== null) disposeAttached(this.renderer);
     this.renderer = null;
   }
 }
@@ -75,7 +79,7 @@ export async function renderAnsiText(host: HTMLElement, text: string): Promise<v
 }
 
 /** Our outputs are nbformat plus a `display_id` the server keeps for itself. */
-function toNbformat(output: StreamOutput | DisplayOutput): IOutput {
+function toNbformat(output: Output): IOutput {
   const nbformat: Record<string, unknown> = { ...output };
   delete nbformat.display_id;
   return nbformat as IOutput;

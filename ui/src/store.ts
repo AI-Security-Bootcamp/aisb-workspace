@@ -229,6 +229,12 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
       return withChat(state, () => []);
     case "assistant_state":
       return state.assistant === null ? state : { ...state, assistant: { ...state.assistant, running: event.running } };
+    case "comm":
+      // Widgets take these straight from the connection (see workspace.ts); they are no part of this state.
+      return state;
+    default:
+      // An event this build does not know (a newer server sent it): the state stays as it is.
+      return state;
   }
 }
 

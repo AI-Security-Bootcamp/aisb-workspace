@@ -15,8 +15,11 @@ import type {
   InspectReply,
   OperationName,
   Operations,
+  ServerEvent,
 } from "./protocol";
 import { type Action, type CellState, initialState, reduce, type WorkspaceState } from "./store";
+import { CommHub } from "./widgets/comms";
+import { connectWidgets, widgetManager } from "./widgets/lazy";
 
 /** How long to wait after the last keystroke before sending an edit. */
 const TYPING_DELAY_MS = 250;
@@ -40,14 +43,19 @@ export class Workspace {
   /** Counts connections, so an answer that belongs to an earlier one can be told apart. */
   private connectionNumber = 0;
 
+  /** The comms of the kernel's widgets (ipywidgets); the widget library itself loads when one appears. */
+  private readonly comms: CommHub;
+
   constructor() {
     this.connection = new Connection(
-      (event) => {
-        this.dispatch({ type: "server", event, at: Date.now() });
-        if (event.type === "init") this.resendUnconfirmedEdits();
-      },
+      (event) => this.receive(event),
       (status) => this.dispatch({ type: "connection", status }),
     );
+    this.comms = new CommHub(
+      (msgType, content, buffers) => void this.connection.send("comm", { msg_type: msgType, content, buffers }),
+      () => void widgetManager(),
+    );
+    connectWidgets(this.comms);
   }
 
   // ---- state, for React's useSyncExternalStore ----
@@ -190,6 +198,29 @@ export class Workspace {
   }
 
   // ---- internals ----
+
+  private receive(event: ServerEvent): void {
+    if (event.type === "comm") {
+      // Widget traffic can be dozens of messages a second: it goes to the widgets, not through the page's state.
+      this.comms.receive(event);
+      return;
+    }
+    this.dispatch({ type: "server", event, at: Date.now() });
+    if (event.type === "init") {
+      this.resendUnconfirmedEdits();
+      void this.catchUpOnWidgets();
+    } else if (event.type === "kernel" && event.status === "restarting") {
+      this.comms.reset(); // the widgets died with the kernel
+    }
+  }
+
+  /** Widgets made before this tab connected (or while it was disconnected): the server knows them all. */
+  private async catchUpOnWidgets(): Promise<void> {
+    const connection = this.connectionNumber;
+    const reply = await this.connection.request("open_widgets", {}).catch(() => null);
+    // A reply that took so long that the connection was made anew is out of date.
+    if (reply !== null && connection === this.connectionNumber) this.comms.catchUp(reply.widgets);
+  }
 
   private dispatch(action: Action): void {
     this.state = reduce(this.state, action);

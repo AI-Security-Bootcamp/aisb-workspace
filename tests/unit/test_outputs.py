@@ -96,3 +96,15 @@ def test_as_text_cuts_long_output_in_the_middle():
     )
 
     assert text.startswith("a" * 10) and text.endswith("b" * 10) and "left out" in text
+
+
+def test_folder_defers_a_waiting_clear_until_the_next_output():
+    folder = outputs.Folder([])
+    folder.apply(stream("frame 1"))
+
+    assert folder.apply(message("clear_output", wait=True)) == []
+    assert folder.outputs[0]["text"] == "frame 1"  # still shown, so nothing flickers
+
+    changes = folder.apply(stream("frame 2"))
+    assert [change["kind"] for change in changes] == ["clear", "append"]
+    assert [o["text"] for o in folder.outputs] == ["frame 2"]

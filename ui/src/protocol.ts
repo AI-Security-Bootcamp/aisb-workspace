@@ -281,6 +281,20 @@ export interface ChatResetEvent {
   type: "chat_reset";
 }
 
+/**
+ * A comm message from the kernel, relayed unchanged: how widgets (ipywidgets)
+ * keep their model in the kernel and their view here in step. See "Widgets" in
+ * docs/PROTOCOL.md and widgets/comms.ts.
+ */
+export interface CommEvent {
+  type: "comm";
+  msg_type: "comm_open" | "comm_msg" | "comm_close";
+  content: { comm_id: string; target_name?: string; data?: unknown };
+  metadata: Record<string, unknown>;
+  /** Binary buffers, as base64. */
+  buffers: string[];
+}
+
 export interface OperationFailure {
   code: string;
   message: string;
@@ -307,7 +321,8 @@ export type ServerEvent =
   | ChatItemEvent
   | ChatDeltaEvent
   | AssistantStateEvent
-  | ChatResetEvent;
+  | ChatResetEvent
+  | CommEvent;
 
 // ---- operations (browser → server) ----
 
@@ -355,6 +370,13 @@ export interface Operations {
   input_reply: { fields: { value: string }; reply: NoReply };
   complete: { fields: { code: string; cursor: number }; reply: CompletionReply };
   inspect: { fields: { code: string; cursor: number }; reply: InspectReply };
+  /** A comm message for the kernel; `buffers` are base64. */
+  comm: {
+    fields: { msg_type: CommEvent["msg_type"]; content: CommEvent["content"]; buffers: string[] };
+    reply: NoReply;
+  };
+  /** Every open widget as the `comm_open` event that creates it in its current state: for a tab that connected late. */
+  open_widgets: { fields: NoFields; reply: { widgets: CommEvent[] } };
   read_file: { fields: { path: string }; reply: FileContent };
   /** `focused`: the cell the participant is looking at. */
   chat: { fields: { text: string; focused?: string }; reply: NoReply };

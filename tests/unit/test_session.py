@@ -438,3 +438,21 @@ async def test_an_abandoned_run_is_reported_as_finished_and_failed(tmp_path):
     last = lab.of_type("cell_run")[-1]
     assert (last["status"], last["run_ok"]) == ("idle", False)
     assert lab.of_type("kernel")[-1]["status"] == "idle"
+
+
+async def test_output_captured_by_a_widget_is_not_shown_in_the_cell(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nprint before\ncapture out\nprint inside\n").start()
+
+    await lab.session.run_cells(["c01"], "participant")
+
+    assert lab.cell("c01").outputs == [{"output_type": "stream", "name": "stdout", "text": "before\n"}]
+    widget_updates = [e for e in lab.of_type("comm") if e["content"]["data"].get("method") == "update"]
+    assert widget_updates[-1]["content"]["data"]["state"]["outputs"][0]["text"] == "inside\n"
+
+
+async def test_a_waiting_clear_replaces_output_without_an_empty_moment(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nprint frame1\nredraw\nprint frame2\n").start()
+
+    await lab.session.run_cells(["c01"], "participant")
+
+    assert [o["text"] for o in lab.cell("c01").outputs] == ["frame2\n"]
