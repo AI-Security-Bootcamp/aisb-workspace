@@ -12,6 +12,9 @@ from ..labfile import CellType, LabCell, LabFile, LabSettings, is_broken_form, p
 
 Actor = Literal["participant", "assistant"]
 RunStatus = Literal["idle", "queued", "running"]
+# Who made a change that awaits review: the assistant, or another program through the
+# lab file; `outside_conflict` when the file changed a cell that was also being typed in here.
+ReviewBy = Literal["assistant", "outside", "outside_conflict"]
 
 
 @dataclass
@@ -23,12 +26,13 @@ class Cell:
     title: str = ""
     # Instruction cells that came with the lab cannot be changed outside authoring mode.
     locked: bool = False
-    # The source before the assistant's edits that still await review; None when
-    # there is nothing to review.
+    # The source before changes that still await review (the assistant's, or ones made
+    # outside Workspace); None when there is nothing to review. Revert goes back to it.
     review_baseline: str | None = None
-    # The assistant created this cell and the participant has not kept it yet, so
-    # reverting the review removes the cell rather than emptying it.
-    added_by_assistant: bool = False
+    review_by: ReviewBy | None = None
+    # The cell itself is new (the assistant added it, or it appeared in the lab file) and
+    # has not been kept yet, so reverting the review removes the cell rather than emptying it.
+    review_added: bool = False
 
     # ---- run state ----
     status: RunStatus = "idle"
@@ -57,6 +61,14 @@ class Cell:
         """Ran successfully in the current kernel and was not edited since."""
         return self.run_ok is True and self.executed_source == self.source
 
+    def start_review(self, by: ReviewBy) -> None:
+        """Remember the source as it is now, to go back to, unless a review is already open."""
+        if self.review_baseline is None:
+            self.review_baseline, self.review_by = self.source, by
+
+    def end_review(self) -> None:
+        self.review_baseline, self.review_by, self.review_added = None, None, False
+
     def forget_run(self) -> None:
         """Drop everything a run left behind (used when the kernel restarts)."""
         self.status, self.outputs, self.execution_count = "idle", [], None
@@ -74,7 +86,8 @@ class Cell:
             "options": self.options,
             "locked": self.locked,
             "review_baseline": self.review_baseline,
-            "added_by_assistant": self.added_by_assistant,
+            "review_by": self.review_by,
+            "review_added": self.review_added,
             "form": form.to_json() if form else None,
             "form_broken": self.cell_type == "code" and is_broken_form(self.source),
             "status": self.status,
@@ -120,6 +133,10 @@ class Notebook:
         ]
         return cls(cells, lab.settings, lab.raw_header)
 
+    def adopt_header(self, lab: LabFile) -> None:
+        """Take the lab file's header settings (title, files, …), as when the file was changed outside."""
+        self.settings, self._raw_header = lab.settings, lab.raw_header
+
     def to_lab(self) -> LabFile:
         cells = [LabCell(c.cell_type, c.source, dict(c.options), c.title) for c in self.cells]
         return LabFile(cells=cells, settings=self.settings, raw_header=self._raw_header)
@@ -140,10 +157,14 @@ class Notebook:
 
     # ---- structure ----
 
+    def new_cell(self, cell_type: CellType, source: str) -> Cell:
+        """A cell with a fresh id, not yet placed in the notebook."""
+        self._ids_issued += 1
+        return Cell(id=f"c{self._ids_issued:02d}", cell_type=cell_type, source=source)
+
     def insert(self, source: str, cell_type: CellType, after: str | None) -> Cell:
         """Add a cell after cell `after`; at the top if `after` is "", at the end if None."""
-        self._ids_issued += 1
-        cell = Cell(id=f"c{self._ids_issued:02d}", cell_type=cell_type, source=source)
+        cell = self.new_cell(cell_type, source)
         position = len(self.cells) if after is None else 0 if after == "" else self.index(after) + 1
         self.cells.insert(position, cell)
         return cell

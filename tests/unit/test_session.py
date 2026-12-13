@@ -635,7 +635,7 @@ async def test_reverting_the_assistants_edit_to_an_empty_cell_empties_it_again(t
     text = '# %% [markdown] editable=true placeholder="Your answer"\n\n# %%\nprint x\n'
     lab = await Lab(tmp_path, text=text).start()
     lab.session.set_source("c01", "An answer the assistant wrote", "assistant")
-    assert lab.session.snapshot()["cells"][0]["added_by_assistant"] is False
+    assert lab.session.snapshot()["cells"][0]["review_added"] is False
 
     lab.session.resolve_review("c01", keep=False)
 
@@ -644,17 +644,6 @@ async def test_reverting_the_assistants_edit_to_an_empty_cell_empties_it_again(t
 
 
 # ---- saving ----
-
-
-async def test_a_lab_file_changed_by_another_program_is_not_overwritten(lab):
-    lab.path.write_text(lab.path.read_text() + "\n# %%\nprint('added in an editor')\n")
-
-    lab.session.set_source("c04", "print two", "participant")
-    await lab.session.settle()
-
-    assert "added in an editor" in lab.path.read_text() and "print two" not in lab.path.read_text()
-    assert lab.of_type("save_failed") and lab.session.snapshot()["save_problem"]
-    assert not lab.of_type("saved")
 
 
 async def test_a_lab_file_rewritten_with_the_same_content_is_still_saved(lab):

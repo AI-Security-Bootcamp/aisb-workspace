@@ -6,6 +6,9 @@ the change and broadcasts an event. That single path is what keeps the interface
 in step with the assistant, and what makes undo, review of the assistant's edits
 and autosave possible.
 
+Other programs (an editor, an agent, git) may change the lab file too: the
+session follows the file and merges such changes in (`check_lab_file`).
+
 Running code is delegated to `CellRunner`, and editor help to `EditorHelp`.
 """
 
@@ -13,11 +16,17 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+import watchfiles
 
 from ..labfile import (
     CellType,
     FieldValue,
+    LabCell,
+    LabFile,
+    LabFileError,
     is_broken_form,
     parse_form,
     parse_lab,
@@ -28,12 +37,13 @@ from ..labfile.solutions import replace_definition
 from . import outputs
 from .clock import Clock, SystemClock
 from .debounce import Debounced
-from .document import Actor, Cell, Notebook
+from .document import Actor, Cell, Notebook, ReviewBy
 from .editor_help import EditorHelp
 from .files import LabChangedOutside, LabFiles
 from .history import History
 from .kernel import Kernel, KernelError
 from .lint import Diagnostics, lint
+from .reload import Reload, merge, same_cells
 from .runner import CellRunner, KernelState, RunResult
 from .static_help import StaticHelp
 from .widgets import WidgetRelay
@@ -45,7 +55,7 @@ Listener = Callable[[Event], None]
 Linter = Callable[[Sequence[Cell]], Awaitable[Diagnostics]]
 
 # What undo restores for one cell. Outputs and run state are not part of it.
-_CellContent = tuple[str, CellType, str, dict[str, Any], str, bool, str | None, bool]
+_CellContent = tuple[str, CellType, str, dict[str, Any], str, bool, str | None, ReviewBy | None, bool]
 
 _KERNEL_DIED = (
     "The Python kernel stopped unexpectedly; it may have run out of memory. "
@@ -89,6 +99,8 @@ class LabSession:
         self.diagnostics: Diagnostics = {}
         # Why the lab is not being saved at the moment; empty when it is.
         self.save_problem = ""
+        # Why saving is paused because the lab file is gone or not a lab; empty when it is not.
+        self._file_problem = ""
         self._linter = linter
         self._listeners: set[Listener] = set()
         self._history: History[list[_CellContent]] = History(self._content, clock or SystemClock())
@@ -121,9 +133,7 @@ class LabSession:
         self._originals = {c.options["exercise"]: c.source for c in handed_out if "exercise" in c.options}
         self._restore_outputs()
 
-        if not authoring:
-            for cell in notebook.cells:
-                cell.locked = cell.cell_type == "markdown" and not cell.options.get("editable")
+        self._lock_instructions()
 
     @classmethod
     def open(cls, files: LabFiles, kernel: Kernel, **options: Any) -> "LabSession":
@@ -251,11 +261,11 @@ class LabSession:
         if merge_key is None and actor == "participant":
             merge_key = ("typing", cell_id)  # a burst of keystrokes is one undo step
         self._history.record(merge_key)
-        if actor == "assistant" and cell.review_baseline is None:
-            cell.review_baseline = cell.source
+        if actor == "assistant":
+            cell.start_review("assistant")
         cell.source = source
-        if cell.review_baseline == cell.source:
-            cell.review_baseline = None  # edited back to where it started: nothing to review
+        if cell.review_baseline == cell.source and not cell.review_added:
+            cell.end_review()  # edited back to where it started: nothing to review
         self._broadcast_source(cell, actor, origin)
         self._changed()
         return cell
@@ -278,7 +288,11 @@ class LabSession:
             # locked instruction cell the next time the lab is opened.
             cell.options["editable"] = True
         if actor == "assistant":
-            cell.review_baseline, cell.added_by_assistant = "", True  # the whole cell is new
+            cell.review_baseline, cell.review_by, cell.review_added = (
+                "",
+                "assistant",
+                True,
+            )  # the whole cell is new
         self._broadcast_notebook()
         self._changed()
         return cell
@@ -297,6 +311,12 @@ class LabSession:
         self._broadcast_notebook()
         self._changed()
 
+    def _lock_instructions(self) -> None:
+        """Instruction cells that came with the lab cannot be changed, outside authoring mode."""
+        if not self.authoring:
+            for cell in self.notebook.cells:
+                cell.locked = cell.cell_type == "markdown" and not cell.options.get("editable")
+
     def _editable(self, cell_id: str) -> Cell:
         cell = self.notebook.get(cell_id)
         if cell.locked:
@@ -306,18 +326,18 @@ class LabSession:
     # ---- review of the assistant's edits ----
 
     def resolve_review(self, cell_id: str, keep: bool) -> None:
-        """Accept the assistant's pending edit to a cell, or go back to the version before it."""
+        """Keep a change that awaits review (by the assistant, or from outside), or go back to before it."""
         cell = self.notebook.get(cell_id)
         if cell.review_baseline is None:
             return
         self._history.record()
-        if not keep and cell.added_by_assistant:
+        if not keep and cell.review_added:
             self.notebook.remove(cell_id)
             self._broadcast_notebook()
         else:
             if not keep:
                 cell.source = cell.review_baseline
-            cell.review_baseline, cell.added_by_assistant = None, False
+            cell.end_review()
             self._broadcast_source(cell, "participant", None)
         self._changed()
 
@@ -327,7 +347,7 @@ class LabSession:
             return
         self._history.record()
         for cell in pending:
-            cell.review_baseline, cell.added_by_assistant = None, False
+            cell.end_review()
         self._broadcast_notebook()
         self._changed()
 
@@ -349,7 +369,8 @@ class LabSession:
                 c.title,
                 c.locked,
                 c.review_baseline,
-                c.added_by_assistant,
+                c.review_by,
+                c.review_added,
             )
             for c in self.notebook.cells
         ]
@@ -359,11 +380,16 @@ class LabSession:
             return
         live = {cell.id: cell for cell in self.notebook.cells}
         cells = []
-        for cell_id, cell_type, source, options, title, locked, baseline, added in content:
+        for cell_id, cell_type, source, options, title, locked, baseline, review_by, added in content:
             # Reuse the live cell where there is one, so its outputs and run state stay.
             cell = live.get(cell_id) or Cell(id=cell_id, cell_type=cell_type, source=source)
             cell.cell_type, cell.source, cell.options, cell.title = cell_type, source, options, title
-            cell.locked, cell.review_baseline, cell.added_by_assistant = locked, baseline, added
+            cell.locked, cell.review_baseline, cell.review_by, cell.review_added = (
+                locked,
+                baseline,
+                review_by,
+                added,
+            )
             cells.append(cell)
         self.notebook.cells = cells
         self._broadcast_notebook()
@@ -497,22 +523,111 @@ class LabSession:
                 cell.outputs = [output for output in map(_without_live_parts, match[1]) if output]
                 cell.outputs_are_old = bool(cell.outputs)
 
+    # ---- the lab file, changed by another program ----
+
+    async def follow_lab_file(self) -> None:
+        """Watch the lab file and take in what other programs write to it. Runs until cancelled."""
+        # The folder, not the file: editors and git replace a file rather than write into it,
+        # and a watch on the file itself would end with the old one.
+        async for changes in watchfiles.awatch(self.files.folder, recursive=False, debounce=200):
+            if any(Path(path) == self.files.lab_path for _, path in changes):
+                self.check_lab_file()
+
+    def check_lab_file(self) -> None:
+        """Take in the lab file as another program (an editor, an agent, git) left it, if it changed.
+
+        The change is merged cell by cell (see reload.py) as one undo step, and
+        every cell it touched is put under review, so nothing changes unseen. If
+        the file is gone or cannot be read as a lab, what is on screen stays and
+        saving pauses until the file is a lab again.
+        """
+        name = self.files.display_path(self.files.lab_path)
+        try:
+            text = self.files.peek_lab()
+        except FileNotFoundError:
+            self._pause_saving(
+                f"The lab file {name} is gone (renamed, deleted, or not on this git branch). "
+                "Workspace keeps what is on screen, and saves again once the file is back."
+            )
+            return
+        except (OSError, UnicodeDecodeError) as error:
+            self._pause_saving(
+                f"The lab file {name} cannot be read ({error}). Workspace keeps what is on screen."
+            )
+            return
+        if text == self.files.known_text:
+            self._resume_saving()
+            return
+        try:
+            lab = parse_lab(text)
+        except LabFileError as error:
+            self._pause_saving(
+                f"The lab file {name} was changed outside Workspace and is not a valid lab: {error} "
+                "Workspace keeps what is on screen, and takes in the file once it is valid again."
+            )
+            return
+        self._take_in(lab, text)
+
+    def _take_in(self, lab: LabFile, text: str) -> None:
+        try:
+            base = parse_lab(self.files.known_text).cells
+        except LabFileError:
+            base = []  # cannot happen for a file Workspace read or wrote; merge as all new
+        reload = Reload(cells=self.notebook.cells)
+        if not same_cells(lab.cells, self.notebook.cells):
+            self._history.record()  # one undo step for the whole change
+            reload = merge(base, lab.cells, self.notebook.cells, self._new_cell_from)
+        self.notebook.cells = reload.cells
+        self.notebook.adopt_header(lab)
+        self._lock_instructions()
+        self.files.adopt(text)
+        self._file_problem = self.save_problem = ""
+        # Unless something typed here is still to be saved, the file is left as the other
+        # program wrote it: saving now would only reformat it under that program.
+        merged = serialize_lab(self.notebook.to_lab())
+        in_sync = merged == serialize_lab(lab)
+        if in_sync:
+            self._saved_text = merged
+        self._broadcast_notebook()
+        if in_sync:
+            self.broadcast({"type": "saved"})  # the file holds what is on screen
+        if reload.anything:
+            self.broadcast(_reload_event(reload))
+        self._changed()
+
+    def _new_cell_from(self, lab_cell: LabCell) -> Cell:
+        cell = self.notebook.new_cell(lab_cell.cell_type, lab_cell.source)
+        cell.options, cell.title = dict(lab_cell.options), lab_cell.title
+        return cell
+
+    def _pause_saving(self, message: str) -> None:
+        self._file_problem = message
+        self._report_save_problem(message)
+
+    def _resume_saving(self) -> None:
+        """The file is back as Workspace knows it: save again (anything typed meanwhile, too)."""
+        if not self._file_problem:
+            return
+        self._file_problem = self.save_problem = ""
+        self._broadcast_notebook()
+        self._changed()
+
     # ---- saving and linting ----
 
     def save(self) -> None:
-        """Write the lab to its file, unless it is unchanged or the file is no longer ours to write."""
+        """Write the lab to its file, unless it is unchanged or the file is not a lab just now."""
+        if self._file_problem:
+            return  # resumes when the file is a lab again (check_lab_file)
         text = serialize_lab(self.notebook.to_lab())
         if text == self._saved_text:
             return
         try:
             self.files.write_lab(text)
         except LabChangedOutside:
-            # Overwriting would destroy what another program (an editor, git, a second
-            # Workspace) wrote. Stop saving and say so; the participant decides what to keep.
-            self._report_save_problem(
-                "The lab file was changed by another program, so Workspace has stopped saving to it. "
-                "Copy out anything you need from here, then restart Workspace to load the file as it is now."
-            )
+            # Another program wrote the file since Workspace last did, and the watcher has not
+            # caught up yet. Overwriting would destroy that: take it in first, then save the rest.
+            self.check_lab_file()
+            self._save_soon.trigger()
         except OSError as error:
             self._report_save_problem(f"The lab could not be saved: {error}")
         else:
@@ -572,6 +687,17 @@ class LabSession:
                 "can_redo": self._history.can_redo,
             }
         )
+
+
+def _reload_event(reload: Reload) -> Event:
+    """What the participant is told about a change to the lab file from outside Workspace."""
+    return {
+        "type": "lab_reloaded",
+        "changed": reload.changed,
+        "added": reload.added,
+        "removed": reload.removed,
+        "conflicts": reload.conflicts,
+    }
 
 
 _WIDGET_VIEW = "application/vnd.jupyter.widget-view+json"

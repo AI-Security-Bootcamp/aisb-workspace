@@ -7,7 +7,7 @@ const SIGNS = { context: " ", added: "+", removed: "−" };
 export function DiffView({ before, after }: { before: string; after: string }) {
   const hunks = useMemo(() => diffLines(before, after), [before, after]);
   return (
-    <div className="diff" role="group" aria-label="The assistant's changes">
+    <div className="diff" role="group" aria-label="Changes">
       {hunks.map((hunk, hunkIndex) => (
         <div key={hunkIndex}>
           {hunkIndex > 0 && <div className="diff-gap">⋯</div>}

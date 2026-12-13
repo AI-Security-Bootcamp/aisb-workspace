@@ -94,13 +94,21 @@
   background: var(--error);
 }
 
-/* Assistant edits that await a decision: how many, and "Keep all". */
+/* Changes that await a decision: how many, and "Keep all". Violet while they are all
+   the assistant's, blue once any came from outside Workspace (as on the cells). */
 .review-summary {
+  --review: var(--assistant);
+  --review-soft: var(--assistant-soft);
   display: inline-flex;
   align-items: center;
   flex: none;
   gap: 2px;
-  color: var(--assistant);
+  color: var(--review);
+}
+
+.review-summary.by-outside {
+  --review: var(--accent);
+  --review-soft: var(--accent-soft);
 }
 
 .review-count {
@@ -111,14 +119,14 @@
   border: none;
   border-radius: 6px;
   background: none;
-  color: var(--assistant);
+  color: var(--review);
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .review-count:hover {
-  background: var(--assistant-soft);
+  background: var(--review-soft);
 }
 
 /* Where room is short, the lab-wide buttons keep their icons and tooltips and drop their words. */

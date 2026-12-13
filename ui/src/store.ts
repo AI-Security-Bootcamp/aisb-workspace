@@ -15,6 +15,7 @@ import type {
   FieldValue,
   InputRequestEvent,
   KernelState,
+  LabReloadedEvent,
   ListedFile,
   NotebookSnapshot,
   Output,
@@ -57,7 +58,11 @@ export interface InputRequest {
 }
 
 /** A short message at the bottom of the page. */
-export type Notice = { kind: "cell_deleted" } | { kind: "error"; message: string };
+export type Notice =
+  | { kind: "cell_deleted" }
+  | { kind: "error"; message: string }
+  /** Stays until dismissed; `undoable` only while the reload is still the latest change. */
+  | ({ kind: "lab_reloaded"; undoable: boolean } & Omit<LabReloadedEvent, "type">);
 
 /** Each cell's id and source, in order: enough to tell whether the lab file is up to date. */
 type SavedContent = readonly (readonly [id: string, source: string])[];
@@ -182,8 +187,8 @@ export function isRunning(state: WorkspaceState): boolean {
 }
 
 /** Whether the assistant changed or added this cell and the participant has not kept or reverted that yet. */
-export function awaitsReview(cell: Pick<Cell, "review_baseline" | "added_by_assistant">): boolean {
-  return cell.review_baseline !== null || cell.added_by_assistant;
+export function awaitsReview(cell: Pick<Cell, "review_baseline" | "review_added">): boolean {
+  return cell.review_baseline !== null || cell.review_added;
 }
 
 /** Whether the lab differs from what the server last wrote to the lab file. */
@@ -224,6 +229,18 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         // Nothing says whether the file is up to date when a tab connects: assume it
         // holds what the server has. If a save is still due, a `saved` event follows.
         savedContent: event.cells.map((cell) => [cell.id, cell.source] as const),
+      };
+    case "lab_reloaded":
+      return {
+        ...state,
+        notice: {
+          kind: "lab_reloaded",
+          undoable: true,
+          changed: event.changed,
+          added: event.added,
+          removed: event.removed,
+          conflicts: event.conflicts,
+        },
       };
     case "no_lab":
       return { ...freshState(state), tab: event.tab, loaded: true };
@@ -439,9 +456,11 @@ function updateCell(
   return { ...state, cells: state.cells.map((cell) => (cell.id === id ? { ...cell, ...change(cell) } : cell)) };
 }
 
-/** "Deleted — Undo" only holds while the deletion is the latest change. */
+/** "Undo" in a notice only holds while what it announces is the latest change. */
 function withoutUndoOffer(notice: Notice | null): Notice | null {
-  return notice?.kind === "cell_deleted" ? null : notice;
+  if (notice?.kind === "cell_deleted") return null;
+  if (notice?.kind === "lab_reloaded" && notice.undoable) return { ...notice, undoable: false };
+  return notice;
 }
 
 function sameJson(a: unknown, b: unknown): boolean {

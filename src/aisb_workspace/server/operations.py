@@ -18,7 +18,7 @@ Message = dict[str, Any]
 Reply = dict[str, Any] | None
 # An operation receives the browser's message and the id of the tab that sent it.
 Operation = Callable[[Message, str], Awaitable[Reply]]
-Spawn = Callable[[Coroutine[Any, Any, Any]], None]
+Spawn = Callable[[Coroutine[Any, Any, Any]], object]
 Value = TypeVar("Value")
 
 

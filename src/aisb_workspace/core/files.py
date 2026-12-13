@@ -49,6 +49,20 @@ class LabFiles:
         self._lab_seen, self._lab_text = self._lab_stamp(), text
         return text
 
+    @property
+    def known_text(self) -> str:
+        """The lab file as Workspace last read or wrote it: the base when another program changed it."""
+        assert self._lab_text is not None, "read_lab() comes first"
+        return self._lab_text
+
+    def peek_lab(self) -> str:
+        """The lab file as it is now, without taking it as known (see `adopt`). OSError if it is gone."""
+        return self.lab_path.read_text(encoding="utf-8")
+
+    def adopt(self, text: str) -> None:
+        """Take `text`, just read with `peek_lab`, as the file's known content: saving over it is fine now."""
+        self._lab_seen, self._lab_text = self._lab_stamp(), text
+
     def write_lab(self, text: str) -> None:
         """Save the lab, unless another program wrote the file in the meantime (`LabChangedOutside`)."""
         if self._lab_seen is not None and self._lab_stamp() != self._lab_seen and not self._lab_unchanged():
