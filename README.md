@@ -32,10 +32,22 @@ aisb-workspace path/to/day2_answers.py
 From a checkout of this repository, use `uv run aisb-workspace …` after building the interface
 (`cd ui && npm install && npm run build`).
 
-Workspace prints a link that contains an access token; open it in a browser. It listens on
-this machine only, so on a remote machine forward the port over SSH first (VS Code
-Remote-SSH does this automatically). On a shared machine each participant gets the next
-free port.
+Workspace prints its address, `http://localhost:<port>/`; open it in a browser. It always
+listens on this machine only (`127.0.0.1`) and has no login, so on a remote machine forward
+the port over SSH first (VS Code Remote-SSH does this automatically). Anyone who can open a
+connection on the machine can use it; see `server/access.py` for how pages from other sites
+are kept out.
+
+The port is the first free one from 8765, so several participants on one machine each get
+their own. To always use the same port, pass `--port`, or set it in
+`~/.config/aisb-workspace/config.toml`:
+
+```toml
+port = 8771
+```
+
+A port chosen either way is never swapped for another: if it is taken, Workspace stops with
+an error.
 
 The lab's code runs in the Python environment named in the lab file, the active virtual
 environment, or the one given with `--python`. That environment needs the `ipykernel` package.

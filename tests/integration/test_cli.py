@@ -22,19 +22,13 @@ async def test_started_from_the_command_line_a_lab_can_be_run_in_the_browser(tmp
     )  # fmt: skip
     try:
         async with asyncio.timeout(60):
-            link = await _printed_link(process)
-            port = re.search(r":(\d+)/", link).group(1)
+            address = await _printed_address(process)
 
             async with httpx.AsyncClient() as http:
-                await _wait_until_listening(http, f"http://localhost:{port}/")
-                assert (await http.get(f"http://localhost:{port}/")).status_code == 401
-                signed_in = await http.get(link)
-                assert signed_in.status_code == 303
-                cookie = signed_in.headers["set-cookie"].split(";")[0]
+                await _wait_until_listening(http, address)
+                assert (await http.get(address)).status_code == 200
 
-            async with websockets.connect(
-                f"ws://localhost:{port}/ws", additional_headers={"Cookie": cookie}
-            ) as ws:
+            async with websockets.connect(f"{address.replace('http', 'ws')}ws") as ws:
                 init = json.loads(await ws.recv())
                 assert [cell["id"] for cell in init["cells"]] == ["c01"]
                 await ws.send(json.dumps({"op": "run", "ids": ["c01"]}))
@@ -53,11 +47,11 @@ async def test_started_from_the_command_line_a_lab_can_be_run_in_the_browser(tmp
         await process.wait()
 
 
-async def _printed_link(process) -> str:
+async def _printed_address(process) -> str:
     while True:
         line = (await process.stdout.readline()).decode()
-        assert line, "Workspace exited before printing its link"
-        if match := re.search(r"http://localhost:\d+/\?token=\S+", line):
+        assert line, "Workspace exited before printing its address"
+        if match := re.search(r"http://localhost:\d+/", line):
             return match.group(0)
 
 

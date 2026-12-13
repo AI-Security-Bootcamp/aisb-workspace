@@ -75,13 +75,14 @@ export function SaveFailure({ message }: { message: string }) {
   );
 }
 
-/** The whole page when the server turned this browser away. */
-export function AccessNeeded() {
+/** The whole page when the server turned this page away (see server/access.py). */
+export function ConnectionRefused() {
   return (
     <main className="standalone-message">
-      <h1>This Workspace needs its access link</h1>
+      <h1>Workspace refused this page</h1>
       <p>
-        Open the full link that was printed in the terminal when Workspace started. It ends in <code>?token=…</code>
+        Workspace only answers its own page, at the <code>http://localhost:…/</code> address printed in the terminal
+        when it started. Open that address.
       </p>
     </main>
   );

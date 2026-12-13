@@ -5,9 +5,9 @@ at `/ws`. Messages are JSON objects. The server holds all state: a tab that
 connects (or reconnects) first receives an `init` event with everything it
 needs to draw the lab.
 
-Access to the socket, like every other route, needs the session cookie that the
-start-up link sets (see `server/auth.py`). Without it the server accepts the socket
-and closes it at once with code 4403.
+The server only accepts the socket from its own page at a `localhost` address
+(see `server/access.py`). From anywhere else it accepts the socket and closes it at
+once with code 4403.
 
 ## Operations (browser → server)
 

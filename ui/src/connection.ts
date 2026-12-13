@@ -6,10 +6,10 @@
 
 import type { OperationFailure, OperationName, Operations, ReplyEvent, ServerEvent } from "./protocol";
 
-/** `denied`: the server refused this browser; it needs the access link. */
+/** `denied`: the server refused this page, which is not at the address Workspace printed. */
 export type ConnectionStatus = "connecting" | "open" | "reconnecting" | "denied";
 
-/** The server's close code for a browser without the access cookie (see server/auth.py). */
+/** The server's close code for a page from another address (see server/access.py). */
 const CLOSE_FORBIDDEN = 4403;
 const RETRY_DELAYS_MS = [500, 1000, 2000, 4000];
 

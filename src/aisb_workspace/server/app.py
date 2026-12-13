@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ..assistant.agent import Assistant
 from ..core.session import LabSession
-from .auth import TokenAuth
+from .access import LocalOnly
 from .operations import (
     Operation,
     OperationError,
@@ -42,7 +42,7 @@ _NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>AISB Workspace<
 
 
 def create_app(
-    session: LabSession, token: str, assistant: Assistant | None = None, static_dir: Path = STATIC_DIR
+    session: LabSession, assistant: Assistant | None = None, static_dir: Path = STATIC_DIR
 ) -> FastAPI:
     background: set[asyncio.Task[Any]] = set()
     tab_numbers = itertools.count(1)
@@ -69,7 +69,7 @@ def create_app(
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.operations = operations
-    app.add_middleware(TokenAuth, token=token)
+    app.add_middleware(LocalOnly)
 
     @app.websocket("/ws")
     async def websocket(socket: WebSocket) -> None:
