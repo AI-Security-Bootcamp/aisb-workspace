@@ -4,12 +4,15 @@ from starlette.websockets import WebSocketDisconnect
 
 from aisb_workspace.core.files import LabFiles
 from aisb_workspace.core.session import Delays, LabSession
+from aisb_workspace.server.access import WEBSOCKET_FORBIDDEN
 from aisb_workspace.server.app import create_app
-from aisb_workspace.server.auth import WEBSOCKET_FORBIDDEN, load_or_create_token
 
 from .fakes import FakeKernel
 
-TOKEN = "secret-token"
+# The address a participant's browser uses.
+ADDRESS = "http://localhost:8765"
+# The test client opens sockets at its own host name unless given a full URL.
+SOCKET = "ws://localhost:8765/ws"
 LAB = """\
 # %% [markdown]
 # Instructions
@@ -35,12 +38,8 @@ def workspace(tmp_path):
     session = LabSession.open(
         LabFiles(path), FakeKernel(), delays=Delays(save=0, lint=0, output=0), linter=no_findings
     )
-    with TestClient(create_app(session, TOKEN, static_dir=static)) as client:
+    with TestClient(create_app(session, static_dir=static), base_url=ADDRESS) as client:
         yield client, session
-
-
-def sign_in(client):
-    assert client.get(f"/?token={TOKEN}", follow_redirects=False).status_code == 303
 
 
 def request(socket, op, **fields):
@@ -54,73 +53,49 @@ def request(socket, op, **fields):
 # ---- access ----
 
 
-def test_pages_and_files_need_the_token(workspace):
+def test_pages_and_files_are_served_to_this_machine(workspace):
     client, _ = workspace
 
-    assert client.get("/").status_code == 401
-    assert client.get("/files/plot.png").status_code == 401
-    assert client.get("/?token=wrong").status_code == 401
-
-
-def test_the_link_signs_the_browser_in_and_drops_the_token_from_the_url(workspace):
-    client, _ = workspace
-
-    response = client.get(f"/?token={TOKEN}", follow_redirects=False)
-
-    assert (response.status_code, response.headers["location"]) == (303, "/")
-    assert "httponly" in response.headers["set-cookie"].lower()
     assert client.get("/").text == "<title>ui</title>"
     assert client.get("/files/plot.png").content == b"png"
+    for name in ("127.0.0.1:8765", "127.0.0.2:8765", "[::1]:8765", "localhost", "LOCALHOST:8765"):
+        assert client.get("/", headers={"host": name}).status_code == 200, name
 
 
-def test_websocket_is_refused_without_the_cookie(workspace):
+def test_requests_addressed_to_another_name_are_refused(workspace):
+    """A DNS-rebinding page reaches 127.0.0.1 under its own domain name."""
     client, _ = workspace
 
-    # The socket opens and is closed at once: only then does a browser see the close code.
-    with client.websocket_connect("/ws") as socket, pytest.raises(WebSocketDisconnect) as refused:
-        socket.receive_json()
-    assert refused.value.code == WEBSOCKET_FORBIDDEN
+    for name in ("attacker.example:8765", "localhost.attacker.example", "10.0.0.5:8765", "[::1", ""):
+        assert client.get("/files/plot.png", headers={"host": name}).status_code == 403, name
 
-
-def test_websocket_is_refused_from_another_origin(workspace):
-    client, _ = workspace
-    sign_in(client)
-
-    headers = {"origin": "http://localhost:3000"}
+    headers = {"origin": "http://attacker.example:8765"}
     with (
-        client.websocket_connect("/ws", headers=headers) as socket,
+        client.websocket_connect("ws://attacker.example:8765/ws", headers=headers) as socket,
         pytest.raises(WebSocketDisconnect) as refused,
     ):
         socket.receive_json()
     assert refused.value.code == WEBSOCKET_FORBIDDEN
 
 
+def test_websocket_is_refused_from_another_origin(workspace):
+    client, _ = workspace
+
+    for origin in ("http://localhost:3000", "https://attacker.example"):
+        with (
+            client.websocket_connect(SOCKET, headers={"origin": origin}) as socket,
+            pytest.raises(WebSocketDisconnect) as refused,
+        ):
+            socket.receive_json()
+        assert refused.value.code == WEBSOCKET_FORBIDDEN, origin
+
+
 def test_websocket_from_the_page_itself_is_accepted(workspace):
     """Every real browser sends an Origin header; the page's own origin must pass."""
     client, _ = workspace
-    sign_in(client)
 
-    with client.websocket_connect("/ws", headers={"origin": "http://testserver"}) as socket:
+    with client.websocket_connect(SOCKET, headers={"origin": "http://localhost:8765"}) as socket:
         assert socket.receive_json()["type"] == "init"
-
-
-def test_a_token_file_with_loose_permissions_is_tightened(tmp_path):
-    path = tmp_path / "token"
-    path.write_text("existing-token\n")
-    path.chmod(0o644)
-
-    assert load_or_create_token(path) == "existing-token"
-    assert path.stat().st_mode & 0o077 == 0
-
-
-def test_token_is_created_once_and_private(tmp_path):
-    path = tmp_path / "config" / "token"
-
-    token = load_or_create_token(path)
-
-    assert len(token) >= 24
-    assert load_or_create_token(path) == token
-    assert path.stat().st_mode & 0o077 == 0
 
 
 # ---- operations ----
@@ -128,9 +103,8 @@ def test_token_is_created_once_and_private(tmp_path):
 
 def test_a_new_tab_receives_the_current_state(workspace):
     client, _ = workspace
-    sign_in(client)
 
-    with client.websocket_connect("/ws") as socket:
+    with client.websocket_connect(SOCKET) as socket:
         init = socket.receive_json()
 
     assert init["type"] == "init"
@@ -140,9 +114,8 @@ def test_a_new_tab_receives_the_current_state(workspace):
 
 def test_an_edit_reaches_other_tabs_with_its_origin(workspace):
     client, _ = workspace
-    sign_in(client)
 
-    with client.websocket_connect("/ws") as first, client.websocket_connect("/ws") as second:
+    with client.websocket_connect(SOCKET) as first, client.websocket_connect(SOCKET) as second:
         first_tab = first.receive_json()["tab"]
         second.receive_json()
         first.send_json({"op": "set_source", "id": "c02", "source": "print two"})
@@ -154,9 +127,8 @@ def test_an_edit_reaches_other_tabs_with_its_origin(workspace):
 
 def test_running_a_cell_streams_its_state_and_output(workspace):
     client, session = workspace
-    sign_in(client)
 
-    with client.websocket_connect("/ws") as socket:
+    with client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
         socket.send_json({"op": "run", "ids": ["c02"]})
         events = []
@@ -170,9 +142,8 @@ def test_running_a_cell_streams_its_state_and_output(workspace):
 
 def test_requests_get_replies(workspace):
     client, _ = workspace
-    sign_in(client)
 
-    with client.websocket_connect("/ws") as socket:
+    with client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
         inserted = request(socket, "insert_cell", source="x = 1", after="c02")
         completion = request(socket, "complete", code="pri", cursor=3)
@@ -197,9 +168,8 @@ def test_requests_get_replies(workspace):
 )
 def test_refused_operations_report_an_error_code(workspace, op, fields, code):
     client, _ = workspace
-    sign_in(client)
 
-    with client.websocket_connect("/ws") as socket:
+    with client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
         reply = request(socket, op, **fields)
 
@@ -212,12 +182,11 @@ def test_a_run_is_refused_when_the_kernel_could_not_start(tmp_path):
     session = LabSession.open(
         LabFiles(path), FakeKernel(fail_to_start=True), delays=Delays(save=0, lint=0, output=0)
     )
-    with TestClient(create_app(session, TOKEN, static_dir=tmp_path)) as client:
-        sign_in(client)
-        with client.websocket_connect("/ws") as socket:
+    app = create_app(session, static_dir=tmp_path)
+    with TestClient(app, base_url=ADDRESS) as client, client.websocket_connect(SOCKET) as socket:
+        socket.receive_json()
+        while session.kernel_status != "failed":
             socket.receive_json()
-            while session.kernel_status != "failed":
-                socket.receive_json()
-            reply = request(socket, "run", ids=["c02"])
+        reply = request(socket, "run", ids=["c02"])
 
     assert reply["error"]["code"] == "kernel_unavailable"
