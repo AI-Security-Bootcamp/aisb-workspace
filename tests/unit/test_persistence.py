@@ -52,6 +52,23 @@ async def test_outputs_are_shown_again_as_old_after_a_restart_of_workspace(tmp_p
     assert not kept.outputs_are_old
 
 
+async def test_old_outputs_are_not_moved_to_code_edited_after_a_restart(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    first = await open_lab(path)
+    await first.run_cells(["c02"], "participant")
+    await first.close()
+    second = await open_lab(path)
+    second.set_source("c02", "print changed", "participant")  # the old output still shows
+    await second.run_cells(["c03"], "participant")  # outputs are remembered after a run
+    await second.close()
+
+    third = await open_lab(path)
+
+    # The output of `print one` is not shown under `print changed`, as if that code had made it.
+    assert third.notebook.get("c02").outputs == []
+
+
 async def test_a_widget_view_is_not_restored(tmp_path):
     path = tmp_path / "day1_answers.py"
     path.write_text(LAB)
@@ -143,3 +160,21 @@ async def test_the_earlier_chat_is_shown_with_a_notice_that_it_is_not_remembered
     chat = assistant.snapshot()["chat"]
     assert [item["kind"] for item in chat] == ["user", "notice"]
     assert chat[1]["id"] == "m2"
+
+
+async def test_closing_the_assistant_stops_its_turn_first(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    assistant = Assistant(await open_lab(path))
+    stopped = []
+
+    class TurnInProgress:
+        async def interrupt(self):
+            stopped.append(True)
+
+    # As in the middle of a turn: a lab switch closes the assistant now.
+    assistant._client, assistant.running = TurnInProgress(), True  # type: ignore[assignment]
+
+    await assistant.close()
+
+    assert stopped == [True] and not assistant.running

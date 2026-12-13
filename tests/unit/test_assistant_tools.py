@@ -67,6 +67,21 @@ async def test_read_cells_shows_source_form_fields_and_output(lab):
     assert "Output:\n```\none\n```" in text
 
 
+async def test_outputs_from_an_earlier_session_are_marked_as_such(lab):
+    session, tools = lab
+    cell = session.notebook.get("c04")
+    # As _restore_outputs leaves a cell when Workspace starts again.
+    cell.outputs = [{"output_type": "stream", "name": "stdout", "text": "one\n"}]
+    cell.outputs_are_old, cell.old_outputs_source = True, cell.source
+
+    read = (await tools.read_cells({"cell_ids": ["c04"]})).text
+    assert "Output from an earlier session (Python has restarted since):" in read
+
+    session.set_source("c04", "print two", "participant")
+    read = (await tools.read_cells({"cell_ids": ["c04"]})).text
+    assert "(Python has restarted since; the code was edited since):" in read
+
+
 async def test_participant_edits_are_flagged_until_read(lab):
     session, tools = lab
     session.set_source("c04", "print two", "participant")

@@ -575,7 +575,7 @@ class LabSession:
     def _remember_outputs(self) -> None:
         """Save the outputs, so they are still there when Workspace is started again."""
         remembered = [
-            {"source": cell.executed_source or cell.source, "outputs": cell.outputs}
+            {"source": _source_of_outputs(cell), "outputs": cell.outputs}
             for cell in self.notebook.cells
             if cell.outputs
         ]
@@ -596,6 +596,7 @@ class LabSession:
                 remembered.remove(match)
                 cell.outputs = [output for output in map(_without_live_parts, match[1]) if output]
                 cell.outputs_are_old = bool(cell.outputs)
+                cell.old_outputs_source = cell.source if cell.outputs else None
 
     # ---- the lab file, changed by another program ----
 
@@ -775,6 +776,13 @@ def _reload_event(reload: Reload) -> Event:
 
 
 _WIDGET_VIEW = "application/vnd.jupyter.widget-view+json"
+
+
+def _source_of_outputs(cell: Cell) -> str:
+    """The code that made the cell's outputs: they are shown again only next to that code."""
+    if cell.outputs_are_old and cell.old_outputs_source is not None:
+        return cell.old_outputs_source
+    return cell.executed_source or cell.source
 
 
 def _without_live_parts(output: outputs.Output) -> outputs.Output | None:

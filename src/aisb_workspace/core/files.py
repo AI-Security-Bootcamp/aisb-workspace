@@ -1,6 +1,7 @@
 """Where a lab lives on disk, and the files around it."""
 
 import json
+import logging
 import os
 import shutil
 import sys
@@ -9,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from ..labfile.solutions import extract_solutions
+
+log = logging.getLogger(__name__)
 
 # Folder next to the lab file for what Workspace remembers between runs. Not for git.
 STATE_FOLDER = ".aisb-workspace"
@@ -196,7 +199,9 @@ class LabFiles:
         if self._solutions_cache is None or self._solutions_cache[:2] != (path, modified):
             try:
                 solutions = extract_solutions(path.read_text(encoding="utf-8"))
-            except SyntaxError:
+            except SyntaxError as error:
+                # The lab works without them; the author sees why in Workspace's log.
+                log.warning("No reference solutions: %s does not parse (%s)", path, error)
                 solutions = {}
             self._solutions_cache = (path, modified, solutions)
         return self._solutions_cache[2]
