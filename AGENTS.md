@@ -51,12 +51,11 @@ The tool in this repo needs to be fit for purpose, easy to use, but not over-eng
 
 ### Writing tests
 - Test each behaviour once, at the cheapest layer that can prove it.
-- Integration tests only where processes really talk.
-- Unit tests never wait for real time: use a fake clock (`core/clock.py`) or injectable time limits, and hold a fake's turn on a file (its `until`) rather than a `busy` of seconds.
+- Unit tests never wait for real time: use a fake clock or injectable time limits, and hold a fake's turn on a file (its `until`) rather than a `busy` of seconds.
 - Assert behaviour and error codes rather than exact wording, unless the wording is the point.
 
 ### Running checks without waiting
-- While you iterate, run only the tests for what you changed: a test file, or `-k` (a bare `uv run pytest` would run every test one at a time, so it's refused). For integration tests, the files of the feature you changed, e.g. `uv run pytest tests/integration/test_codex*.py -n 4 --dist loadfile`. After a failure, `uv run pytest --lf -n 8 tests/unit` re-runs only what failed.
+- While you iterate, run only the tests for what you changed: a test file, or `-k` (a bare `uv run pytest` would run every test one at a time, so it's refused).
 - Run every check once, before you push the PR, not while you iterate.
 - Run long checks (the full suite, mypy, the UI's build and lint) in the background and carry on working. Read the result when you need it, and assume it passes until then.
 - After a failure, re-run only what failed, not everything.
