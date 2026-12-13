@@ -64,6 +64,17 @@ port = 8771
 python = ".venv-day2"
 ```
 
+### Editing the lab file elsewhere
+
+The lab file can be edited in VS Code, by an agent or by git while Workspace has it open.
+Workspace watches the file and takes such changes in cell by cell: a cell changed only in the
+file takes the file's version, typing in other cells is kept. Every cell the file changed
+carries a bar ("Changed outside Workspace") with Show changes, Revert and Keep, and a notice
+says what changed, with Undo. A cell that was being edited here at the same time shows the
+file's version, with the edit made here one click away ("Restore mine"). While the file is not
+a valid lab (a half-saved edit, a branch without it), Workspace keeps what is on screen and
+pauses saving until it is.
+
 ## The assistant
 
 The built-in assistant is [Claude Code](https://docs.claude.com/en/docs/claude-code), which is

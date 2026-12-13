@@ -46,6 +46,8 @@ _SKIPPED_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages"}
 class OpenLab:
     session: LabSession
     assistant: Assistant | None
+    # Follows changes other programs make to the lab file, while the lab is open.
+    following: "asyncio.Task[Any] | None" = None
 
 
 # Prepares a lab for the server; raises LabFileError if the file is not a valid lab.
@@ -69,9 +71,10 @@ class Workspace:
     # ---- lifecycle ----
 
     def start(self) -> None:
-        """Start the open lab's kernel. Called once the server runs."""
+        """Start the open lab's kernel, and follow its file. Called once the server runs."""
         if self.lab:
             self.spawn(self.lab.session.start())
+            self.lab.following = self.spawn(self.lab.session.follow_lab_file())
 
     async def close(self) -> None:
         if self.lab:
@@ -79,12 +82,13 @@ class Workspace:
         for task in list(self._background):
             task.cancel()
 
-    def spawn(self, work: Coroutine[Any, Any, Any]) -> None:
+    def spawn(self, work: Coroutine[Any, Any, Any]) -> "asyncio.Task[Any]":
         """Run long work (a cell run, a kernel restart) without holding up the connection."""
         task = asyncio.create_task(work)
         self._background.add(task)
         task.add_done_callback(_log_failure)
         task.add_done_callback(self._background.discard)
+        return task
 
     # ---- tabs ----
 
@@ -185,6 +189,8 @@ class Workspace:
 async def _close(lab: OpenLab) -> None:
     """Save the lab and stop its kernel and assistant. A failure is logged: the next lab opens regardless."""
     try:
+        if lab.following:
+            lab.following.cancel()
         if lab.assistant:
             await lab.assistant.close()
         await lab.session.close()

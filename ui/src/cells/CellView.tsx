@@ -38,6 +38,8 @@ export const CellView = memo(function CellView(props: CellViewProps) {
   if (runState) classes.push(`run-${runState}`);
   if (cell.locked) classes.push("locked");
   if (underReview) classes.push("under-review");
+  // The review frame's colour says who changed the cell (see review.css).
+  if (underReview && cell.review_by?.startsWith("outside")) classes.push("by-outside");
   if (runState && ranByAssistant(cell, runState)) classes.push("by-assistant");
 
   const cellId = showId && (

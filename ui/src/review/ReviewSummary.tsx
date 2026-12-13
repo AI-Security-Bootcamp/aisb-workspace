@@ -4,7 +4,8 @@ import { awaitsReview, type CellState } from "../store";
 import { Icon } from "../ui/Icon";
 
 /**
- * In the top bar while cells hold assistant edits that await a decision: how
+ * In the top bar while cells hold changes (by the assistant, or from outside
+ * Workspace) that await a decision: how
  * many, a way to walk through them, and a way to accept them all.
  */
 export function ReviewSummary({ cells }: { cells: CellState[] }) {
@@ -22,20 +23,21 @@ export function ReviewSummary({ cells }: { cells: CellState[] }) {
     revealCell(next.id);
   };
 
+  const allByAssistant = pending.every((cell) => cell.review_by === "assistant");
   return (
-    <span className="review-summary">
+    <span className={allByAssistant ? "review-summary" : "review-summary by-outside"}>
       <button
         type="button"
         className="review-count"
-        title="Cells the assistant changed that you have not kept or reverted yet. Click to go to the next one."
+        title="Changes by the assistant or from outside Workspace that you have not kept or reverted yet. Click to go to the next one."
         onClick={showNext}
       >
-        <Icon name="sparkle" size={13} /> {pending.length} to review
+        <Icon name={allByAssistant ? "sparkle" : "diff"} size={13} /> {pending.length} to review
       </button>
       <button
         type="button"
         className="link"
-        title="Accept every change the assistant made"
+        title="Accept every change that awaits review"
         onClick={() => workspace.keepAllReviews()}
       >
         <Icon name="check" size={13} /> Keep all

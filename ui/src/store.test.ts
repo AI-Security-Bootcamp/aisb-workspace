@@ -6,6 +6,7 @@ import type {
   Form,
   FormField,
   InitEvent,
+  LabReloadedEvent,
   Output,
   OutputChange,
   ServerEvent,
@@ -34,7 +35,8 @@ function cell(id: string, fields: Partial<Cell> = {}): Cell {
     options: {},
     locked: false,
     review_baseline: null,
-    added_by_assistant: false,
+    review_by: null,
+    review_added: false,
     form: null,
     form_broken: false,
     has_solution: false,
@@ -181,6 +183,35 @@ describe("opening another lab", () => {
     const state = after(opened(cell("c01")), { type: "no_lab", tab: "tab2" });
 
     expect(state).toMatchObject({ loaded: true, labOpen: false, tab: "tab2", cells: [], title: "" });
+  });
+});
+
+describe("lab_reloaded", () => {
+  const reloaded: LabReloadedEvent = {
+    type: "lab_reloaded",
+    changed: ["c01"],
+    added: [],
+    removed: 1,
+    conflicts: [],
+  };
+
+  it("announces what the lab file changed, with Undo", () => {
+    const state = after(opened(cell("c01")), reloaded);
+
+    expect(state.notice).toEqual({
+      kind: "lab_reloaded",
+      undoable: true,
+      changed: ["c01"],
+      added: [],
+      removed: 1,
+      conflicts: [],
+    });
+  });
+
+  it("keeps the notice after a later change, but no longer offers Undo for it", () => {
+    const state = after(opened(cell("c01")), reloaded, { type: "local_source", id: "c01", source: "x" });
+
+    expect(state.notice).toMatchObject({ kind: "lab_reloaded", undoable: false });
   });
 });
 

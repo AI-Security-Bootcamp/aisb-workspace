@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useWorkspace } from "../context";
+import { useRevealCell, useWorkspace } from "../context";
 import type { KernelState } from "../protocol";
 import type { Notice } from "../store";
 import { Icon } from "../ui/Icon";
@@ -10,12 +10,14 @@ const NOTICE_LIFETIME_MS = 12_000;
 /** A short message at the bottom of the page: "Cell deleted" with Undo, or why an action was refused. */
 export function NoticeToast({ notice }: { notice: Notice | null }) {
   const workspace = useWorkspace();
+  // A change made outside Workspace must not go unnoticed: that notice stays until dismissed.
+  const lasting = notice?.kind === "lab_reloaded";
 
   useEffect(() => {
-    if (notice === null) return;
+    if (notice === null || lasting) return;
     const timer = window.setTimeout(() => workspace.dismissNotice(), NOTICE_LIFETIME_MS);
     return () => window.clearTimeout(timer);
-  }, [notice, workspace]);
+  }, [notice, lasting, workspace]);
 
   if (notice === null) return null;
   return (
@@ -28,12 +30,48 @@ export function NoticeToast({ notice }: { notice: Notice | null }) {
             <Icon name="undo" size={14} /> Undo
           </button>
         </>
+      ) : notice.kind === "lab_reloaded" ? (
+        <LabReloaded notice={notice} />
       ) : (
         notice.message
       )}
       <IconButton className="link" icon="x" label="Dismiss" size={13} onClick={() => workspace.dismissNotice()} />
     </div>
   );
+}
+
+/** "The lab file changed outside Workspace: 2 cells changed, 1 added", with a way to the cells and Undo. */
+function LabReloaded({ notice }: { notice: Extract<Notice, { kind: "lab_reloaded" }> }) {
+  const workspace = useWorkspace();
+  const revealCell = useRevealCell();
+  const parts = [
+    count(notice.changed.length, "cell changed", "cells changed"),
+    count(notice.added.length, "added", "added"),
+    count(notice.removed, "removed", "removed"),
+  ].filter(Boolean);
+  const first = notice.changed[0] ?? notice.added[0];
+  return (
+    <span className="toast-text">
+      The lab file changed outside Workspace: {parts.join(", ")}.
+      {notice.conflicts.length > 0 &&
+        ` ${count(notice.conflicts.length, "cell was", "cells were")} also being edited here: your version is kept on the cell to restore.`}
+      {first !== undefined && (
+        <button type="button" className="link" onClick={() => revealCell(first)}>
+          Show
+        </button>
+      )}
+      {notice.undoable && (
+        <button type="button" className="link" title="Go back to the lab as it was" onClick={() => workspace.undo()}>
+          <Icon name="undo" size={14} /> Undo
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** "2 cells changed"; "" for none. */
+function count(n: number, one: string, many: string): string {
+  return n === 0 ? "" : `${n} ${n === 1 ? one : many}`;
 }
 
 /** Shown while the connection is down. Edits typed meanwhile are kept and sent when it is back. */

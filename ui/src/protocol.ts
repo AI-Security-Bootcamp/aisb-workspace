@@ -82,6 +82,9 @@ export interface CellOptions {
   [option: string]: unknown;
 }
 
+/** The assistant, or another program through the lab file (an editor, an agent, git). */
+export type ReviewBy = "assistant" | "outside" | "outside_conflict";
+
 export interface Cell {
   id: string;
   cell_type: CellType;
@@ -90,10 +93,12 @@ export interface Cell {
   options: CellOptions;
   /** Instruction cell: cannot be edited, moved or deleted. */
   locked: boolean;
-  /** The source before the assistant's unreviewed edits ("" if the cell was empty); null when nothing awaits review. */
+  /** The source before changes that await review ("" if the cell was empty); null when nothing awaits review. */
   review_baseline: string | null;
-  /** The assistant created this cell and it awaits review: reverting removes the cell. */
-  added_by_assistant: boolean;
+  /** Who made the change under review; `outside_conflict`: the lab file changed a cell that was also edited here. */
+  review_by: ReviewBy | null;
+  /** The cell itself is new and awaits review: reverting removes it. */
+  review_added: boolean;
   form: Form | null;
   /** The cell has form fields but its code does not parse just now, which is why `form` is null. */
   form_broken: boolean;
@@ -232,6 +237,17 @@ export interface InitEvent extends NotebookSnapshot {
   assistant: AssistantSnapshot | null;
 }
 
+/** Another program changed the lab file and Workspace took the change in (the `notebook` event before it has the cells). */
+export interface LabReloadedEvent {
+  type: "lab_reloaded";
+  /** Cells whose content the file changed. */
+  changed: string[];
+  added: string[];
+  removed: number;
+  /** Of `changed`, those also edited here: the edit here is kept to restore. */
+  conflicts: string[];
+}
+
 /** Sent instead of `init` while no lab is open: the page offers the labs to open. */
 export interface NoLabEvent {
   type: "no_lab";
@@ -361,6 +377,7 @@ export interface ReplyEvent {
 export type ServerEvent =
   | InitEvent
   | NoLabEvent
+  | LabReloadedEvent
   | NotebookEvent
   | CellSourceEvent
   | CellRunEvent
