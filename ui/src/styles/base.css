@@ -566,8 +566,10 @@ a.link {
 
 /* ---- the Files menu: the lab file itself, above the files it lists ---- */
 
+/* Wide enough for paths such as 2.2-monitoring/day2_utils/generate_trajectories.py. */
 .files-menu {
-  width: min(400px, 90vw);
+  width: min(560px, 92vw);
+  max-width: none;
 }
 
 .menu-heading {
@@ -587,6 +589,12 @@ a.link {
 .this-lab-path {
   flex: 1;
   min-width: 0;
+}
+
+/* A path too long even so wraps rather than losing its end, which is the file's name. */
+.file-row > .menu-file {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .this-lab-path {
