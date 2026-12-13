@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 90" width="460" height="90" font-family="system-ui, sans-serif" font-size="13">
+  <rect width="460" height="90" rx="8" fill="#f3f1ed"/>
+  <g fill="#ffffff" stroke="#cfc9bf">
+    <rect x="16" y="26" width="90" height="38" rx="6"/>
+    <rect x="152" y="26" width="120" height="38" rx="6"/>
+    <rect x="318" y="26" width="126" height="38" rx="6"/>
+  </g>
+  <g fill="#1d1b18" text-anchor="middle">
+    <text x="61" y="50">sample</text>
+    <text x="212" y="50">detector score</text>
+    <text x="381" y="50">flag if ≥ threshold</text>
+  </g>
+  <g stroke="#2f5bd7" stroke-width="2" fill="none">
+    <path d="M110 45h36M140 39l6 6-6 6"/>
+    <path d="M276 45h36M306 39l6 6-6 6"/>
+  </g>
+</svg>

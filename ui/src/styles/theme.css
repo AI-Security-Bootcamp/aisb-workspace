@@ -1,0 +1,67 @@
+/* Colours and fonts. Everything else refers to these variables, so the light
+   and the dark theme share every rule. */
+
+:root {
+  --bg: #faf9f7;
+  --surface: #ffffff;
+  --sunken: #f3f1ed;
+  --border: #e6e2db;
+  --border-strong: #cfc9bf;
+  --text: #1d1b18;
+  --muted: #6f6a62;
+  --faint: #a8a29a;
+  --accent: #2f5bd7;
+  --accent-soft: #e8eefc;
+  --on-accent: #ffffff;
+  --ok: #15803d;
+  --error: #b42318;
+  --error-soft: #fdf0ee;
+  --stale: #b45309;
+  --stale-soft: #fdf3e4;
+  --shadow: 0 6px 24px rgba(30, 25, 15, 0.12);
+
+  /* Syntax colours, shared by the editor and by code that is only shown. */
+  --tok-keyword: #cf222e;
+  --tok-string: #0a3069;
+  --tok-comment: #7a7f87;
+  --tok-number: #0550ae;
+  --tok-def: #8250df;
+  --tok-class: #953800;
+
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+
+  --topbar-height: 50px;
+  --gutter-width: 66px;
+
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17171b;
+    --surface: #1f1f25;
+    --sunken: #1b1b20;
+    --border: #2f2f38;
+    --border-strong: #454552;
+    --text: #e8e6e1;
+    --muted: #a09b93;
+    --faint: #6c6861;
+    --accent: #7ea2ff;
+    --accent-soft: #232c45;
+    --on-accent: #10131c;
+    --ok: #4ade80;
+    --error: #ff8b7d;
+    --error-soft: #33201e;
+    --stale: #f5a524;
+    --stale-soft: #33291a;
+    --shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+
+    --tok-keyword: #ff7b72;
+    --tok-string: #a5d6ff;
+    --tok-comment: #8b949e;
+    --tok-number: #79c0ff;
+    --tok-def: #d2a8ff;
+    --tok-class: #ffa657;
+  }
+}

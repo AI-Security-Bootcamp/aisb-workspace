@@ -78,6 +78,10 @@ class TokenAuth:
     @staticmethod
     async def _deny(scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":
+            # Accept before closing: a browser only sees the close code of a socket that opened,
+            # and the interface uses the code to tell "not signed in" from "server down".
+            await receive()
+            await send({"type": "websocket.accept"})
             await send({"type": "websocket.close", "code": WEBSOCKET_FORBIDDEN})
         else:
             await HTMLResponse(_DENIED_PAGE, status_code=401)(scope, receive, send)

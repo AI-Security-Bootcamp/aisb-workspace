@@ -6,7 +6,8 @@ connects (or reconnects) first receives an `init` event with everything it
 needs to draw the lab.
 
 Access to the socket, like every other route, needs the session cookie that the
-start-up link sets (see `server/auth.py`).
+start-up link sets (see `server/auth.py`). Without it the server accepts the socket
+and closes it at once with code 4403.
 
 ## Operations (browser → server)
 
@@ -17,7 +18,9 @@ start-up link sets (see `server/auth.py`).
 `op` names the operation. `req` is optional: when present, the server answers
 with a `reply` event carrying the same `req`, plus the fields listed under
 "Reply". A refused operation replies with
-`{"error": {"code": "...", "message": "..."}}`.
+`{"error": {"code": "...", "message": "..."}}`. The reply is sent after the
+events the operation itself caused (for example the `cell_source` event of an
+edit), so a tab that has its reply has also seen those events.
 
 | Operation | Fields | Reply |
 |---|---|---|
@@ -44,7 +47,7 @@ with a `reply` event carrying the same `req`, plus the fields listed under
 Runs, restarts and interrupts return at once; their progress arrives as events.
 
 Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
-`bad_request`, `unknown_operation`, `internal_error`.
+`kernel_unavailable`, `bad_request`, `unknown_operation`, `internal_error`.
 
 ## Events (server → browser)
 

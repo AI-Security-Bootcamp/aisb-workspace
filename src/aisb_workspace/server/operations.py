@@ -97,17 +97,27 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         session.apply_solution(message["id"])
         return None
 
+    def require_kernel() -> None:
+        """Refuse a run outright when there is no kernel, rather than queue it for nothing."""
+        if session.kernel_status == "failed":
+            raise OperationError(
+                "kernel_unavailable", session.kernel_message or "The Python kernel is not running."
+            )
+
     async def run(message: Message, tab: str) -> Reply:
+        require_kernel()
         ids = [session.notebook.get(cell_id).id for cell_id in message["ids"]]  # reject unknown ids now
         spawn(session.run_cells(ids, "participant"))
         return None
 
     async def run_above(message: Message, tab: str) -> Reply:
+        require_kernel()
         session.notebook.get(message["id"])
         spawn(session.run_above(message["id"], "participant"))
         return None
 
     async def run_all(message: Message, tab: str) -> Reply:
+        require_kernel()
         spawn(session.run_all("participant"))
         return None
 

@@ -1,0 +1,79 @@
+import { useMemo, useState } from "react";
+import { useWorkspace } from "../context";
+import { escapeHtml, highlightPython } from "../editor/highlight";
+import type { CellState } from "../store";
+
+interface SolutionPanelProps {
+  cell: CellState;
+  onClose(): void;
+}
+
+/**
+ * The reference solution of an exercise, opened from the cell's "more" menu.
+ * It asks before showing anything: working out the answer is the exercise, and
+ * a solution that is one click away is hard not to read.
+ */
+export function SolutionPanel({ cell, onClose }: SolutionPanelProps) {
+  const workspace = useWorkspace();
+  // undefined: not asked for yet; null: the server has none.
+  const [solution, setSolution] = useState<string | null | undefined>(undefined);
+  // When the answer is a file of text (a prompt, say), it is not Python to highlight.
+  const isCode = typeof cell.options.solution !== "string";
+  const html = useMemo(
+    () => (typeof solution === "string" ? (isCode ? highlightPython(solution) : escapeHtml(solution)) : ""),
+    [solution, isCode],
+  );
+
+  if (solution === undefined) {
+    return (
+      <section className="solution" aria-label="Reference solution">
+        <div className="solution-confirm">
+          <span>Have you tried it yourself? You learn the most from an exercise before you read its answer.</span>
+          <span className="spacer" />
+          <button
+            type="button"
+            className="button"
+            onClick={async () => setSolution(await workspace.getSolution(cell.id))}
+          >
+            Show solution
+          </button>
+          <button type="button" className="link" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="solution" aria-label="Reference solution">
+      <div className="solution-bar">
+        <span className="solution-label">Reference solution</span>
+        <span className="spacer" />
+        {solution !== null && (
+          <button
+            type="button"
+            className="link"
+            title="Replace your answer in this cell with the reference solution. You can undo this."
+            onClick={async () => {
+              // The cell now shows the solution; no need to show it twice.
+              if (await workspace.applySolution(cell.id)) onClose();
+            }}
+          >
+            Copy into cell
+          </button>
+        )}
+        <button type="button" className="link" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      {solution === null ? (
+        <p className="solution-missing">The reference solution for this exercise could not be found.</p>
+      ) : (
+        <pre className="code-block">
+          <code dangerouslySetInnerHTML={{ __html: html }} />
+        </pre>
+      )}
+    </section>
+  );
+}

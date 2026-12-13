@@ -1,0 +1,147 @@
+// A CodeMirror 6 editor for one cell.
+//
+// Python cells get completion and hover documentation from the lab's kernel
+// (see kernelHelp.ts) and lint findings from the server. Markdown cells get
+// Markdown highlighting and wrap their lines.
+
+import {
+  acceptCompletion,
+  autocompletion,
+  closeBrackets,
+  closeBracketsKeymap,
+  closeCompletion,
+  completionKeymap,
+} from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { markdown } from "@codemirror/lang-markdown";
+import { python } from "@codemirror/lang-python";
+import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
+import { Annotation, EditorState, Prec } from "@codemirror/state";
+import { drawSelection, EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
+import { classHighlighter } from "@lezer/highlight";
+import { useEffect, useRef } from "react";
+import type { Diagnostic } from "../protocol";
+import { showDiagnostics } from "./diagnostics";
+import { type KernelHelp, kernelCompletion, kernelHoverDocs } from "./kernelHelp";
+import { changedRange } from "./textChange";
+
+interface CodeEditorProps {
+  value: string;
+  language: "python" | "markdown";
+  onChange(value: string): void;
+  /** Shift+Enter (`advance`: go on to the next cell) or Ctrl/Cmd+Enter. */
+  onRun?(advance: boolean): void;
+  onEscape?(): void;
+  diagnostics?: readonly Diagnostic[];
+  kernelHelp?: KernelHelp;
+  placeholder?: string;
+  autoFocus?: boolean;
+  /** Focus the editor whenever this number changes (and is not 0). */
+  focusRequest?: number;
+  /** What the editor is for, read out by screen readers. */
+  label: string;
+}
+
+/** Marks a change that came from outside (the server), so it is not reported back as typing. */
+const fromOutside = Annotation.define<boolean>();
+
+const NO_DIAGNOSTICS: readonly Diagnostic[] = [];
+
+export function CodeEditor(props: CodeEditorProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  // The editor is created once; it reads the latest callbacks through this ref.
+  const latest = useRef(props);
+  latest.current = props;
+
+  useEffect(() => {
+    const initial = latest.current;
+    const run = (editor: EditorView, advance: boolean) => {
+      if (!latest.current.onRun) return false;
+      closeCompletion(editor); // do not leave a suggestion list hanging over the output
+      latest.current.onRun(advance);
+      return true;
+    };
+    const cellKeys = Prec.highest(
+      keymap.of([
+        { key: "Shift-Enter", run: (editor) => run(editor, true) },
+        { key: "Mod-Enter", run: (editor) => run(editor, false) },
+        // Tab accepts a suggestion when the list is open (as in Jupyter); otherwise it indents.
+        { key: "Tab", run: acceptCompletion },
+        {
+          key: "Escape",
+          run: () => {
+            if (!latest.current.onEscape) return false;
+            latest.current.onEscape();
+            return true;
+          },
+        },
+      ]),
+    );
+    const getKernelHelp = () => latest.current.kernelHelp;
+    const languageSupport =
+      initial.language === "python"
+        ? [
+            lineNumbers(),
+            python(),
+            autocompletion({ override: [kernelCompletion(getKernelHelp)] }),
+            kernelHoverDocs(getKernelHelp),
+          ]
+        : [markdown(), EditorView.lineWrapping];
+
+    const editor = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({
+        doc: initial.value,
+        extensions: [
+          cellKeys,
+          history(),
+          drawSelection(),
+          indentOnInput(),
+          bracketMatching(),
+          closeBrackets(),
+          indentUnit.of("    "),
+          syntaxHighlighting(classHighlighter),
+          keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+          languageSupport,
+          initial.placeholder ? placeholder(initial.placeholder) : [],
+          EditorView.contentAttributes.of({ "aria-label": initial.label }),
+          EditorView.updateListener.of((update) => {
+            const typed = update.transactions.some(
+              (transaction) => transaction.docChanged && !transaction.annotation(fromOutside),
+            );
+            if (typed) latest.current.onChange(update.state.doc.toString());
+          }),
+        ],
+      }),
+    });
+    view.current = editor;
+    if (initial.autoFocus) editor.focus();
+    return () => {
+      editor.destroy();
+      view.current = null;
+    };
+  }, []);
+
+  // A change from outside (another tab, undo, the reference solution): update the
+  // text, touching only the part that differs so the cursor stays where it was.
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor) return;
+    const current = editor.state.doc.toString();
+    if (props.value === current) return;
+    editor.dispatch({ changes: changedRange(current, props.value), annotations: fromOutside.of(true) });
+  }, [props.value]);
+
+  const diagnostics = props.diagnostics ?? NO_DIAGNOSTICS;
+  // Placed only when new findings arrive: in between, CodeMirror moves the marks along with edits.
+  useEffect(() => {
+    if (view.current) showDiagnostics(view.current, diagnostics);
+  }, [diagnostics]);
+
+  useEffect(() => {
+    if (props.focusRequest) view.current?.focus();
+  }, [props.focusRequest]);
+
+  return <div className="editor" ref={host} />;
+}

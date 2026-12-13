@@ -76,8 +76,9 @@ def test_the_link_signs_the_browser_in_and_drops_the_token_from_the_url(workspac
 def test_websocket_is_refused_without_the_cookie(workspace):
     client, _ = workspace
 
-    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect("/ws"):
-        pass
+    # The socket opens and is closed at once: only then does a browser see the close code.
+    with client.websocket_connect("/ws") as socket, pytest.raises(WebSocketDisconnect) as refused:
+        socket.receive_json()
     assert refused.value.code == WEBSOCKET_FORBIDDEN
 
 
@@ -86,8 +87,11 @@ def test_websocket_is_refused_from_another_origin(workspace):
     sign_in(client)
 
     headers = {"origin": "http://localhost:3000"}
-    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect("/ws", headers=headers):
-        pass
+    with (
+        client.websocket_connect("/ws", headers=headers) as socket,
+        pytest.raises(WebSocketDisconnect) as refused,
+    ):
+        socket.receive_json()
     assert refused.value.code == WEBSOCKET_FORBIDDEN
 
 
@@ -179,3 +183,20 @@ def test_refused_operations_report_an_error_code(workspace, op, fields, code):
         reply = request(socket, op, **fields)
 
     assert reply["error"]["code"] == code
+
+
+def test_a_run_is_refused_when_the_kernel_could_not_start(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    session = LabSession.open(
+        LabFiles(path), FakeKernel(fail_to_start=True), delays=Delays(save=0, lint=0, output=0)
+    )
+    with TestClient(create_app(session, TOKEN, static_dir=tmp_path)) as client:
+        sign_in(client)
+        with client.websocket_connect("/ws") as socket:
+            socket.receive_json()
+            while session.kernel_status != "failed":
+                socket.receive_json()
+            reply = request(socket, "run", ids=["c02"])
+
+    assert reply["error"]["code"] == "kernel_unavailable"
