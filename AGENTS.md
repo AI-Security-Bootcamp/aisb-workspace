@@ -1,0 +1,71 @@
+AI Security Bootcamp is an intense 1-week program for senior security professionals (ranging from technical experts to less technical professionals), focused on frontier AI Security.
+This repository contains sources for AISB Workspace, an interface for participants to work through the labs. 
+
+Historically, participants followed instructions to create plain python files with `# %%` cell delimiters and executed them with VS Code Python Interactive window.
+The purpose of Workspace is to provide a higher level interface that lets participants abstract more from the code and enable (limited) use of assistant coding agents during exercises
+while retaining the option to complete all exercises entirely manually and surface all technical details when needed.
+
+## Lab files
+- The bootcamp content is structured into labs: series of exercises that participants complete in pairs. Most exercises are coding exercises but can also be conceptual or something in between.
+- Instructions for each lab are provided as one Python `*_instructions.py` file in format documented in [FILE-FORMAT.md](./docs/FILE-FORMAT.md).
+- The content lives in [aisb](https://github.com/AI-Security-Bootcamp/aisb) repository. The single source of truth are `*_solution.py` files located there.
+  The build system generates other files from them including the `*_instructions.py` files (see also [Writing *_solution.py files](https://github.com/AI-Security-Bootcamp/aisb/blob/main/CLAUDE.md#writing-_solutionpy-files)).
+
+**Important note:** This is currently a PoC. The public version on `AI-Security-Bootcamp/aisb` `main` doesn't currently support `*_instructions.py` files. 
+Instead, any code relevant for AISB workspace lives in the `aisb-workspace` branch of `AI-Security-Bootcamp/aisb` for now, including the `*_instructions.py` files and code to generate them.
+Any changes there must be backwards compatible: `*_instructions.md` files there must be still usable without AISB Workspace.
+
+## Guiding principles
+When designing a non-trivial feature, follow these principles.
+
+- Participants are still able to complete everything entirely manually but the assistant agent can do whatever a participant can do.
+- When a participant needs help, the primary response is to explain what they need to understand rather than do everything for them; explaining how to fix something can follow, and fixing it autonomously is the last resort (but still allowed).
+    - When something is broken, the interface and agent make it easy to understand the situation but don't fix it automatically.
+    - Short and to the point responses from the assistant are preferred to avoid flooding participants with lots of text to read. They can (and should be encouraged to) ask own follow up questions instead.
+    - Participants can go beyond the default scope of the exercises; in these cases, the agent can be maximally helpful and implement requests autonomously. It should still aim to explain what is relevant for the learning experience.
+- The interface is transparent about what is happening - what is being executed, outputs, what the agent does, etc. The participant can also easily see details of what they depend on, e.g., how utilities or tests are implemented.
+- From user's perspective, aim for simplicity and clarity, minimise clutter and distractions. Interface needs to be intuitive, not require a lot of explanation up front. Aim for an interface that works well for both a less technical person with no exposure to Jupyter notebooks and for technical experts.
+- From implementation perspective, maintainability is important, but you can be ambitious and don't need to shy away from bigger code or design changes if it helps user experience.
+- Before designing a non-trivial feature, think about reference solutions you can consider first (e.g., how Google Colab, VS Code, or popular web education platforms work).
+
+## Developing
+TODO
+
+
+### Execution environment
+- Workspace needs to run on Runpod pods, GCP VMs, and Lambda instances, or locally if someone completes the exercise outside the bootcamp.
+  Setup scripts for environments are under [instructor_setup](https://github.com/AI-Security-Bootcamp/aisb/tree/aisb-instructor/instructor_setup).
+- Participants connect to each environment via SSH.
+- Each pair of participants usually has their own pod or VM, but they can also share a host with other pairs.
+- Make sure Workspace doesn't allow unauthorised users to access the environments.
+  - Assume participants are trusted and no extra effort to isolate them is needed. 
+
+### Code Conventions
+
+You pride yourself for writing clean and modular code that doesn't accumulate technical debt, considering the wider context when designing changes, and doing the right thing.
+
+The tool in this repo needs to be fit for purpose, easy to use, but not over-engineered.
+
+- Make sure to write clean and maintainable code. Think about clear purpose for APIs and apt names.
+- Make sure code is modular to avoid accumulating complexity.
+- Consider different options and their pros and cons for non-trivial changes.
+
+### Writing tests
+- Test each behaviour once, at the cheapest layer that can prove it.
+- Integration tests only where processes really talk.
+- Unit tests never wait for real time: use a fake clock (`core/clock.py`) or injectable time limits, and hold a fake's turn on a file (its `until`) rather than a `busy` of seconds.
+- Assert behaviour and error codes rather than exact wording, unless the wording is the point.
+
+### Running checks without waiting
+- While you iterate, run only the tests for what you changed: a test file, or `-k` (a bare `uv run pytest` would run every test one at a time, so it's refused). For integration tests, the files of the feature you changed, e.g. `uv run pytest tests/integration/test_codex*.py -n 4 --dist loadfile`. After a failure, `uv run pytest --lf -n 8 tests/unit` re-runs only what failed.
+- Run every check once, before you push the PR, not while you iterate.
+- Run long checks (the full suite, mypy, the UI's build and lint) in the background and carry on working. Read the result when you need it, and assume it passes until then.
+- After a failure, re-run only what failed, not everything.
+- Don't run a check again when nothing it covers has changed, for example a full suite that another agent has just reported green.
+
+### Authoring pull requests
+- Write PR descriptions in plain language such that someone who doesn't have context can understand.
+- Include 1-2 sentence summary of what changed, then `## Motivation`, `## What changed`, then whatever other context is necessary.
+- Use real Markdown line breaks in pull request bodies, preferably via `gh pr create --body-file` or
+  `gh pr edit --body-file` for multiline descriptions. Never encode line breaks as literal `\n`, and
+  verify the result with `gh pr view --json body --jq .body` after creating or editing a PR.
