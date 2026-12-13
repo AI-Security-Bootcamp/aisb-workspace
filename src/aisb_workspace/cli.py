@@ -10,12 +10,13 @@ import uvicorn
 from .assistant.agent import Assistant, AssistantSettings
 from .config import CONFIG_FILE, ConfigError, is_valid_port, load_config
 from .core.document import Notebook
-from .core.files import LabFiles
+from .core.files import LabFiles, repository_root
 from .core.kernel import JupyterKernel
 from .core.session import LabSession
 from .labfile import LabFileError, parse_lab
 from .server.access import LOOPBACK
 from .server.app import create_app
+from .server.workspace import OpenLab, Workspace
 
 DEFAULT_PORT = 8765
 # Without a configured port, Workspace takes the first free one from DEFAULT_PORT,
@@ -25,34 +26,44 @@ PORTS_TO_TRY = 50
 
 def main() -> None:
     arguments = _parse_arguments()
-    lab_path: Path = arguments.lab.resolve()
-    if not lab_path.is_file():
+    if arguments.lab and not arguments.lab.is_file():
         sys.exit(f"No such lab file: {arguments.lab}")
-
     try:
         config = load_config(Path.home() / CONFIG_FILE)
     except ConfigError as error:
         sys.exit(str(error))
 
-    files = LabFiles(lab_path)
-    # Like --port, a Python chosen on the command line wins over the config file.
-    python = arguments.python or config.python_path(files.root)
-    try:
+    def open_lab(lab_path: Path) -> OpenLab:
+        files = LabFiles(lab_path)
+        # Like --port, a Python chosen on the command line wins over the config file.
+        python = arguments.python or config.python_path(files.root)
         session = _open_session(files, python, arguments.authoring)
-    except LabFileError as error:
-        sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
+        assistant = None
+        if not arguments.no_assistant:
+            assistant = Assistant(session, AssistantSettings(model=arguments.model, effort=arguments.effort))
+        return OpenLab(session, assistant)
+
+    # Labs can be opened from the page too, but only from the repository Workspace starts in.
+    root = repository_root(arguments.lab.parent if arguments.lab else Path.cwd())
+    initial = None
+    if arguments.lab:
+        try:
+            initial = open_lab(arguments.lab.resolve())
+        except LabFileError as error:
+            sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
+    workspace = Workspace(root, open_lab, initial)
 
     port = _choose_port(arguments.port or config.port)
-    print(f"\n  AISB Workspace: {files.display_path(lab_path)}\n\n  Open  http://localhost:{port}/\n")
+    opened = (
+        initial.session.files.display_path(initial.session.files.lab_path) if initial else "no lab open yet"
+    )
+    print(f"\n  AISB Workspace: {opened}\n  Labs in {root}\n\n  Open  http://localhost:{port}/\n")
     print("  On a remote machine, forward the port first (VS Code does this for you):")
     print(f"    ssh -N -L {port}:localhost:{port} <host>\n")
     print("  Press Ctrl+C to stop.\n", flush=True)
 
-    assistant = None
-    if not arguments.no_assistant:
-        assistant = Assistant(session, AssistantSettings(model=arguments.model, effort=arguments.effort))
     # Always the loopback address: Workspace has no login (see server/access.py).
-    uvicorn.run(create_app(session, assistant), host=LOOPBACK, port=port, log_level="warning")
+    uvicorn.run(create_app(workspace), host=LOOPBACK, port=port, log_level="warning")
 
 
 def _open_session(files: LabFiles, python_override: str | None, authoring: bool) -> LabSession:
@@ -98,7 +109,13 @@ def _parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="aisb-workspace", description="Work through an AI Security Bootcamp lab in the browser."
     )
-    parser.add_argument("lab", type=Path, help="the lab file, e.g. 2.2-monitoring/day2_answers.py")
+    parser.add_argument(
+        "lab",
+        type=Path,
+        nargs="?",
+        help="the lab file to open, e.g. 2.2-monitoring/day2_answers.py (default: choose one in the page "
+        "from the labs in this repository)",
+    )
     parser.add_argument(
         "--port",
         type=_port_argument,

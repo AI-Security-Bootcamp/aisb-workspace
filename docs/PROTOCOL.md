@@ -50,13 +50,22 @@ edit), so a tab that has its reply has also seen those events.
 | `chat` | `text`, `focused` (the cell the participant is looking at, optional) | |
 | `assistant_interrupt` | | |
 | `assistant_reset` | | |
+| `list_labs` | | `labs`: `{path, title}` for every lab Workspace can open, sorted by path. `path` is relative to the repository Workspace started in; `title` is null if the lab names none or cannot be read. |
+| `open_lab` | `path`, as `list_labs` gives it | |
+
+`list_labs` and `open_lab` work while no lab is open; the other operations need an open
+lab (without one they are `unknown_operation`). `open_lab` saves and closes the open lab,
+then sends every tab an `init` for the new one, before its own reply. Opening the lab
+that is already open changes nothing.
 
 Runs, restarts and interrupts return at once; their progress arrives as events.
 `interrupt` stops the running cell and drops every run that is still waiting its turn.
 `complete`, `inspect` and `locate` answer "nothing" immediately while the kernel is busy.
 
 Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
-`kernel_unavailable`, `bad_request`, `unknown_operation`, `internal_error`.
+`kernel_unavailable`, `lab_not_found` (not a lab file inside the repository),
+`invalid_lab` (the file cannot be read as a lab), `bad_request`, `unknown_operation`,
+`internal_error`.
 
 ## Events (server → browser)
 
@@ -64,7 +73,8 @@ Every event has a `type`.
 
 | Type | Fields | Sent when |
 |---|---|---|
-| `init` | `tab`, `assistant`, and everything in `notebook` below | A tab connects. `tab` identifies it. `assistant` is `{chat, running, model}`, or `null` when Workspace runs without an assistant. |
+| `init` | `tab`, `assistant`, and everything in `notebook` below | A tab connects, or another lab was opened. `tab` identifies it. `assistant` is `{chat, running, model}`, or `null` when Workspace runs without an assistant. An `init` with another `path` is another lab: nothing of the last one carries over. |
+| `no_lab` | `tab` | A tab connects while no lab is open (Workspace was started without one). |
 | `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_request` (the `input_request` event that is still unanswered, or null), `save_problem` (why the lab is not being saved, or `""`) | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
 | `cell_source` | `id`, `source`, `review_baseline`, `form`, `form_broken`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
 | `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by`, `run_started_at` | A cell was queued, started or finished. |
@@ -160,4 +170,4 @@ capturing ends. Such output does not appear in `cell_output`.
 | Route | Serves |
 |---|---|
 | `/` | The interface. |
-| `/files/<path>` | Files in the lab's folder, for images in instructions. |
+| `/files/<path>` | Files in the open lab's folder, for images in instructions; 404 while no lab is open. |

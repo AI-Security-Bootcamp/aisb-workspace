@@ -64,8 +64,10 @@ type SavedContent = readonly (readonly [id: string, source: string])[];
 
 export interface WorkspaceState {
   connection: ConnectionStatus;
-  /** False until the first snapshot arrives. */
+  /** False until the server first says what is open. */
   loaded: boolean;
+  /** False while no lab is open: the page then offers the labs to open. */
+  labOpen: boolean;
   /** The server's name for this tab; edits it makes come back with this `origin`. */
   tab: string;
   title: string;
@@ -108,6 +110,7 @@ export type Action =
 export const initialState: WorkspaceState = {
   connection: "connecting",
   loaded: false,
+  labOpen: false,
   tab: "",
   title: "",
   path: "",
@@ -213,14 +216,17 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
   switch (event.type) {
     case "init":
       return {
-        ...adoptSnapshot(state, event, at),
+        ...adoptSnapshot(isAnotherLab(state, event.path) ? freshState(state) : state, event, at),
         tab: event.tab,
         loaded: true,
+        labOpen: true,
         assistant: event.assistant,
         // Nothing says whether the file is up to date when a tab connects: assume it
         // holds what the server has. If a save is still due, a `saved` event follows.
         savedContent: event.cells.map((cell) => [cell.id, cell.source] as const),
       };
+    case "no_lab":
+      return { ...freshState(state), tab: event.tab, loaded: true };
     case "notebook":
       return adoptSnapshot(state, event, at);
     case "cell_source":
@@ -352,6 +358,19 @@ function inputRequest(event: InputRequestEvent): InputRequest {
 }
 
 /** Replace the notebook with the server's snapshot (which arrived at `at`), keeping what is local to this tab. */
+/** Whether `path` is a different lab from the one this tab shows (none counts as different). */
+export function isAnotherLab(state: WorkspaceState, path: string): boolean {
+  return !state.labOpen || state.path !== path;
+}
+
+/**
+ * The state for a tab about to show another lab, or none. Nothing of the old lab may carry
+ * over: its cell ids mean other cells in the new one, so unconfirmed edits would land in them.
+ */
+function freshState(state: WorkspaceState): WorkspaceState {
+  return { ...initialState, connection: state.connection, clockSkew: state.clockSkew };
+}
+
 function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: number): WorkspaceState {
   const previous = new Map(state.cells.map((cell) => [cell.id, cell]));
   let nextOutputKey = state.nextOutputKey;

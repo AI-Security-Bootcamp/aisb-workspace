@@ -1,0 +1,209 @@
+"""The labs one Workspace server can open, and the one that is open.
+
+A participant works on one lab at a time, but moves between labs during a day.
+`Workspace` holds the open lab (its session, assistant and operations) and the
+browser tabs connected to it. Opening another lab saves and closes the current
+one, then sends every tab the new lab.
+
+Only labs inside `root` can be opened: the repository Workspace was started in
+(see `core.files.repository_root`). The browser names a lab by its path, so that path is
+checked to stay inside `root`, following symlinks.
+"""
+
+import asyncio
+import logging
+import os
+from collections.abc import Callable, Coroutine
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from starlette.responses import PlainTextResponse
+from starlette.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from ..assistant.agent import Assistant
+from ..core.session import LabSession
+from ..labfile import LabFileError, parse_lab
+from .operations import (
+    Message,
+    Operation,
+    OperationError,
+    Reply,
+    assistant_operations,
+    field,
+    session_operations,
+)
+
+log = logging.getLogger(__name__)
+
+LAB_SUFFIX = "_answers.py"
+# Folders never searched for labs: environments, caches and Workspace's own state.
+_SKIPPED_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages"}
+
+
+@dataclass
+class OpenLab:
+    session: LabSession
+    assistant: Assistant | None
+
+
+# Prepares a lab for the server; raises LabFileError if the file is not a valid lab.
+LabOpener = Callable[[Path], OpenLab]
+# Where a tab's events go.
+Outbox = Callable[[dict[str, Any]], None]
+
+
+class Workspace:
+    def __init__(self, root: Path, open_lab: LabOpener, initial: OpenLab | None = None):
+        self.root = root.resolve()
+        self._open_lab = open_lab
+        self.lab = initial
+        self._tabs: dict[str, Outbox] = {}
+        self._background: set[asyncio.Task[Any]] = set()
+        self._switching = asyncio.Lock()
+        self.operations: dict[str, Operation] = {}
+        self._files_app: ASGIApp = _no_files
+        self._adopt()
+
+    # ---- lifecycle ----
+
+    def start(self) -> None:
+        """Start the open lab's kernel. Called once the server runs."""
+        if self.lab:
+            self.spawn(self.lab.session.start())
+
+    async def close(self) -> None:
+        if self.lab:
+            await _close(self.lab)
+        for task in list(self._background):
+            task.cancel()
+
+    def spawn(self, work: Coroutine[Any, Any, Any]) -> None:
+        """Run long work (a cell run, a kernel restart) without holding up the connection."""
+        task = asyncio.create_task(work)
+        self._background.add(task)
+        task.add_done_callback(_log_failure)
+        task.add_done_callback(self._background.discard)
+
+    # ---- tabs ----
+
+    def attach(self, tab: str, outbox: Outbox) -> None:
+        """Connect a browser tab: it is sent the open lab, then the lab's events."""
+        self._tabs[tab] = outbox
+        if self.lab:
+            self.lab.session.subscribe(outbox)
+        outbox(self._first_event(tab))
+
+    def detach(self, tab: str) -> None:
+        outbox = self._tabs.pop(tab, None)
+        if outbox and self.lab:
+            self.lab.session.unsubscribe(outbox)
+
+    def _first_event(self, tab: str) -> dict[str, Any]:
+        if self.lab is None:
+            return {"type": "no_lab", "tab": tab}
+        # `assistant` is null when Workspace runs without one.
+        assistant = self.lab.assistant.snapshot() if self.lab.assistant else None
+        return {"type": "init", "tab": tab, **self.lab.session.snapshot(), "assistant": assistant}
+
+    # ---- labs ----
+
+    def labs(self) -> list[dict[str, str | None]]:
+        """Every lab under the root, sorted by path (relative to the root), with its title."""
+        found = []
+        for folder, subfolders, names in os.walk(self.root):
+            # Pruned in place, so os.walk does not descend. Symlinked folders are not followed.
+            subfolders[:] = [s for s in subfolders if not s.startswith(".") and s not in _SKIPPED_FOLDERS]
+            found += [Path(folder, name) for name in names if name.endswith(LAB_SUFFIX)]
+        # A symlinked lab is listed only if it leads to a file inside the root: only those open.
+        found = [path for path in found if path.resolve().is_relative_to(self.root)]
+        return [
+            {"path": path.relative_to(self.root).as_posix(), "title": _title(path)} for path in sorted(found)
+        ]
+
+    def lab_path(self, path: str) -> Path:
+        """The lab a browser names, refused unless it is a lab file inside the root."""
+        resolved = (self.root / path).resolve()
+        if not (
+            resolved.is_relative_to(self.root) and resolved.name.endswith(LAB_SUFFIX) and resolved.is_file()
+        ):
+            raise OperationError("lab_not_found", f"There is no lab {path!r} in {self.root}.")
+        return resolved
+
+    async def open(self, path: Path) -> None:
+        """Close the open lab and open `path` instead; every tab is sent the new lab."""
+        async with self._switching:
+            if self.lab and self.lab.session.files.lab_path == path:
+                return
+            try:
+                new = self._open_lab(path)
+            except LabFileError as error:
+                raise OperationError(
+                    "invalid_lab", f"{path.name} is not a valid lab file: {error}"
+                ) from error
+
+            # The tabs and operations move first: closing the old lab can take seconds.
+            old, self.lab = self.lab, new
+            self._adopt()
+            for tab, outbox in self._tabs.items():
+                if old:
+                    old.session.unsubscribe(outbox)
+                new.session.subscribe(outbox)
+                outbox(self._first_event(tab))
+            if old:
+                await _close(old)
+            self.start()
+
+    def _adopt(self) -> None:
+        """Point the operations and the files at the open lab."""
+        self.operations = self._lab_operations()
+        if self.lab is None:
+            self._files_app = _no_files
+            return
+        self.operations |= session_operations(self.lab.session, self.spawn)
+        if self.lab.assistant:
+            self.operations |= assistant_operations(self.lab.assistant, self.spawn)
+        self._files_app = StaticFiles(directory=self.lab.session.files.folder)
+
+    def _lab_operations(self) -> dict[str, Operation]:
+        async def list_labs(message: Message, tab: str) -> Reply:
+            return {"labs": self.labs()}
+
+        async def open_lab(message: Message, tab: str) -> Reply:
+            await self.open(self.lab_path(field(message, "path", str)))
+            return None
+
+        return {"list_labs": list_labs, "open_lab": open_lab}
+
+    # ---- files next to the open lab, so instructions can show `![](resources/plot.png)` ----
+
+    async def serve_file(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self._files_app(scope, receive, send)
+
+
+async def _close(lab: OpenLab) -> None:
+    """Save the lab and stop its kernel and assistant. A failure is logged: the next lab opens regardless."""
+    try:
+        if lab.assistant:
+            await lab.assistant.close()
+        await lab.session.close()
+    except Exception:
+        log.exception("Closing %s failed", lab.session.files.lab_path)
+
+
+def _title(lab: Path) -> str | None:
+    """The title a lab gives itself; None if it gives none or cannot be read (opening it says why)."""
+    try:
+        return parse_lab(lab.read_text()).settings.title
+    except (OSError, UnicodeDecodeError, LabFileError):
+        return None
+
+
+async def _no_files(scope: Scope, receive: Receive, send: Send) -> None:
+    await PlainTextResponse("No lab is open.", status_code=404)(scope, receive, send)
+
+
+def _log_failure(task: asyncio.Task[Any]) -> None:
+    if not task.cancelled() and task.exception():
+        log.error("Background work failed", exc_info=task.exception())

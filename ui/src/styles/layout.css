@@ -13,14 +13,18 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* The title is the button of the labs menu; its text, not the heading, is cut short, so the menu is not. */
 .title {
+  display: flex;
   min-width: 60px;
   margin: 0;
-  overflow: hidden;
   font-size: 15px;
   font-weight: 650;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+}
+
+.title .popover-anchor {
+  display: flex;
+  min-width: 0;
 }
 
 .saved {

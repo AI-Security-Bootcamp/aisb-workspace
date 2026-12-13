@@ -17,6 +17,7 @@ import {
   useWorkspaceState,
 } from "./context";
 import { FileViewer } from "./files/FileViewer";
+import { LabPicker } from "./labs/LabPicker";
 import { useFile } from "./files/useFile";
 import { Icon } from "./ui/Icon";
 import { SidePanel, type SidePanelTab } from "./ui/SidePanel";
@@ -82,8 +83,14 @@ export function App() {
   }, [hasAssistant, showChat, workspace]);
 
   useEffect(() => {
-    if (state.title) document.title = `${state.title} · AISB Workspace`;
+    document.title = state.title ? `${state.title} · AISB Workspace` : "AISB Workspace";
   }, [state.title]);
+
+  // A file opened from the last lab belongs to that lab.
+  useEffect(() => {
+    setFileRequest(null);
+    setFocusedCell(null);
+  }, [state.path]);
 
   // Ctrl/Cmd+Z undoes the last change to the lab. Inside an editor or a text
   // field the keys keep their usual meaning: undo typing there.
@@ -109,6 +116,8 @@ export function App() {
       </main>
     );
   }
+
+  if (!state.labOpen) return <LabPicker />;
 
   const tabs: SidePanelTab[] = [];
   if (state.assistant !== null && chatOpen) {
@@ -162,7 +171,8 @@ export function App() {
           {state.kernel.status === "failed" && <KernelFailure kernel={state.kernel} />}
           <div className="workspace">
             <main className="notebook-scroll" onFocusCapture={noteCell} onPointerDownCapture={noteCell}>
-              <Notebook state={state} highlight={revealed} />
+              {/* Keyed by the lab, so that editors and other local state start afresh in another lab. */}
+              <Notebook key={state.path} state={state} highlight={revealed} />
             </main>
             {/* A file needs room to be read; the chat is content with less. */}
             <SidePanel
