@@ -43,6 +43,7 @@ edit), so a tab that has its reply has also seen those events.
 | `input_reply` | `value` | |
 | `complete` | `code`, `cursor` | `matches`, `types`, `start`, `end` |
 | `inspect` | `code`, `cursor` | `found`, `text` |
+| `locate` | `code`, `cursor` | `path`, `line` of the definition of the name under the cursor; empty if it is not in a file |
 | `comm` | `msg_type` (`comm_open`, `comm_msg` or `comm_close`), `content`, `buffers` (base64 strings) | |
 | `open_widgets` | | `widgets`: a `comm_open` event for every open widget, carrying its current state |
 | `read_file` | `path` (relative to the lab's folder, or absolute) | `name`, `text` |

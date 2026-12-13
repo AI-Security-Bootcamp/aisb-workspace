@@ -7,9 +7,12 @@ in step with the assistant, and what makes undo, review of the assistant's edits
 and autosave possible.
 """
 
+import ast
 import asyncio
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from ..labfile import CellType, FieldValue, parse_form, parse_lab, serialize_lab, set_field_value
@@ -477,6 +480,30 @@ class LabSession:
             return {"found": False}
         return {"found": reply.get("found", False), "text": reply.get("data", {}).get("text/plain", "")}
 
+    async def locate(self, code: str, cursor: int) -> dict[str, Any]:
+        """Where the name under the cursor is defined: {"path", "line"}, or {} if that is not a file.
+
+        This is what lets a participant open the source of a helper or a test
+        straight from the code that uses it.
+        """
+        name = _dotted_name_at(code, cursor)
+        if name is None:
+            return {}
+        inspect = "__import__('inspect')"
+        try:
+            found = await self.kernel.evaluate(
+                {"path": f"{inspect}.getsourcefile({name})", "line": f"{inspect}.getsourcelines({name})[1]"}
+            )
+        except TimeoutError:  # the kernel is busy running a cell
+            return {}
+        try:
+            path, line = ast.literal_eval(found["path"] or "None"), int(found["line"] or 0)
+        except (ValueError, SyntaxError):
+            return {}
+        if not isinstance(path, str) or not Path(path).is_file():
+            return {}  # defined in the lab itself, or built in
+        return {"path": path, "line": line}
+
     # ---- files around the lab ----
 
     def listed_files(self) -> list[dict[str, str]]:
@@ -592,6 +619,18 @@ class LabSession:
         else:
             self._kernel_settled.set()
         self.broadcast({"type": "kernel", "status": status, "message": message})
+
+
+_NAME_CHARACTERS = re.compile(r"[\w.]*")
+
+
+def _dotted_name_at(code: str, cursor: int) -> str | None:
+    """The identifier, with any `module.` prefix, that the cursor is on."""
+    start = cursor - len(_NAME_CHARACTERS.match(code[:cursor][::-1]).group(0))  # type: ignore[union-attr]
+    end = cursor + len(re.match(r"\w*", code[cursor:]).group(0))  # type: ignore[union-attr]
+    name = code[start:end].strip(".")
+    is_name = bool(name) and all(part.isidentifier() for part in name.split("."))
+    return name if is_name else None
 
 
 _WIDGET_VIEW = "application/vnd.jupyter.widget-view+json"

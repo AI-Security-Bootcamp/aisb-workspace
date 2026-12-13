@@ -456,3 +456,33 @@ async def test_a_waiting_clear_replaces_output_without_an_empty_moment(tmp_path)
     await lab.session.run_cells(["c01"], "participant")
 
     assert [o["text"] for o in lab.cell("c01").outputs] == ["frame2\n"]
+
+
+# ---- where a name is defined ----
+
+
+async def test_locate_asks_the_kernel_about_the_name_under_the_cursor(lab, tmp_path):
+    helper = tmp_path / "utils.py"
+    helper.write_text("def score(): ...\n")
+    lab.kernel.evaluation = {"path": repr(str(helper)), "line": "1"}
+
+    code = "result = utils.score(x)"
+    found = await lab.session.locate(code, code.index("score") + 2)
+
+    assert found == {"path": str(helper), "line": 1}
+    assert "getsourcefile(utils.score)" in lab.kernel.evaluated["path"]
+
+
+@pytest.mark.parametrize(
+    ("code", "cursor", "evaluation"),
+    [
+        ("x = 1 + 2", 6, {}),
+        ("double(2)", 3, {"path": None, "line": None}),
+        ("double(2)", 3, {"path": "'<ipython-input-1>'", "line": "1"}),
+    ],
+    ids=["not on a name", "the kernel cannot find it", "defined in the lab itself"],
+)
+async def test_locate_gives_nothing_when_there_is_no_file_to_open(lab, code, cursor, evaluation):
+    lab.kernel.evaluation = evaluation
+
+    assert await lab.session.locate(code, cursor) == {}

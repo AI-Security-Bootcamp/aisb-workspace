@@ -38,6 +38,9 @@ class FakeKernel:
         self.on_comm: MessageHandler | None = None
         self.on_stray_output: MessageHandler | None = None
         self.comms_sent: list[tuple[str, dict[str, Any]]] = []
+        # What `evaluate` answers, and what it was last asked.
+        self.evaluation: dict[str, str | None] = {}
+        self.evaluated: dict[str, str] = {}
         self.fail_to_start = fail_to_start
         self.started = 0
         self.interrupted = 0
@@ -103,6 +106,10 @@ class FakeKernel:
     def send_input(self, value: str) -> None:
         assert self._input is not None
         self._input.set_result(value)
+
+    async def evaluate(self, expressions: dict[str, str]) -> dict[str, str | None]:
+        self.evaluated = expressions
+        return dict(self.evaluation)
 
     def send_comm(self, msg_type: str, content: dict[str, Any], buffers: list[bytes]) -> None:
         self.comms_sent.append((msg_type, content))
