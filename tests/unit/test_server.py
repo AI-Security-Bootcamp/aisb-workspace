@@ -58,7 +58,7 @@ def test_pages_and_files_are_served_to_this_machine(workspace):
 
     assert client.get("/").text == "<title>ui</title>"
     assert client.get("/files/plot.png").content == b"png"
-    for name in ("127.0.0.1:8765", "[::1]:8765", "localhost"):
+    for name in ("127.0.0.1:8765", "127.0.0.2:8765", "[::1]:8765", "localhost", "LOCALHOST:8765"):
         assert client.get("/", headers={"host": name}).status_code == 200, name
 
 
@@ -66,7 +66,7 @@ def test_requests_addressed_to_another_name_are_refused(workspace):
     """A DNS-rebinding page reaches 127.0.0.1 under its own domain name."""
     client, _ = workspace
 
-    for name in ("attacker.example:8765", "localhost.attacker.example", "10.0.0.5:8765", ""):
+    for name in ("attacker.example:8765", "localhost.attacker.example", "10.0.0.5:8765", "[::1", ""):
         assert client.get("/files/plot.png", headers={"host": name}).status_code == 403, name
 
     headers = {"origin": "http://attacker.example:8765"}

@@ -9,9 +9,10 @@ AGENTS.md), so anyone who can open a connection on the machine may use it.
 That leaves one way in from outside: a web page in the participant's own
 browser, which can send requests to `localhost` too. `LocalOnly` closes it:
 
-- Only requests addressed to a loopback name pass. This stops DNS rebinding,
-  where an attacker's domain is made to resolve to 127.0.0.1: the browser then
-  sends that domain in the Host header.
+- Only requests addressed to `localhost` or a loopback IP pass, the same check
+  Jupyter Server makes. This stops DNS rebinding, where an attacker's domain is
+  made to resolve to 127.0.0.1: the browser then sends that domain in the Host
+  header.
 - The WebSocket, which drives the session, only accepts the page's own origin.
   Browsers let any site open a WebSocket to any address, so another site (or
   another local port) would otherwise be able to run code.
@@ -20,6 +21,7 @@ Everything else is served over GET and changes nothing, and other sites cannot
 read the responses, because browsers keep pages from reading other origins.
 """
 
+import ipaddress
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
@@ -29,8 +31,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 # The only address Workspace listens on. Not configurable: listening anywhere else
 # would let other machines run code, since there is no login.
 LOOPBACK = "127.0.0.1"
-# Names a browser on this machine (or on the other end of an SSH tunnel) uses for it.
-LOCAL_NAMES = {"localhost", "127.0.0.1", "::1"}
 # WebSocket close code for "not allowed" (4000-4999 are for applications).
 WEBSOCKET_FORBIDDEN = 4403
 
@@ -67,7 +67,17 @@ async def _deny(scope: Scope, receive: Receive, send: Send, message: str) -> Non
 
 
 def _addressed_to_this_machine(headers: Headers) -> bool:
-    return urlsplit(f"//{headers.get('host', '')}").hostname in LOCAL_NAMES
+    """Whether the Host header names this machine: `localhost` or a loopback IP, as Jupyter Server checks."""
+    try:
+        hostname = urlsplit(f"//{headers.get('host', '')}").hostname
+    except ValueError:  # an unparsable Host, such as an unclosed "[::1"
+        return False
+    if hostname is None:
+        return False
+    try:
+        return ipaddress.ip_address(hostname).is_loopback
+    except ValueError:  # a name rather than an address
+        return hostname == "localhost"
 
 
 def _same_origin(headers: Headers) -> bool:
