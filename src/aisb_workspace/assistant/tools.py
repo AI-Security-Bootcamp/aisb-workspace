@@ -136,7 +136,8 @@ class NotebookTools:
             ),
             ToolSpec(
                 "delete_cell",
-                "Delete a cell. Instruction cells cannot be deleted.",
+                "Delete a cell you added that the participant has not kept yet, or an empty cell. "
+                "Anything else is the participant's to delete: ask them.",
                 _schema(["cell_id"], cell_id=_CELL_ID),
                 self.delete_cell,
             ),
@@ -284,11 +285,22 @@ class NotebookTools:
         return ToolResult(f"Inserted {cell.id}." + await self._lint_report(cell.id))
 
     async def delete_cell(self, arguments: dict[str, Any]) -> ToolResult:
+        # Every other change the assistant makes is marked for review and can be reverted; a
+        # deleted cell would be gone with only a shared, linear undo to bring it back. So it
+        # deletes only its own unreviewed additions and empty cells.
+        cell_id = arguments["cell_id"]
         try:
-            self._session.delete_cell(arguments["cell_id"])
+            cell = self._session.notebook.get(cell_id)
+            own_addition = cell.review_added and cell.review_by == "assistant"
+            if not own_addition and cell.source.strip():
+                return _error(
+                    f"{cell_id} has content you did not add. Deleting it is the participant's decision: "
+                    "ask them to delete it if it should go."
+                )
+            self._session.delete_cell(cell_id)
         except (UnknownCell, CellLocked) as error:
             return _error(error)
-        return ToolResult(f"Deleted {arguments['cell_id']}.")
+        return ToolResult(f"Deleted {cell_id}.")
 
     async def _lint_report(self, cell_id: str) -> str:
         """Tell the assistant about typos right after an edit, before it runs anything."""
@@ -365,5 +377,5 @@ _RUN_RESULTS = {
 }
 
 
-def _error(error: Exception) -> ToolResult:
+def _error(error: Exception | str) -> ToolResult:
     return ToolResult(str(error), is_error=True)

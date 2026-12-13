@@ -22,9 +22,18 @@ with a `reply` event carrying the same `req`, plus the fields listed under
 events the operation itself caused (for example the `cell_source` event of an
 edit), so a tab that has its reply has also seen those events.
 
+A page also sends `lab`, the path of the lab it shows (as in `init`). Operations on
+the open lab (its cells, runs, the assistant, `copy_lab`) are refused with
+`lab_changed` when `lab` names another one: cell ids repeat from lab to lab, and
+another tab may have just opened a different lab. A message without `lab` is not
+checked.
+
+A page sends at most one `set_source` per cell at a time: the next waits for the
+reply, so its `base` is the source that edit produced.
+
 | Operation | Fields | Reply |
 |---|---|---|
-| `set_source` | `id`, `source`, `base` (optional: the source the edit was made from; if the cell changed since, the edit is merged into the current source, and where both changed the same text this edit wins) | |
+| `set_source` | `id`, `source`, `base` (optional: the source the edit was made from; if the cell changed since, the edit is merged into the current source; where both changed the same text, the edit that arrived first is kept and this one is refused with `edit_conflict`) | |
 | `set_form_field` | `id`, `name`, `value` | |
 | `insert_cell` | `source`, `cell_type` (`code` or `markdown`), `after` (a cell id, `""` for the top, absent for the end) | `id` |
 | `delete_cell` | `id` | |
@@ -81,8 +90,9 @@ has not been run. `id` names the cell being edited: the code cells above it are 
 
 Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
 `kernel_unavailable`, `lab_not_found` (not a lab file inside the repository), `lab_exists` (a copy's file is already there), `terminal_unavailable` (tmux is not installed),
-`invalid_lab` (the file cannot be read as a lab), `bad_request`, `unknown_operation`,
-`internal_error`.
+`invalid_lab` (the file cannot be read as a lab), `edit_conflict` (see `set_source`), `lab_changed`
+(the operation names a lab that is no longer open), `solution_not_placed`, `bad_request`,
+`unknown_operation`, `internal_error`.
 
 ## Events (server → browser)
 

@@ -231,9 +231,13 @@ class Workspace:
         if self.lab.telemetry is None:
             self.lab.telemetry = LabTelemetry(self.events, self.lab.session, self._relative(self.lab))
             self.lab.session.subscribe(self.lab.telemetry)
-        self.operations |= _recorded(session_operations(self.lab.session, self.spawn), self.lab.telemetry)
+        on_lab = _recorded(session_operations(self.lab.session, self.spawn), self.lab.telemetry)
         if self.lab.assistant:
-            self.operations |= assistant_operations(self.lab.assistant, self.spawn)
+            on_lab |= assistant_operations(self.lab.assistant, self.spawn)
+        # Cell ids are positions (c01, c02, ...), the same in every lab: an operation a tab sent
+        # before it heard that another lab was opened must not act on the new one.
+        path = self.lab.session.files.display_path(self.lab.session.files.lab_path)
+        self.operations |= {name: _for_lab(operation, path) for name, operation in on_lab.items()}
         self._files_app = StaticFiles(directory=self.lab.session.files.folder)
 
     def _lab_operations(self) -> dict[str, Operation]:
@@ -245,6 +249,8 @@ class Workspace:
             return None
 
         async def copy_lab(message: Message, tab: str) -> Reply:
+            if self.lab and message.get("lab") not in (None, self._relative(self.lab)):
+                raise OperationError("lab_changed", "Another lab was opened meanwhile; nothing was copied.")
             return self.copy(field(message, "owner", str))
 
         async def terminal_run(message: Message, tab: str) -> Reply:
@@ -359,6 +365,21 @@ def _recorded(operations: dict[str, Operation], telemetry: LabTelemetry) -> dict
         name: recording(operation, _RECORDED_OPERATIONS[name]) if name in _RECORDED_OPERATIONS else operation
         for name, operation in operations.items()
     }
+
+
+def _for_lab(operation: Operation, path: str) -> Operation:
+    """`operation`, refused with `lab_changed` when the message names a lab other than `path`.
+
+    Pages send the lab they show as `lab`; a message without one (another client) is not checked.
+    """
+
+    async def checked(message: Message, tab: str) -> Reply:
+        named = message.get("lab")
+        if named is not None and named != path:
+            raise OperationError("lab_changed", f"This was meant for {named}, but {path} is open now.")
+        return await operation(message, tab)
+
+    return checked
 
 
 def _version() -> str:

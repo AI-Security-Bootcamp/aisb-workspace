@@ -22,6 +22,10 @@ CellType = Literal["code", "markdown"]
 # `# %%` followed by whitespace or the end of the line; `# %%timeit` is an ordinary comment.
 _MARKER = re.compile(r"^# %%(?P<rest>\s.*|)$")
 _MARKDOWN_TAG = re.compile(r"\[(markdown|md)\]")
+# A line in a code cell that would read back as a cell marker (`# %%`, pasted from VS Code, say)
+# is stored with one more backslash after `# ` (`# \%%`), and read back with one fewer: the cell
+# stays whole in Workspace and in VS Code, and every line comes back as it was typed.
+_CODE_MARKER = re.compile(r"^# (?P<slashes>\\*)%%(?P<rest>\s.*|)$")
 _OPTION_KEY = re.compile(r"(?:^|\s)(\w+)=")
 _HEADER_FENCE = "# ---"
 HEADER_KEY = "aisb"
@@ -153,7 +157,7 @@ def _parse_cells(text: str) -> list[LabCell]:
         if marker is None:
             # Code before the first marker is a cell of its own, if there is any.
             if source.strip():
-                cells.append(LabCell("code", source))
+                cells.append(LabCell("code", _unescape_code(source)))
             return
         # The `[markdown]` tag sits before the options; brackets inside an option's value are not it.
         first_option = _OPTION_KEY.search(marker)
@@ -164,7 +168,7 @@ def _parse_cells(text: str) -> list[LabCell]:
         cells.append(
             LabCell(
                 "markdown" if is_markdown else "code",
-                _uncomment(source) if is_markdown else source,
+                _uncomment(source) if is_markdown else _unescape_code(source),
                 options,
                 title,
             )
@@ -214,7 +218,7 @@ def _serialize_cell(cell: LabCell) -> str:
         marker += f" {key}={json.dumps(value, ensure_ascii=False)}"
     if not cell.source:
         return marker  # an empty cell is just its marker line
-    source = _comment(cell.source) if cell.cell_type == "markdown" else cell.source
+    source = _comment(cell.source) if cell.cell_type == "markdown" else _escape_code(cell.source)
     return f"{marker}\n{source}".rstrip("\n")
 
 
@@ -236,11 +240,31 @@ def _definition_at(cell: LabCell, last: bool) -> bool:
         return False
     try:
         body = ast.parse(cell.source).body
-    except SyntaxError:
+    except (SyntaxError, ValueError):  # ValueError: text Python cannot read, such as a lone surrogate
         return False
     return bool(body) and isinstance(
         body[-1 if last else 0], ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
     )
+
+
+def _escape_code(source: str) -> str:
+    """Code as stored: a marker-like line gets one more backslash (see _CODE_MARKER)."""
+
+    def escape(line: str) -> str:
+        match = _CODE_MARKER.match(line)
+        return f"# \\{match['slashes']}%%{match['rest']}" if match else line
+
+    return "\n".join(escape(line) for line in source.split("\n"))
+
+
+def _unescape_code(source: str) -> str:
+    """Code as typed: an escaped marker-like line loses the backslash it was stored with."""
+
+    def unescape(line: str) -> str:
+        match = _CODE_MARKER.match(line)
+        return f"# {match['slashes'][1:]}%%{match['rest']}" if match and match["slashes"] else line
+
+    return "\n".join(unescape(line) for line in source.split("\n"))
 
 
 def _uncomment(source: str) -> str:

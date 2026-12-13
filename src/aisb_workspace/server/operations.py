@@ -12,7 +12,7 @@ from ..assistant.agent import Assistant
 from ..core.document import UnknownCell
 from ..core.files import FileAccessError
 from ..core.github import github_branch
-from ..core.session import CellLocked, LabSession, SolutionNotPlaced
+from ..core.session import CellLocked, EditConflict, LabSession, SolutionNotPlaced
 from ..labfile import FormError
 
 Message = dict[str, Any]
@@ -39,6 +39,8 @@ def as_operation_error(error: Exception) -> OperationError | None:
         return OperationError("unknown_cell", str(error))
     if isinstance(error, CellLocked):
         return OperationError("cell_locked", str(error))
+    if isinstance(error, EditConflict):
+        return OperationError("edit_conflict", str(error))
     if isinstance(error, SolutionNotPlaced):
         return OperationError("solution_not_placed", str(error))
     if isinstance(error, FormError):

@@ -42,6 +42,8 @@ export class Connection {
   constructor(
     private readonly onEvent: (event: ServerEvent) => void,
     private readonly onStatus: (status: ConnectionStatus) => void,
+    /** The lab this page shows (its path), sent with every request; null while none is open. */
+    private readonly currentLab: () => string | null = () => null,
   ) {
     this.connect();
   }
@@ -79,7 +81,10 @@ export class Connection {
         },
         reject,
       });
-      this.socket!.send(JSON.stringify({ op, ...fields, req }));
+      // The server refuses an operation on a lab other than the one named (`lab_changed`):
+      // cell ids repeat from lab to lab, and another tab may have just opened a different one.
+      const lab = this.currentLab();
+      this.socket!.send(JSON.stringify({ op, ...fields, ...(lab === null ? {} : { lab }), req }));
     });
   }
 

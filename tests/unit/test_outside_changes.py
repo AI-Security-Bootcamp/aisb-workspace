@@ -209,3 +209,28 @@ def test_a_cell_added_here_and_not_saved_stays_where_it_was():
     reload = merge(cells("a", "b"), cells("a", "b", "c"), current, new_cell)
 
     assert [cell.source for cell in reload.cells] == ["a", "mine", "b", "c"]
+
+
+async def test_typing_done_while_saving_is_paused_is_kept_when_the_lab_closes(lab):
+    lab.path.unlink()  # git checkout to a branch without the lab
+    lab.session.check_lab_file()
+    lab.session.set_source("c04", "print typed_while_paused", "participant")
+
+    await lab.session.close()
+
+    kept = list((lab.path.parent / ".aisb-workspace").glob("day1_answers.py.unsaved-*.py"))
+    assert len(kept) == 1 and "typed_while_paused" in kept[0].read_text()
+
+
+async def test_a_write_landing_while_a_change_is_taken_in_is_not_overwritten(lab):
+    """The stamp is taken before reading: a second write after the read still counts as a change."""
+    edit_file(lab, "print one", "print('first editor')")
+    text = lab.session.files.peek_lab()
+    lab.path.write_text(text.replace("first editor", "a formatter, a moment later"))  # after the read
+    lab.session.files.adopt(text)
+
+    from aisb_workspace.core.files import LabChangedOutside
+
+    with pytest.raises(LabChangedOutside):
+        lab.session.files.write_lab(text)
+    assert "a formatter, a moment later" in lab.path.read_text()

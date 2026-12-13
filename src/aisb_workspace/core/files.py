@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,8 @@ class LabFiles:
         # Its content then: a file rewritten with the same content (git stash and pop) is still ours.
         self._lab_text: str | None = None
         self._solutions_cache: tuple[Path, int, dict[str, str]] | None = None
+        # The stamp taken by the last `peek_lab`.
+        self._peeked: tuple[int, int] | None = None
 
     # ---- the lab file itself ----
 
@@ -57,11 +60,14 @@ class LabFiles:
 
     def peek_lab(self) -> str:
         """The lab file as it is now, without taking it as known (see `adopt`). OSError if it is gone."""
+        # The stamp is taken before reading: a write landing after the read then still shows as
+        # a change when saving, instead of being taken as known and overwritten.
+        self._peeked = self._lab_stamp()
         return self.lab_path.read_text(encoding="utf-8")
 
     def adopt(self, text: str) -> None:
         """Take `text`, just read with `peek_lab`, as the file's known content: saving over it is fine now."""
-        self._lab_seen, self._lab_text = self._lab_stamp(), text
+        self._lab_seen, self._lab_text = self._peeked, text
 
     def write_lab(self, text: str) -> None:
         """Save the lab, unless another program wrote the file in the meantime (`LabChangedOutside`)."""
@@ -91,6 +97,13 @@ class LabFiles:
         except OSError:
             return None
         return status.st_mtime_ns, status.st_size
+
+    def keep_aside(self, text: str) -> Path:
+        """Write a lab that could not be saved to the state folder, dated; returns where."""
+        self._ensure_state_folder()
+        path = self._state_path(f"unsaved-{time.strftime('%Y%m%d-%H%M%S')}.py")
+        path.write_text(text, encoding="utf-8", errors="replace")
+        return path
 
     # ---- what Workspace remembers between runs ----
 

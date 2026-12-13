@@ -227,3 +227,53 @@ describe("a dropped connection", () => {
     expect(page.values()).toEqual(["abc"]);
   });
 });
+
+describe("one source edit in flight per cell", () => {
+  it("holds a newer source until the edit in flight is answered, then sends the latest", async () => {
+    const page = setup();
+    page.type("c01", null, "a", 0);
+    page.type("c01", null, "ab", 0);
+    page.type("c01", null, "abc", 0);
+    expect(page.values()).toEqual(["a"]); // the next would say it was made from the text before "a"
+
+    page.sent[0].answer();
+    await settle();
+    expect(page.values()).toEqual(["a", "abc"]);
+    expect(page.confirmed).toEqual([]);
+
+    page.sent[1].answer();
+    await settle();
+    expect(page.confirmed).toEqual(["c01"]);
+  });
+
+  it("lets a flush finish only once the held source has been sent", async () => {
+    const page = setup();
+    page.type("c01", null, "a", 0);
+    page.type("c01", null, "ab");
+    let flushed = false;
+    void page.sync.flush().then(() => (flushed = true));
+    await settle();
+    expect(flushed).toBe(false); // a run sent now would reach the server before "ab"
+
+    page.sent[0].answer();
+    await settle();
+    expect(page.values()).toEqual(["a", "ab"]);
+    expect(flushed).toBe(true);
+  });
+
+  it("does not hold form fields, which carry no base", () => {
+    const page = setup();
+    page.type("c01", "model", "large", 0);
+    page.type("c01", "model", "small", 0);
+    expect(page.values()).toEqual(["large", "small"]);
+  });
+
+  it("takes a refusal because another edit got there first quietly, and confirms", async () => {
+    const page = setup();
+    page.type("c01", null, "mine", 0);
+    page.sent[0].refuse(new OperationError("edit_conflict", "changed at the same place"));
+    await settle();
+    expect(page.failures).toEqual([]);
+    expect(page.confirmed).toEqual(["c01"]);
+  });
+});
