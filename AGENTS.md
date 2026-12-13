@@ -28,7 +28,24 @@ When designing a non-trivial feature, follow these principles.
 - Before designing a non-trivial feature, think about reference solutions you can consider first (e.g., how Google Colab, VS Code, or popular web education platforms work).
 
 ## Developing
-TODO
+
+Python 3.11+, managed with [uv](https://docs.astral.sh/uv/). `uv sync` installs everything.
+
+| Path | Contents |
+|---|---|
+| `src/aisb_workspace/labfile/` | The lab file format: text to cells and back, form fields, reference solutions. Pure functions, no I/O. |
+| `src/aisb_workspace/core/` | The live notebook: document model and undo history. |
+| `docs/FILE-FORMAT.md` | Specification of the lab file format. Update it with any change to `labfile/`. |
+| `tests/unit/` | Unit tests. |
+
+Checks, each run from the repository root:
+
+```bash
+uv run pytest tests/unit/test_forms.py   # one file while iterating
+uv run pytest -n 8                       # everything, in parallel
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+```
 
 
 ### Execution environment

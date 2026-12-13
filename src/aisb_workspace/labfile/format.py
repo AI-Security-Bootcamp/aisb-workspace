@@ -1,0 +1,214 @@
+"""Reading and writing lab files (see docs/FILE-FORMAT.md).
+
+A lab file is a plain Python file in the jupytext "percent" format: `# %%`
+marker lines split it into cells, instruction cells are `# %% [markdown]`
+comment blocks, and `key=value` pairs on a marker line carry cell options.
+An optional YAML header in comments holds lab-wide settings.
+
+This module only converts between text and plain data. It knows nothing about
+kernels, outputs or the UI.
+"""
+
+import ast
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import yaml
+
+CellType = Literal["code", "markdown"]
+
+_MARKER = re.compile(r"^# %%(?P<rest>.*)$")
+_MARKDOWN_TAG = re.compile(r"\[(markdown|md)\]")
+_OPTION_KEY = re.compile(r"(?:^|\s)(\w+)=")
+_HEADER_FENCE = "# ---"
+HEADER_KEY = "aisb"
+
+
+@dataclass
+class LabCell:
+    """One cell as it is stored in the file."""
+
+    cell_type: CellType
+    source: str
+    # Options from the marker line, e.g. {"exercise": "roc_curve"}.
+    options: dict[str, Any] = field(default_factory=dict)
+    # Free text between `# %%` and the options (jupytext calls it the cell title).
+    title: str = ""
+
+
+@dataclass
+class LabSettings:
+    """Lab-wide settings from the `aisb:` section of the file's header."""
+
+    title: str | None = None
+    # File that holds the reference solutions, relative to the lab file.
+    solutions: str | None = None
+    # Files worth reading alongside the lab (utilities, tests), relative to the lab file.
+    files: list[str] = field(default_factory=list)
+    # Virtual environment whose Python runs the lab, relative to the repository root.
+    python: str | None = None
+
+
+@dataclass
+class LabFile:
+    cells: list[LabCell]
+    settings: LabSettings = field(default_factory=LabSettings)
+    # The header exactly as written, so saving does not rewrite it.
+    raw_header: str = ""
+
+
+class LabFileError(ValueError):
+    """The file is not a valid lab file; the message says what to fix."""
+
+
+def parse_lab(text: str) -> LabFile:
+    raw_header, body = _split_header(text)
+    return LabFile(cells=_parse_cells(body), settings=_parse_settings(raw_header), raw_header=raw_header)
+
+
+def serialize_lab(lab: LabFile) -> str:
+    text = lab.raw_header
+    previous: LabCell | None = None
+    for cell in lab.cells:
+        if text:
+            text += "\n" * (1 + _blank_lines_between(previous, cell))
+        text += _serialize_cell(cell)
+        previous = cell
+    return text + "\n"
+
+
+# ---- header -------------------------------------------------------------------
+
+
+def _split_header(text: str) -> tuple[str, str]:
+    """Separate the leading `# ---` ... `# ---` comment block from the cells."""
+    lines = text.split("\n")
+    if not lines or lines[0].rstrip() != _HEADER_FENCE:
+        return "", text
+    for end in range(1, len(lines)):
+        if lines[end].rstrip() == _HEADER_FENCE:
+            return "\n".join(lines[: end + 1]), "\n".join(lines[end + 1 :])
+    raise LabFileError(f"The header opened by '{_HEADER_FENCE}' on line 1 is never closed.")
+
+
+def _parse_settings(raw_header: str) -> LabSettings:
+    if not raw_header:
+        return LabSettings()
+    try:
+        header = yaml.safe_load(_uncomment("\n".join(raw_header.split("\n")[1:-1]))) or {}
+    except yaml.YAMLError as error:
+        raise LabFileError(f"The header is not valid YAML: {error}") from error
+    section = header.get(HEADER_KEY) or {} if isinstance(header, dict) else {}
+    known = LabSettings.__dataclass_fields__
+    unknown = sorted(set(section) - set(known))
+    if unknown:
+        raise LabFileError(f"Unknown header setting(s) under '{HEADER_KEY}': {', '.join(unknown)}.")
+    return LabSettings(**section)
+
+
+# ---- cells --------------------------------------------------------------------
+
+
+def _parse_cells(text: str) -> list[LabCell]:
+    cells: list[LabCell] = []
+    marker: str | None = None
+    body: list[str] = []
+
+    def flush() -> None:
+        source = "\n".join(body).strip("\n")
+        if marker is None:
+            # Code before the first marker is a cell of its own, if there is any.
+            if source.strip():
+                cells.append(LabCell("code", source))
+            return
+        is_markdown = bool(_MARKDOWN_TAG.search(marker))
+        title, options = _parse_marker(_MARKDOWN_TAG.sub("", marker, count=1))
+        cells.append(
+            LabCell(
+                "markdown" if is_markdown else "code",
+                _uncomment(source) if is_markdown else source,
+                options,
+                title,
+            )
+        )
+
+    for line in text.split("\n"):
+        match = _MARKER.match(line)
+        if match:
+            flush()
+            marker, body = match.group("rest"), []
+        else:
+            body.append(line)
+    flush()
+    return cells
+
+
+def _parse_marker(rest: str) -> tuple[str, dict[str, Any]]:
+    """Split what follows `# %%` into a free-text title and `key=value` options.
+
+    Values are JSON (`"name"`, `true`, `3`, `["a", "b"]`), so they may contain
+    spaces. A value that is not valid JSON is read as a bare word.
+    """
+    first = _OPTION_KEY.search(rest)
+    title = (rest[: first.start()] if first else rest).strip()
+    options: dict[str, Any] = {}
+    decoder = json.JSONDecoder()
+    position = first.start() if first else len(rest)
+    while match := _OPTION_KEY.search(rest, position):
+        try:
+            value, end = decoder.raw_decode(rest, match.end())
+        except json.JSONDecodeError:
+            word = re.match(r"\S*", rest[match.end() :])
+            assert word is not None  # `\S*` always matches
+            value, end = word.group(0), match.end() + len(word.group(0))
+        options[match.group(1)] = value
+        position = end
+    return title, options
+
+
+def _serialize_cell(cell: LabCell) -> str:
+    marker = "# %%"
+    if cell.title:
+        marker += f" {cell.title}"
+    if cell.cell_type == "markdown":
+        marker += " [markdown]"
+    for key, value in cell.options.items():
+        marker += f" {key}={json.dumps(value, ensure_ascii=False)}"
+    source = _comment(cell.source) if cell.cell_type == "markdown" else cell.source
+    return f"{marker}\n{source}".rstrip("\n")
+
+
+def _blank_lines_between(previous: LabCell | None, following: LabCell) -> int:
+    """Blank lines to write before a cell: what code formatters (black, ruff) would leave.
+
+    They put two blank lines around top-level functions and classes, and treat
+    the marker comment as part of the definition below it. Writing the same
+    keeps a formatter and Workspace from undoing each other's whitespace.
+    """
+    if previous is not None and _definition_at(previous, last=True):
+        return 2
+    return 2 if previous is not None and _definition_at(following, last=False) else 1
+
+
+def _definition_at(cell: LabCell, last: bool) -> bool:
+    """Whether a code cell ends (or starts) with a function or class definition."""
+    if cell.cell_type != "code":
+        return False
+    try:
+        body = ast.parse(cell.source).body
+    except SyntaxError:
+        return False
+    return bool(body) and isinstance(
+        body[-1 if last else 0], ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+    )
+
+
+def _uncomment(source: str) -> str:
+    """Markdown and the header are stored as `# `-prefixed comment lines."""
+    return "\n".join(re.sub(r"^# ?", "", line) for line in source.split("\n"))
+
+
+def _comment(source: str) -> str:
+    return "\n".join(f"# {line}".rstrip() for line in source.split("\n"))
