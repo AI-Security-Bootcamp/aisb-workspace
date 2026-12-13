@@ -1,5 +1,6 @@
 /* Colours and fonts. Everything else refers to these variables, so the light
-   and the dark theme share every rule. */
+   and the dark theme share every rule. Which theme shows is set on <html> as
+   data-theme (see theme.ts): the system's, unless the participant chose one. */
 
 :root {
   --bg: #faf9f7;
@@ -42,40 +43,40 @@
   --topbar-height: 50px;
   --gutter-width: 66px;
 
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #17171b;
-    --surface: #1f1f25;
-    --sunken: #1b1b20;
-    --border: #2f2f38;
-    --border-strong: #454552;
-    --text: #e8e6e1;
-    --muted: #a09b93;
-    --faint: #6c6861;
-    --accent: #7ea2ff;
-    --accent-soft: #232c45;
-    --on-accent: #10131c;
-    --assistant: #b197fc;
-    --assistant-soft: #2a2440;
-    --ok: #4ade80;
-    --error: #ff8b7d;
-    --error-soft: #33201e;
-    --stale: #f5a524;
-    --stale-soft: #33291a;
-    --added: #1c3324;
-    --added-strong: #2c6140;
-    --removed: #3a2020;
-    --removed-strong: #7a3531;
-    --shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+:root[data-theme="dark"] {
+  color-scheme: dark;
 
-    --tok-keyword: #ff7b72;
-    --tok-string: #a5d6ff;
-    --tok-comment: #8b949e;
-    --tok-number: #79c0ff;
-    --tok-def: #d2a8ff;
-    --tok-class: #ffa657;
-  }
+  --bg: #17171b;
+  --surface: #1f1f25;
+  --sunken: #1b1b20;
+  --border: #2f2f38;
+  --border-strong: #454552;
+  --text: #e8e6e1;
+  --muted: #a09b93;
+  --faint: #6c6861;
+  --accent: #7ea2ff;
+  --accent-soft: #232c45;
+  --on-accent: #10131c;
+  --assistant: #b197fc;
+  --assistant-soft: #2a2440;
+  --ok: #4ade80;
+  --error: #ff8b7d;
+  --error-soft: #33201e;
+  --stale: #f5a524;
+  --stale-soft: #33291a;
+  --added: #1c3324;
+  --added-strong: #2c6140;
+  --removed: #3a2020;
+  --removed-strong: #7a3531;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+
+  --tok-keyword: #ff7b72;
+  --tok-string: #a5d6ff;
+  --tok-comment: #8b949e;
+  --tok-number: #79c0ff;
+  --tok-def: #d2a8ff;
+  --tok-class: #ffa657;
 }

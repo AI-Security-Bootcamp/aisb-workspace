@@ -8,6 +8,7 @@ import { Terminal } from "@xterm/xterm";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { serverUrl } from "../connection";
 import { useWorkspace } from "../context";
+import { onThemeChange, themeColour } from "../theme";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -34,16 +35,12 @@ export default function TerminalPanel({ onClose }: { onClose(): void }) {
 
   useEffect(() => {
     const terminal = new Terminal({
-      fontFamily: cssVariable("--mono") || "monospace",
+      fontFamily: themeColour("--mono") || "monospace",
       fontSize: 13,
       cursorBlink: true,
-      theme: {
-        background: cssVariable("--surface"),
-        foreground: cssVariable("--text"),
-        cursor: cssVariable("--accent"),
-        selectionBackground: cssVariable("--accent-soft"),
-      },
+      theme: terminalTheme(),
     });
+    const stopFollowingTheme = onThemeChange(() => (terminal.options.theme = terminalTheme()));
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(host.current!);
@@ -82,6 +79,7 @@ export default function TerminalPanel({ onClose }: { onClose(): void }) {
     terminal.focus();
 
     return () => {
+      stopFollowingTheme();
       fitWhenResized.disconnect();
       typing.dispose();
       resizing.dispose();
@@ -183,6 +181,12 @@ export default function TerminalPanel({ onClose }: { onClose(): void }) {
   );
 }
 
-function cssVariable(name: string): string {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+/** The terminal's colours, from the page's theme. */
+function terminalTheme() {
+  return {
+    background: themeColour("--surface"),
+    foreground: themeColour("--text"),
+    cursor: themeColour("--accent"),
+    selectionBackground: themeColour("--accent-soft"),
+  };
 }

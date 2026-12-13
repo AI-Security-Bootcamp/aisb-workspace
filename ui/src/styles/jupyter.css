@@ -174,68 +174,66 @@
 }
 
 /* Jupyter's ANSI colours are picked for a light page; these suit a dark one. */
-@media (prefers-color-scheme: dark) {
-  .jp-RenderedText pre .ansi-black-fg {
-    color: #8b8f99;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-black-fg {
+  color: #8b8f99;
+}
 
-  .jp-RenderedText pre .ansi-red-fg {
-    color: #ff8b7d;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-red-fg {
+  color: #ff8b7d;
+}
 
-  .jp-RenderedText pre .ansi-green-fg {
-    color: #4ade80;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-green-fg {
+  color: #4ade80;
+}
 
-  .jp-RenderedText pre .ansi-yellow-fg {
-    color: #f5c451;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-yellow-fg {
+  color: #f5c451;
+}
 
-  .jp-RenderedText pre .ansi-blue-fg {
-    color: #7ea2ff;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-blue-fg {
+  color: #7ea2ff;
+}
 
-  .jp-RenderedText pre .ansi-magenta-fg {
-    color: #d2a8ff;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-magenta-fg {
+  color: #d2a8ff;
+}
 
-  .jp-RenderedText pre .ansi-cyan-fg {
-    color: #67d4e8;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-cyan-fg {
+  color: #67d4e8;
+}
 
-  .jp-RenderedText pre .ansi-white-fg {
-    color: #d9d6d0;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-white-fg {
+  color: #d9d6d0;
+}
 
-  .jp-RenderedText pre .ansi-black-intense-fg {
-    color: #a3a7b0;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-black-intense-fg {
+  color: #a3a7b0;
+}
 
-  .jp-RenderedText pre .ansi-red-intense-fg {
-    color: #ffa99e;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-red-intense-fg {
+  color: #ffa99e;
+}
 
-  .jp-RenderedText pre .ansi-green-intense-fg {
-    color: #7ee8a6;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-green-intense-fg {
+  color: #7ee8a6;
+}
 
-  .jp-RenderedText pre .ansi-yellow-intense-fg {
-    color: #ffd97a;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-yellow-intense-fg {
+  color: #ffd97a;
+}
 
-  .jp-RenderedText pre .ansi-blue-intense-fg {
-    color: #a3bcff;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-blue-intense-fg {
+  color: #a3bcff;
+}
 
-  .jp-RenderedText pre .ansi-magenta-intense-fg {
-    color: #e2c4ff;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-magenta-intense-fg {
+  color: #e2c4ff;
+}
 
-  .jp-RenderedText pre .ansi-cyan-intense-fg {
-    color: #93e4f3;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-cyan-intense-fg {
+  color: #93e4f3;
+}
 
-  .jp-RenderedText pre .ansi-white-intense-fg {
-    color: #f5f3ee;
-  }
+:root[data-theme="dark"] .jp-RenderedText pre .ansi-white-intense-fg {
+  color: #f5f3ee;
 }
