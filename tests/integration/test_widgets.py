@@ -73,7 +73,15 @@ async def test_a_widget_is_announced_and_follows_the_browser(lab):
     await session.run_cells(["c02"], "participant")
 
     assert text_of(session.notebook.get("c02")) == "8\n"
-    assert view["model_id"] in await session.widgets.open_comms()
+
+    # A browser that connects now is told about the slider, with the value it has by now.
+    def known_value():
+        states = {
+            e["content"]["comm_id"]: e["content"]["data"]["state"] for e in session.widgets.open_widgets()
+        }
+        return states.get(view["model_id"], {}).get("value")
+
+    await until(lambda: known_value() == 8)
 
 
 async def test_output_widget_keeps_what_is_printed_inside_it(lab):

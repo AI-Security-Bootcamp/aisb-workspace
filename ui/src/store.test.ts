@@ -553,6 +553,13 @@ describe("notice", () => {
 });
 
 describe("other events", () => {
+  it("an event of a kind this build does not know leaves the state as it was", () => {
+    const state = opened(cell("c01"));
+    const fromNewerServer = { type: "something_new", detail: 1 } as unknown as ServerEvent;
+
+    expect(reduce(state, { type: "server", event: fromNewerServer, at: 0 })).toBe(state);
+  });
+
   it("kernel and diagnostics replace what was known", () => {
     const diagnostics = {
       c01: [{ line: 0, column: 0, end_line: 0, end_column: 1, message: "m", code: "F821", severity: "error" as const }],

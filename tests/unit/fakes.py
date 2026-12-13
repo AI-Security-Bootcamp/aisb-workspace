@@ -107,9 +107,6 @@ class FakeKernel:
     def send_comm(self, msg_type: str, content: dict[str, Any], buffers: list[bytes]) -> None:
         self.comms_sent.append((msg_type, content))
 
-    async def comm_info(self) -> dict[str, Any]:
-        return {"w1": {"target_name": "jupyter.widget"}}
-
     async def complete(self, code: str, cursor: int) -> Message:
         return {"matches": ["print"], "cursor_start": 0, "cursor_end": cursor, "metadata": {}}
 

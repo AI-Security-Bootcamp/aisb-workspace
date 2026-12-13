@@ -75,10 +75,6 @@ class Kernel(Protocol):
         """Send a comm message (`comm_open`, `comm_msg` or `comm_close`) to the kernel."""
         ...
 
-    async def comm_info(self) -> dict[str, Any]:
-        """The comms that are open in the kernel: comm id -> {"target_name": ...}."""
-        ...
-
 
 class JupyterKernel:
     def __init__(self, python: str, cwd: Path, startup_code: str = ""):
@@ -183,16 +179,6 @@ class JupyterKernel:
             message = self._client.session.msg(msg_type, content)
             message["buffers"] = buffers
             self._client.shell_channel.send(message)
-
-    async def comm_info(self) -> dict[str, Any]:
-        if self._client is None:
-            return {}
-        try:
-            reply = await self._reply_to(self._client.comm_info(), EDITOR_REQUEST_TIMEOUT)
-        except TimeoutError:  # the kernel is busy; widgets catch up on the next request
-            return {}
-        comms: dict[str, Any] = reply.get("comms", {})
-        return comms
 
     # ---- internals ----
 

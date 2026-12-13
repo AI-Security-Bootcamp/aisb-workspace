@@ -80,6 +80,18 @@
 
   --jp-search-unselected-match-background-color: color-mix(in srgb, #facc15 40%, transparent);
   --jp-search-unselected-match-color: var(--text);
+
+  /* What ipywidgets' stylesheet reads on top of the above (see widgets.css). */
+  --jp-ui-font-scale-factor: 1.2;
+  --jp-ui-font-size2: 15px;
+  --jp-ui-font-size3: 18px;
+  --jp-inverse-ui-font-color0: var(--bg);
+  --jp-inverse-ui-font-color1: var(--bg);
+  --jp-brand-color0: var(--accent);
+  --jp-brand-color2: color-mix(in srgb, var(--accent) 60%, var(--surface));
+  --jp-brand-color3: var(--accent-soft);
+  --jp-accent-color0: var(--ok);
+  --jp-accent-color1: var(--ok);
 }
 
 /* ---- adjustments to the rendered outputs ---- */

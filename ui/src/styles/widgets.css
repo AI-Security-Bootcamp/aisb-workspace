@@ -1,0 +1,27 @@
+/* Widgets (ipywidgets). Their own stylesheet derives its `--jp-widgets-*`
+   variables from the `--jp-*` ones that jupyter.css maps onto our theme, so
+   they follow light and dark mode. This file adjusts the few that should match
+   our own controls. It is loaded with the widget library, after that
+   library's stylesheet, so that these values win. */
+
+:root {
+  --jp-widgets-font-size: 13px;
+  --jp-widgets-border-radius: 6px;
+  --jp-widgets-input-background-color: var(--bg);
+  --jp-widgets-input-border-color: var(--border-strong);
+  --jp-widgets-input-focus-border-color: var(--accent);
+  --jp-widgets-slider-handle-border-color: var(--border-strong);
+  --jp-widgets-slider-handle-background-color: var(--surface);
+  --jp-widgets-slider-active-handle-color: var(--accent);
+}
+
+/* The plain text that stands in for a widget that cannot be shown. */
+.widget-view > pre {
+  color: var(--muted);
+}
+
+/* An Output widget holds cell outputs: it has no frame unless its layout gives it one. */
+.widget-output {
+  display: block;
+  min-width: 0;
+}

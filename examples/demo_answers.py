@@ -20,6 +20,7 @@
 # | Detector settings | A form: fields that rewrite values in the code |
 # | Exercise | A failing test, and a reference solution in the cell's ⋯ menu |
 # | Outputs | Plots, tables, math, HTML, live updates, long output, errors, `input()` |
+# | Widgets | Sliders, buttons and live displays that stay connected to Python |
 #
 # The helpers live in [demo_utils.py](demo_utils.py); the test for the exercise starts at
 # [line 28](demo_utils.py#L28). With precision $P = \frac{TP}{TP + FP}$ and recall
@@ -37,9 +38,13 @@
 import sys
 import time
 
+import ipywidgets as widgets
 import matplotlib.pyplot as plt
 from demo_utils import describe, make_scores, test_precision_recall
 from IPython.display import HTML, JSON, Markdown, Math, display
+from rich.live import Live
+from rich.table import Table
+from tqdm.auto import tqdm
 
 print("Setup done: helpers imported.")
 
@@ -165,3 +170,68 @@ flag_rate(3, 0)
 # %% A question for the participant
 answer = input("Which threshold would you deploy? ")
 print(f"You chose {answer}.")
+
+# %% [markdown]
+# ## Widgets
+#
+# Widgets (ipywidgets) are controls that stay connected to Python: moving one changes a value in
+# the kernel, and Python can redraw one while a cell runs. Progress bars and live tables are
+# widgets too.
+
+# %% A slider
+strictness = widgets.IntSlider(value=5, min=0, max=10, description="Strictness")
+display(strictness)
+
+# %%
+print(f"The slider is at {strictness.value}.")
+
+
+# %% A function that runs again whenever its slider moves
+@widgets.interact(threshold=(0.0, 1.0, 0.05))
+def count_flagged(threshold=0.5):
+    flagged = sum(score >= threshold for score in scores)
+    print(f"{flagged} of {len(scores)} samples are flagged at threshold {threshold:.2f}")
+
+
+# %% An Output widget: a place that code can print into
+log = widgets.Output(layout={"border": "1px solid gray", "padding": "4px 8px"})
+display(log)
+with log:
+    print("Printed inside `with log:`, so this line belongs to the widget, not to the cell.")
+
+# %%
+log.append_stdout("Appended by a later cell.\n")
+
+# %% A button
+clicks = widgets.Output()
+button = widgets.Button(description="Count a click")
+
+
+def count_click(_button):
+    with clicks:
+        print(f"Clicked at {time.strftime('%H:%M:%S')}")
+
+
+button.on_click(count_click)
+display(button, clicks)
+
+# %% A progress bar
+for _ in tqdm(range(40), desc="Scoring samples"):
+    time.sleep(0.05)
+
+
+# %% A table that updates while the cell runs
+def progress_table(done: int, total: int) -> Table:
+    table = Table(title="Evaluation")
+    table.add_column("samples")
+    table.add_column("flagged")
+    table.add_column("progress")
+    flagged = sum(score >= threshold for score in scores[:done])
+    table.add_row(f"{done}/{total}", str(flagged), "#" * (done // 2))
+    return table
+
+
+with Live(progress_table(0, 40), refresh_per_second=10) as live:
+    for done in range(1, 41):
+        time.sleep(0.1)
+        live.update(progress_table(done, 40), refresh=True)

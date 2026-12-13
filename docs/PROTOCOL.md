@@ -43,7 +43,7 @@ edit), so a tab that has its reply has also seen those events.
 | `complete` | `code`, `cursor` | `matches`, `types`, `start`, `end` |
 | `inspect` | `code`, `cursor` | `found`, `text` |
 | `comm` | `msg_type` (`comm_open`, `comm_msg` or `comm_close`), `content`, `buffers` (base64 strings) | |
-| `comm_info` | | `comms`: comm id → `{target_name}` |
+| `open_widgets` | | `widgets`: a `comm_open` event for every open widget, carrying its current state |
 | `read_file` | `path` (relative to the lab's folder, or absolute) | `name`, `text` |
 | `chat` | `text`, `focused` (the cell the participant is looking at, optional) | |
 | `assistant_interrupt` | | |
@@ -132,15 +132,16 @@ unchanged in both directions: `comm` events carry the kernel's `comm_open`,
 `comm_msg` and `comm_close` messages, and the `comm` operation sends the
 browser's. Binary buffers travel as base64 strings.
 
-A browser that connects after widgets were created asks for `comm_info` and
-then requests each widget's state with a `request_state` comm message, as a
-Jupyter frontend does. When the kernel restarts (a `kernel` event with status
-`restarting`), all widgets are gone.
+A browser that connects after widgets were created asks for `open_widgets` and
+treats each entry as a `comm_open` event it has just received. The server keeps
+every widget's state for this, so it can answer while the kernel is busy running
+a cell. When the kernel restarts (a `kernel` event with status `restarting`),
+all widgets are gone.
 
-One part is not a plain relay: output captured by an `Output` widget (which
+One more part is not a plain relay: output captured by an `Output` widget (which
 `interact` relies on) is collected by the server, which sends the widget's new
-`outputs` state to browsers and kernel alike. Such output does not appear in
-`cell_output`.
+`outputs` state to browsers as a `comm_msg` update, and to the kernel once
+capturing ends. Such output does not appear in `cell_output`.
 
 ## Other routes
 

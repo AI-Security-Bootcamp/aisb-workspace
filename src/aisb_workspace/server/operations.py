@@ -144,8 +144,8 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         session.widgets.from_browser(message["msg_type"], message["content"], message.get("buffers", []))
         return None
 
-    async def comm_info(message: Message, tab: str) -> Reply:
-        return {"comms": await session.widgets.open_comms()}
+    async def open_widgets(message: Message, tab: str) -> Reply:
+        return {"widgets": session.widgets.open_widgets()}
 
     async def read_file(message: Message, tab: str) -> Reply:
         # Reading a file can block on a slow disk; keep the event loop free.
@@ -154,7 +154,7 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
     operations = [
         set_source, set_form_field, insert_cell, delete_cell, move_cell, resolve_review, keep_all_reviews,
         undo, redo, get_solution, apply_solution, run, run_above, run_all, interrupt, restart, input_reply,
-        complete, inspect, comm, comm_info, read_file,
+        complete, inspect, comm, open_widgets, read_file,
     ]  # fmt: skip
     return {operation.__name__: operation for operation in operations}
 
