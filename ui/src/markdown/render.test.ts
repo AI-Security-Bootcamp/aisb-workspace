@@ -61,6 +61,13 @@ describe("the lab's own Markdown", () => {
     expect(buttons).toEqual([["run-code", "paste-code", "copy-code"], ["copy-code"], ["copy-code"]]);
   });
 
+  it("gives a shell block marked no-run only the copy button", () => {
+    // A command for the participant's laptop, or an attack payload shown to be read.
+    const html = lab("```bash no-run\nssh -N -L 7575:localhost:7575 aisb-day2\n```");
+    const buttons = [...html.querySelectorAll(".code-block-frame button")].map((button) => button.className);
+    expect(buttons).toEqual(["copy-code"]);
+  });
+
   it("leaves LaTeX as text for MathJax", () => {
     const result = renderMarkdown("Precision is $P = \\frac{TP}{TP + FP}$.");
     expect(result.hasMath).toBe(true);

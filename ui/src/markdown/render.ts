@@ -47,6 +47,16 @@ const renderer: MarkedExtension["renderer"] = {
 const SHELL = /^(bash|sh|shell|zsh|console)$/i;
 
 /**
+ * Whether a code block gets Run and Paste: a shell block, unless its fence says `no-run`
+ * (```bash no-run): a command for another machine (the participant's laptop), or one shown
+ * only to be read, such as an attack payload.
+ */
+export function isRunnable(info: string | undefined): boolean {
+  const [language = "", ...flags] = (info ?? "").trim().split(/\s+/);
+  return SHELL.test(language) && !flags.includes("no-run");
+}
+
+/**
  * A code block gets a button that copies it; a shell block also gets buttons
  * that run it in the terminal, or put it there to edit first (the Markdown
  * component makes the buttons work).
@@ -56,7 +66,7 @@ const labRenderer: MarkedExtension["renderer"] = {
   code(token) {
     const block = renderer.code!.call(this, token) as string;
     const copy = `<button type="button" class="copy-code" title="Copy to the clipboard" aria-label="Copy this code"></button>`;
-    const terminal = SHELL.test(token.lang ?? "")
+    const terminal = isRunnable(token.lang)
       ? `<button type="button" class="run-code" title="Run this in the terminal" aria-label="Run this in the terminal"></button>` +
         `<button type="button" class="paste-code" title="Put this in the terminal without running it, to edit it first" aria-label="Paste this into the terminal"></button>`
       : "";

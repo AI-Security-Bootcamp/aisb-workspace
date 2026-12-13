@@ -258,10 +258,11 @@ class Workspace:
             # `execute`: press Enter after pasting; without it the code waits there to be edited.
             code, execute = field(message, "code", str), field(message, "execute", bool, True)
             try:
-                await asyncio.to_thread(self.terminal.paste, code, execute)
+                busy = await asyncio.to_thread(self.terminal.paste, code, execute)
             except TerminalUnavailable as error:
                 raise OperationError("terminal_unavailable", str(error)) from error
-            return None
+            # `busy`: a program in the foreground (`inspect view`, python) kept Enter from being pressed.
+            return {"ran": execute and busy is None, "busy": busy}
 
         async def terminal_end(message: Message, tab: str) -> Reply:
             await asyncio.to_thread(self.terminal.end)

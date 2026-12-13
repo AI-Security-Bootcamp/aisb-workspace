@@ -252,7 +252,15 @@ export class Workspace {
 
   /** Run code in the terminal (`execute`), or put it there to be edited first; false if refused (the participant is told why). */
   async runInTerminal(code: string, execute: boolean): Promise<boolean> {
-    return (await this.perform("terminal_run", { code, execute })) !== null;
+    const reply = await this.perform("terminal_run", { code, execute });
+    if (reply?.busy) {
+      // Enter would have gone to that program, not to the shell.
+      const message =
+        `The terminal is busy with ${reply.busy}, so the command was pasted but not run. ` +
+        "Stop what runs there (Ctrl+C), or press Enter in the terminal when it is ready.";
+      this.dispatch({ type: "notice", notice: { kind: "error", message } });
+    }
+    return reply !== null;
   }
 
   /** End the terminal's session: what runs there stops, and the next terminal opened is a new one. */

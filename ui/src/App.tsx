@@ -62,9 +62,13 @@ export function App() {
 
   // ---- the terminal at the bottom of the page ----
   const [terminalOpen, setTerminalOpen] = useStoredFlag("aisb-workspace.terminal-open", () => false);
+  // Counts Runs and Pastes: the panel reconnects on one if its session ended or its connection dropped,
+  // so what runs is never out of sight.
+  const [terminalUses, setTerminalUses] = useState(0);
   const runInTerminal = useCallback<RunInTerminal>(
     (code, execute) => {
       setTerminalOpen(true);
+      setTerminalUses((count) => count + 1);
       void workspace.runInTerminal(code, execute);
     },
     [setTerminalOpen, workspace],
@@ -223,7 +227,7 @@ export function App() {
             </div>
             {terminalOpen && (
               <Suspense fallback={null}>
-                <TerminalPanel forwards={state.ports} onClose={() => setTerminalOpen(false)} />
+                <TerminalPanel forwards={state.ports} uses={terminalUses} onClose={() => setTerminalOpen(false)} />
               </Suspense>
             )}
             <NoticeToast state={state} />

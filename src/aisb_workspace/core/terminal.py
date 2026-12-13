@@ -25,11 +25,14 @@ import shutil
 import struct
 import subprocess
 import termios
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
 # What the terminal emulator in the browser (xterm.js) understands.
 _TERM = "xterm-256color"
+# Shells: with one of these in the foreground, the terminal is at a prompt and can take a command.
+_SHELLS = {"bash", "zsh", "sh", "dash", "fish", "ksh"}
 
 
 class TerminalUnavailable(RuntimeError):
@@ -54,7 +57,14 @@ class Terminal:
             )
         if self._tmux("has-session", "-t", self._target).returncode == 0:
             return
-        self._tmux("new-session", "-d", "-s", self.session, "-c", str(self.root), check=True)
+        created = self._tmux("new-session", "-d", "-s", self.session, "-c", str(self.root))
+        if created.returncode != 0:
+            # Another request (a Run, a partner's panel) may have created it a moment ago.
+            if self._tmux("has-session", "-t", self._target).returncode == 0:
+                return
+            raise subprocess.CalledProcessError(
+                created.returncode, created.args, created.stdout, created.stderr
+            )
         # Sized by the browser that typed last, not shrunk to the smallest of several browsers.
         self._tmux("set-option", "-t", self.session, "window-size", "latest")
         # The panel's header names the session; tmux's own status line would repeat it.
@@ -65,17 +75,45 @@ class Terminal:
     ) -> "Pty":
         """A tmux client on the session, for one browser tab. Closing it detaches; the session stays."""
         self.ensure()
-        return Pty(["tmux", "attach-session", "-t", self._target], self.root, cols, rows, on_output, on_exit)
+        # -u: the browser's terminal is UTF-8 whatever this machine's locale says; without it a
+        # client with no UTF-8 locale shows every non-ASCII character as "_".
+        return Pty(
+            ["tmux", "-u", "attach-session", "-t", self._target], self.root, cols, rows, on_output, on_exit
+        )
 
-    def paste(self, code: str, execute: bool) -> None:
-        """Put `code` into the session as if pasted, and press Enter if `execute`."""
+    def paste(self, code: str, execute: bool) -> str | None:
+        """Put `code` into the session as if pasted, and press Enter if `execute`.
+
+        Enter is pressed only at a shell prompt: with a program in the foreground (`inspect
+        view`, Python, ssh) the command would go to it. Then the code is pasted without Enter
+        and what is in the way is returned, for the participant to be told.
+        """
         self.ensure()
+        busy = self.busy() if execute else None
         code = code.rstrip("\n")
-        self._tmux("load-buffer", "-b", "aisb-workspace", "-", input=code, check=True)
+        # A buffer of its own: two pastes at once would otherwise delete each other's.
+        buffer = f"aisb-workspace-{uuid.uuid4().hex}"
+        self._tmux("load-buffer", "-b", buffer, "-", input=code, check=True)
         # -p: bracketed paste, so a shell takes several lines as one input; -d: delete the buffer after.
-        self._tmux("paste-buffer", "-p", "-d", "-b", "aisb-workspace", "-t", self._pane, check=True)
-        if execute:
+        self._tmux("paste-buffer", "-p", "-d", "-b", buffer, "-t", self._pane, check=True)
+        if execute and busy is None:
             self._tmux("send-keys", "-t", self._pane, "Enter", check=True)
+        return busy
+
+    def busy(self) -> str | None:
+        """What is in the foreground of the terminal if it is not a shell: None at a prompt.
+
+        tmux's copy mode (scrolled back through the output) is left first: it only changes the view.
+        """
+        state = self._tmux(
+            "display-message", "-p", "-t", self._pane, "#{pane_in_mode} #{pane_current_command}"
+        )
+        if state.returncode != 0:
+            return None
+        in_mode, _, command = state.stdout.strip().partition(" ")
+        if in_mode == "1":
+            self._tmux("send-keys", "-t", self._pane, "-X", "cancel")
+        return None if command.lstrip("-") in _SHELLS else command
 
     def capture(self, lines: int) -> str:
         """The last `lines` lines the session shows (scrollback included); "" if it is not running."""

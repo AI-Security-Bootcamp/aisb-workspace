@@ -47,6 +47,35 @@ async def test_pasted_code_waits_to_be_edited(terminal):
     assert shown
 
 
+async def test_code_is_not_run_by_a_program_in_the_foreground(terminal):
+    terminal.paste("cat", execute=True)
+    await asyncio.sleep(0.3)
+
+    busy = terminal.paste("echo ran-$((3 + 4))", execute=True)
+
+    assert busy == "cat"
+    await shows(terminal, "echo ran-")  # pasted, for the participant to see
+    await asyncio.sleep(0.3)
+    assert "ran-7" not in terminal.capture(200)  # but neither cat nor a shell got an Enter
+
+
+async def test_a_terminal_scrolled_back_still_runs_code(terminal):
+    terminal.ensure()
+    terminal._tmux("copy-mode", "-t", terminal._pane, check=True)
+
+    assert terminal.paste("echo after-scrolling-$((2 + 2))", execute=True) is None
+    await shows(terminal, "after-scrolling-4")
+
+
+def test_runs_at_the_same_moment_share_one_session(terminal):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: terminal.ensure(), range(8)))  # none raises
+
+    assert terminal._tmux("has-session", "-t", terminal._target).returncode == 0
+
+
 async def test_a_browser_attaches_types_and_detaches_without_ending_the_session(terminal):
     received: list[bytes] = []
     exited = asyncio.Event()

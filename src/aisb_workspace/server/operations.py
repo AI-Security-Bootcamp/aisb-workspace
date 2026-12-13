@@ -194,12 +194,17 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         """The pages on GitHub of the lab file and the files it lists (or why there are none)."""
         files = session.files
         github = await asyncio.to_thread(github_branch, files.root)
+        lab_url = github.url(files.lab_path)
+        # Keyed by the path as the lab lists it (as in the snapshot's `files`).
+        listed = {path: github.url(files.resolve(path)) for path in session.notebook.settings.files}
+        reason = github.reason
+        if not reason and (lab_url is None or None in listed.values()):
+            reason = f"Files not pushed to {github.branch} yet have no page on GitHub."
         return {
-            "lab": {"path": files.display_path(files.lab_path), "github_url": github.url(files.lab_path)},
-            # Keyed by the path as the lab lists it (as in the snapshot's `files`).
-            "files": {path: github.url(files.resolve(path)) for path in session.notebook.settings.files},
+            "lab": {"path": files.display_path(files.lab_path), "github_url": lab_url},
+            "files": listed,
             "branch": github.branch,
-            "reason": github.reason,
+            "reason": reason,
         }
 
     async def read_file(message: Message, tab: str) -> Reply:
