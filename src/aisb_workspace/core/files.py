@@ -1,0 +1,104 @@
+"""Where a lab lives on disk, and the files around it."""
+
+import os
+import sys
+from pathlib import Path
+
+from ..labfile.solutions import extract_solutions
+
+# Files larger than this are not shown in the file viewer.
+MAX_VIEWABLE_BYTES = 2_000_000
+
+
+class FileAccessError(OSError):
+    """A file the participant asked for cannot be shown; the message says why."""
+
+
+class LabFiles:
+    """Paths and file access for one lab file."""
+
+    def __init__(self, lab_path: Path):
+        self.lab_path = lab_path.resolve()
+        self.folder = self.lab_path.parent
+        # The repository the lab belongs to: the nearest folder that holds `.git`.
+        self.root = next((p for p in self.lab_path.parents if (p / ".git").exists()), self.folder)
+
+    # ---- the lab file itself ----
+
+    def read_lab(self) -> str:
+        return self.lab_path.read_text(encoding="utf-8")
+
+    def write_lab(self, text: str) -> None:
+        # Write to a temporary file first, so a crash cannot leave half a lab behind.
+        temporary = self.lab_path.with_name(f".{self.lab_path.name}.saving")
+        temporary.write_text(text, encoding="utf-8")
+        temporary.replace(self.lab_path)
+
+    # ---- files around it ----
+
+    def resolve(self, path: str) -> Path:
+        """A path as written in the lab (relative to the lab's folder), made absolute."""
+        return (self.folder / path).resolve()
+
+    def display_path(self, path: Path) -> str:
+        """A path as the participant should see it: relative to the repository when inside it."""
+        return str(path.relative_to(self.root)) if path.is_relative_to(self.root) else str(path)
+
+    def read_text(self, path: str) -> str:
+        """The content of a text file, for the file viewer.
+
+        Any readable file is allowed: the participant can read the whole
+        machine from a notebook cell anyway.
+        """
+        target = self.resolve(path)
+        if not target.is_file():
+            raise FileAccessError(f"{self.display_path(target)} does not exist.")
+        if target.stat().st_size > MAX_VIEWABLE_BYTES:
+            raise FileAccessError(f"{self.display_path(target)} is too large to show.")
+        try:
+            return target.read_text(encoding="utf-8")
+        except UnicodeDecodeError as error:
+            raise FileAccessError(f"{self.display_path(target)} is not a text file.") from error
+
+    # ---- reference solutions ----
+
+    def solutions_file(self, configured: str | None) -> Path | None:
+        """The file reference solutions are read from: the configured one, or the folder's only candidate."""
+        if configured:
+            return self.resolve(configured)
+        candidates = [*self.folder.glob("*_solution.py"), *self.folder.glob("*_reference.py")]
+        return candidates[0] if len(candidates) == 1 else None
+
+    def load_solutions(self, configured: str | None) -> dict[str, str]:
+        """Reference solutions by definition name; empty if the lab has no solutions file."""
+        path = self.solutions_file(configured)
+        if path is None or not path.is_file():
+            return {}
+        try:
+            return extract_solutions(path.read_text(encoding="utf-8"))
+        except SyntaxError:
+            return {}
+
+    # ---- the Python that runs the lab ----
+
+    def python(self, override: str | None, configured_environment: str | None) -> str:
+        """The interpreter for the lab's kernel.
+
+        In order: the one Workspace was started with (`--python`), the virtual
+        environment the lab names in its header, the active virtual
+        environment, the repository's `.venv`, and finally Workspace's own Python.
+        """
+        if override:
+            return override
+        environments = [
+            self.root / configured_environment if configured_environment else None,
+            Path(os.environ["VIRTUAL_ENV"]) if os.environ.get("VIRTUAL_ENV") else None,
+            self.root / ".venv",
+        ]
+        for environment in environments:
+            if environment is None:
+                continue
+            for interpreter in (environment / "bin" / "python", environment / "Scripts" / "python.exe"):
+                if interpreter.is_file():
+                    return str(interpreter)
+        return sys.executable

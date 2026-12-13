@@ -34,14 +34,16 @@ Python 3.11+, managed with [uv](https://docs.astral.sh/uv/). `uv sync` installs 
 | Path | Contents |
 |---|---|
 | `src/aisb_workspace/labfile/` | The lab file format: text to cells and back, form fields, reference solutions. Pure functions, no I/O. |
-| `src/aisb_workspace/core/` | The live notebook: document model and undo history. |
+| `src/aisb_workspace/core/` | The live lab. `session.py` is the single path for every change to the notebook, by participant or assistant; around it sit the kernel, outputs, undo history, linting and file access. |
 | `docs/FILE-FORMAT.md` | Specification of the lab file format. Update it with any change to `labfile/`. |
-| `tests/unit/` | Unit tests. |
+| `tests/unit/` | Unit tests. They use the scripted kernel in `fakes.py`, a fake clock and zero delays, so none waits for real time. |
+| `tests/integration/` | Tests that start a real kernel or run the real linter. |
 
 Checks, each run from the repository root:
 
 ```bash
 uv run pytest tests/unit/test_forms.py   # one file while iterating
+uv run pytest tests/integration -n 4     # the tests that start real processes
 uv run pytest -n 8                       # everything, in parallel
 uv run ruff check . && uv run ruff format --check .
 uv run mypy

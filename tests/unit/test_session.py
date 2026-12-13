@@ -1,0 +1,400 @@
+import asyncio
+
+import pytest
+
+from aisb_workspace.core.files import LabFiles
+from aisb_workspace.core.session import CellLocked, Delays, LabSession
+from aisb_workspace.labfile import FormError
+
+from .fakes import FakeClock, FakeKernel
+
+LAB = """\
+# %% [markdown]
+# Instructions
+
+# %% Settings
+LIMIT = 5  # @param
+
+# %% exercise="double"
+def double(x):
+    pass
+
+
+# %%
+print one
+
+# %% [markdown] editable=true
+# Your notes
+"""
+
+SOLUTIONS = """\
+def double(x):
+    if "SOLUTION":
+        return x * 2
+    else:
+        pass
+"""
+
+
+class Lab:
+    """A session on a temporary lab file, with the events it broadcast."""
+
+    def __init__(self, tmp_path, text=LAB, kernel=None, **options):
+        path = tmp_path / "day1_answers.py"
+        path.write_text(text)
+        (tmp_path / "day1_solution.py").write_text(SOLUTIONS)
+        self.path = path
+        self.kernel = kernel or FakeKernel()
+        self.clock = FakeClock()
+
+        async def no_findings(cells):
+            return {}
+
+        options.setdefault("linter", no_findings)
+        self.session = LabSession.open(
+            LabFiles(path), self.kernel, clock=self.clock, delays=Delays(save=0, lint=0, output=0), **options
+        )
+        self.events = []
+        self.session.subscribe(self.events.append)
+
+    def cell(self, cell_id):
+        return self.session.notebook.get(cell_id)
+
+    def of_type(self, event_type):
+        return [event for event in self.events if event["type"] == event_type]
+
+
+@pytest.fixture
+def lab(tmp_path):
+    return Lab(tmp_path)
+
+
+# ---- editing ----
+
+
+async def test_edit_is_broadcast_saved_and_undoable(lab):
+    lab.session.set_source("c04", "print two", "participant", origin="tab1")
+    await lab.session.settle()
+
+    event = lab.of_type("cell_source")[0]
+    assert (event["id"], event["source"], event["origin"], event["can_undo"]) == (
+        "c04",
+        "print two",
+        "tab1",
+        True,
+    )
+    assert "print two" in lab.path.read_text()
+
+    lab.session.undo()
+    await lab.session.settle()
+    assert lab.cell("c04").source == "print one"
+    assert "print one" in lab.path.read_text()
+
+    lab.session.redo()
+    assert lab.cell("c04").source == "print two"
+
+
+async def test_typing_in_one_cell_is_one_undo_step(lab):
+    lab.session.set_source("c04", "p", "participant")
+    lab.clock.time += 0.5
+    lab.session.set_source("c04", "pr", "participant")
+
+    lab.session.undo()
+
+    assert lab.cell("c04").source == "print one"
+
+
+async def test_instruction_cells_are_locked_but_answer_cells_are_not(lab):
+    with pytest.raises(CellLocked):
+        lab.session.set_source("c01", "changed", "participant")
+    with pytest.raises(CellLocked):
+        lab.session.delete_cell("c01")
+    with pytest.raises(CellLocked):
+        lab.session.move_cell("c01", 1)
+
+    lab.session.set_source("c05", "My answer", "participant")
+    assert lab.cell("c05").source == "My answer"
+
+
+async def test_authoring_mode_unlocks_instructions(tmp_path):
+    lab = Lab(tmp_path, authoring=True)
+
+    lab.session.set_source("c01", "New instructions", "participant")
+
+    assert lab.cell("c01").source == "New instructions"
+
+
+async def test_structure_changes_are_undoable(lab):
+    added = lab.session.insert_cell("print new", "code", after="c02", actor="participant")
+    lab.session.move_cell(added.id, 1)
+    lab.session.delete_cell("c04")
+    assert [c.id for c in lab.session.notebook.cells] == ["c01", "c02", "c03", added.id, "c05"]
+
+    for _ in range(3):
+        lab.session.undo()
+
+    assert [c.id for c in lab.session.notebook.cells] == ["c01", "c02", "c03", "c04", "c05"]
+
+
+async def test_form_field_edit_rewrites_the_source(lab):
+    lab.session.set_form_field("c02", "LIMIT", 9, "participant")
+
+    assert lab.cell("c02").source == "LIMIT = 9  # @param"
+    assert lab.of_type("cell_source")[0]["form"]["fields"][0]["value"] == 9
+    with pytest.raises(FormError):
+        lab.session.set_form_field("c02", "LIMIT", "many", "participant")
+
+
+# ---- review of the assistant's edits ----
+
+
+async def test_assistant_edit_waits_for_review_and_can_be_reverted(lab):
+    lab.session.set_source("c04", "print a", "assistant")
+    lab.session.set_source("c04", "print b", "assistant")
+    assert lab.cell("c04").review_baseline == "print one"
+
+    lab.session.resolve_review("c04", keep=False)
+
+    assert (lab.cell("c04").source, lab.cell("c04").review_baseline) == ("print one", None)
+
+
+async def test_keeping_an_assistant_edit_clears_the_review(lab):
+    lab.session.set_source("c04", "print a", "assistant")
+
+    lab.session.resolve_review("c04", keep=True)
+
+    assert (lab.cell("c04").source, lab.cell("c04").review_baseline) == ("print a", None)
+
+
+async def test_reverting_a_cell_the_assistant_added_removes_it(lab):
+    added = lab.session.insert_cell("print scratch", "code", after=None, actor="assistant")
+    assert added.review_baseline == ""
+
+    lab.session.resolve_review(added.id, keep=False)
+
+    assert added.id not in [c.id for c in lab.session.notebook.cells]
+
+
+async def test_keep_all_clears_every_review(lab):
+    lab.session.set_source("c04", "print a", "assistant")
+    lab.session.insert_cell("print b", "code", after=None, actor="assistant")
+
+    lab.session.keep_all_reviews()
+
+    assert all(c.review_baseline is None for c in lab.session.notebook.cells)
+
+
+# ---- running ----
+
+
+async def test_run_records_output_and_state(lab):
+    assert await lab.session.run_cells(["c04"], "participant")
+    await lab.session.settle()
+
+    cell = lab.cell("c04")
+    assert cell.outputs == [{"output_type": "stream", "name": "stdout", "text": "one\n"}]
+    assert (cell.run_ok, cell.is_up_to_date, cell.execution_count, cell.run_by) == (
+        True,
+        True,
+        1,
+        "participant",
+    )
+    assert [e["status"] for e in lab.of_type("cell_run")] == ["queued", "running", "idle"]
+    assert [e["status"] for e in lab.of_type("kernel")] == ["busy", "idle"]
+    changes = [change["kind"] for event in lab.of_type("cell_output") for change in event["changes"]]
+    assert changes == ["clear", "append"]
+
+
+async def test_a_failing_cell_stops_the_cells_queued_behind_it(lab):
+    lab.session.set_source("c02", "fail", "participant")
+
+    assert not await lab.session.run_cells(["c02", "c04"], "participant")
+
+    assert lab.cell("c02").run_ok is False
+    assert (lab.cell("c04").status, lab.cell("c04").run_ok) == ("idle", None)
+    assert lab.kernel.executed == ["fail"]
+
+
+async def test_output_bursts_are_sent_as_one_change(tmp_path):
+    lab = Lab(tmp_path, text="# %%\nprint a\nprint b\nprint c\n")
+    lab.session._output_soon._delay = 60  # nothing is sent until the run ends
+
+    await lab.session.run_cells(["c01"], "participant")
+
+    events = lab.of_type("cell_output")
+    assert events[-1]["changes"] == [
+        {"kind": "append", "output": {"output_type": "stream", "name": "stdout", "text": "a\n"}},
+        {"kind": "append_text", "index": 0, "text": "b\nc\n"},
+    ]
+
+
+async def test_display_update_reaches_the_cell_that_owns_the_display(tmp_path):
+    lab = Lab(tmp_path, text="# %%\nshow bar 0%\n\n# %%\nupdate bar 100%\n")
+
+    await lab.session.run_cells(["c01", "c02"], "participant")
+
+    assert lab.cell("c01").outputs[0]["data"] == {"text/plain": "100%"}
+    assert lab.cell("c02").outputs == []
+
+
+async def test_input_request_is_answered(tmp_path):
+    lab = Lab(tmp_path, text="# %%\ninput Name?\n")
+
+    run = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    while not lab.of_type("input_request"):
+        await asyncio.sleep(0)
+    assert lab.of_type("input_request")[0]["prompt"] == "Name?"
+    assert lab.session.snapshot()["input_cell"] == "c01"
+
+    lab.session.answer_input("Ada")
+    await run
+
+    assert lab.cell("c01").outputs[0]["text"] == "Ada\n"
+    assert lab.session.snapshot()["input_cell"] is None
+
+
+async def test_cells_wait_their_turn_as_queued(tmp_path):
+    lab = Lab(tmp_path, text="# %%\nwait\n\n# %%\nprint after\n")
+
+    run = asyncio.ensure_future(lab.session.run_cells(["c01", "c02"], "participant"))
+    await asyncio.sleep(0)
+    assert (lab.cell("c01").status, lab.cell("c02").status) == ("running", "queued")
+
+    lab.kernel.gate.set()
+    await run
+    assert (lab.cell("c01").status, lab.cell("c02").status) == ("idle", "idle")
+
+
+async def test_restart_forgets_runs_and_outputs(lab):
+    await lab.session.run_cells(["c04"], "participant")
+
+    await lab.session.restart_kernel()
+
+    cell = lab.cell("c04")
+    assert (cell.outputs, cell.run_ok, cell.executed_source, cell.execution_count) == ([], None, None, None)
+    assert lab.of_type("kernel")[-1]["status"] == "idle"
+
+
+async def test_kernel_that_cannot_start_is_reported_not_raised(tmp_path):
+    lab = Lab(tmp_path, kernel=FakeKernel(fail_to_start=True))
+
+    await lab.session.start()
+
+    assert lab.session.snapshot()["kernel"] == {"status": "failed", "message": "no ipykernel"}
+
+
+# ---- run above ----
+
+
+async def test_run_above_runs_what_is_needed_and_not_the_cell_itself(lab):
+    await lab.session.run_above("c04", "participant")
+
+    assert lab.kernel.executed == [lab.cell("c02").source, lab.cell("c03").source]
+    assert lab.cell("c04").run_ok is None
+
+
+async def test_run_above_skips_cells_that_are_up_to_date(lab):
+    await lab.session.run_above("c04", "participant")
+    lab.kernel.executed.clear()
+
+    await lab.session.run_above("c04", "participant")
+
+    assert lab.kernel.executed == []
+
+
+async def test_editing_a_cell_makes_it_and_everything_below_stale(lab):
+    await lab.session.run_above("c04", "participant")
+    lab.session.set_source("c02", "LIMIT = 6  # @param", "participant")
+
+    assert lab.session.stale_cells_above("c04") == ["c02", "c03"]
+
+
+async def test_rerunning_an_earlier_cell_makes_later_cells_stale(lab):
+    await lab.session.run_above("c04", "participant")
+    await lab.session.run_cells(["c02"], "participant")
+
+    assert lab.session.stale_cells_above("c04") == ["c03"]
+
+
+async def test_a_failed_cell_is_stale(lab):
+    lab.session.set_source("c02", "fail", "participant")
+    await lab.session.run_above("c04", "participant")
+
+    assert lab.session.stale_cells_above("c04") == ["c02", "c03"]
+
+
+# ---- reference solutions ----
+
+
+async def test_solution_comes_from_the_solutions_file_by_exercise_name(lab):
+    assert lab.session.solution_for("c03") == "def double(x):\n    return x * 2"
+    assert lab.session.solution_for("c04") is None
+    cells = {cell["id"]: cell["has_solution"] for cell in lab.session.snapshot()["cells"]}
+    assert cells == {"c01": False, "c02": False, "c03": True, "c04": False, "c05": False}
+
+
+async def test_solution_can_be_switched_off_per_exercise(tmp_path):
+    lab = Lab(tmp_path, text='# %% exercise="double" solution=false\ndef double(x):\n    pass\n')
+
+    assert lab.session.solution_for("c01") is None
+
+
+async def test_apply_solution_replaces_only_the_definition(tmp_path):
+    lab = Lab(tmp_path, text='# %% exercise="double"\ndef double(x):\n    pass\n\n\ncheck(double)\n')
+
+    lab.session.apply_solution("c01")
+
+    assert lab.cell("c01").source == "def double(x):\n    return x * 2\n\n\ncheck(double)"
+    lab.session.undo()
+    assert "pass" in lab.cell("c01").source
+
+
+async def test_text_solution_from_a_file_fills_the_text_field(tmp_path):
+    (tmp_path / "reference_prompt.txt").write_text("Flag anything odd.\nScore 0-10.\n")
+    text = (
+        '# %% exercise="prompt" solution="reference_prompt.txt"\nPROMPT = "todo"  # @param {type: "text"}\n'
+    )
+    lab = Lab(tmp_path, text=text)
+
+    assert lab.session.solution_for("c01") == "Flag anything odd.\nScore 0-10."
+    lab.session.apply_solution("c01")
+
+    assert (
+        lab.session.snapshot()["cells"][0]["form"]["fields"][0]["value"] == "Flag anything odd.\nScore 0-10."
+    )
+
+
+# ---- saving, linting, files ----
+
+
+async def test_opening_and_closing_a_lab_does_not_rewrite_the_file(lab):
+    before = lab.path.stat().st_mtime_ns
+
+    await lab.session.settle()
+
+    assert lab.path.stat().st_mtime_ns == before
+    assert not lab.of_type("saved")
+
+
+async def test_lint_findings_are_broadcast_when_they_change(tmp_path):
+    async def one_finding(cells):
+        return {"c04": [{"line": 0, "message": "undefined name"}]}
+
+    lab = Lab(tmp_path, linter=one_finding)
+
+    lab.session.set_source("c04", "prnt one", "participant")
+    await lab.session.settle()
+    lab.session.set_source("c04", "prnt two", "participant")
+    await lab.session.settle()
+
+    assert len(lab.of_type("diagnostics")) == 1
+
+
+async def test_listed_files_can_be_read(tmp_path):
+    (tmp_path / "utils.py").write_text("HELPER = 1\n")
+    lab = Lab(tmp_path, text="# ---\n# aisb:\n#   files: [utils.py]\n# ---\n\n# %%\nprint x\n")
+
+    assert lab.session.snapshot()["files"] == [{"path": "utils.py", "name": "utils.py"}]
+    assert lab.session.read_file("utils.py") == {"name": "utils.py", "text": "HELPER = 1\n"}
+    with pytest.raises(OSError):
+        lab.session.read_file("missing.py")
