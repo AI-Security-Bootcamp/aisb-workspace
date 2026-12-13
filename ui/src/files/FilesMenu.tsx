@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
 import { useOpenFile, useWorkspace } from "../context";
-import type { LabLocation, ListedFile } from "../protocol";
+import type { FileLinks, ListedFile } from "../protocol";
 import { Icon } from "../ui/Icon";
 import { Popover } from "../ui/Popover";
 
 /**
- * The "Files" button: the lab file itself (where it is, and its page on
- * GitHub), then the files the lab's author suggests reading, such as
- * utilities and tests.
+ * The "Files" button: the lab file itself, then the files the lab's author
+ * suggests reading (utilities, tests), each with a link to its page on GitHub.
  */
 export function FilesMenu({ files }: { files: ListedFile[] }) {
-  const openFile = useOpenFile();
   return (
     <Popover
       className="menu files-menu"
@@ -26,47 +24,21 @@ export function FilesMenu({ files }: { files: ListedFile[] }) {
         </button>
       )}
     >
-      {(close) => (
-        <>
-          <ThisLab />
-          <div className="menu-separator" />
-          <div className="menu-heading">Comes with this lab</div>
-          {files.length === 0 ? (
-            <p className="menu-empty">This lab lists no files.</p>
-          ) : (
-            <div role="menu" aria-label="Files that come with this lab">
-              {files.map((file) => (
-                <button
-                  key={file.path}
-                  type="button"
-                  role="menuitem"
-                  className="menu-file"
-                  onClick={() => {
-                    close();
-                    openFile({ path: file.path, line: null, endLine: null });
-                  }}
-                >
-                  {file.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </>
-      )}
+      {(close) => <FileList files={files} close={close} />}
     </Popover>
   );
 }
 
-/** The lab file: its path, and a link to it on GitHub (asked for each time: the branch may have changed). */
-function ThisLab() {
+function FileList({ files, close }: { files: ListedFile[]; close(): void }) {
   const workspace = useWorkspace();
-  // undefined while asking; null if the server could not say.
-  const [location, setLocation] = useState<LabLocation | null | undefined>(undefined);
+  const openFile = useOpenFile();
+  // undefined while asking (each time the menu opens: the branch may have changed); null if unknown.
+  const [links, setLinks] = useState<FileLinks | null | undefined>(undefined);
 
   useEffect(() => {
     let stillWanted = true;
-    void workspace.labLocation().then((found) => {
-      if (stillWanted) setLocation(found);
+    void workspace.fileLinks().then((found) => {
+      if (stillWanted) setLinks(found);
     });
     return () => {
       stillWanted = false;
@@ -74,32 +46,56 @@ function ThisLab() {
   }, [workspace]);
 
   return (
-    <div className="this-lab">
+    <>
       <div className="menu-heading">This lab</div>
-      {location === undefined ? (
-        <p className="menu-empty">…</p>
-      ) : location === null ? (
-        <p className="menu-empty">Could not find out where the lab file is.</p>
+      <div className="file-row">
+        <code className="this-lab-path" title="The lab file, relative to the repository">
+          {links?.lab.path ?? "…"}
+        </code>
+        <GitHubLink url={links?.lab.github_url} branch={links?.branch} />
+      </div>
+      <div className="menu-separator" />
+      <div className="menu-heading">Comes with this lab</div>
+      {files.length === 0 ? (
+        <p className="menu-empty">This lab lists no files.</p>
       ) : (
-        <>
-          <code className="this-lab-path" title="The lab file, relative to the repository">
-            {location.path}
-          </code>
-          {location.github_url ? (
-            <a
-              className="this-lab-link"
-              href={location.github_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="GitHub shows what was last pushed, not your latest changes"
-            >
-              <Icon name="globe" size={13} /> Open on GitHub ({location.branch})
-            </a>
-          ) : (
-            <p className="menu-empty">{location.reason}</p>
-          )}
-        </>
+        <div role="menu" aria-label="Files that come with this lab">
+          {files.map((file) => (
+            <div key={file.path} className="file-row">
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-file"
+                title="Open it beside the lab"
+                onClick={() => {
+                  close();
+                  openFile({ path: file.path, line: null, endLine: null });
+                }}
+              >
+                {file.name}
+              </button>
+              <GitHubLink url={links?.files[file.path]} branch={links?.branch} />
+            </div>
+          ))}
+        </div>
       )}
-    </div>
+      {links?.reason && <p className="menu-empty github-reason">{links.reason}</p>}
+    </>
+  );
+}
+
+/** A link to a file's page on GitHub; nothing while unknown or when there is none. */
+function GitHubLink({ url, branch }: { url: string | null | undefined; branch: string | null | undefined }) {
+  if (!url) return null;
+  return (
+    <a
+      className="github-link"
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`On GitHub, on ${branch ?? "the pushed branch"}: what was last pushed, not your latest changes`}
+    >
+      <Icon name="globe" size={12} /> GitHub
+    </a>
   );
 }

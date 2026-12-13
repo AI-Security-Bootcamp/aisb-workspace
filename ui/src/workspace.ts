@@ -16,8 +16,8 @@ import type {
   CopiedLab,
   FieldValue,
   FileContent,
+  FileLinks,
   InspectReply,
-  LabLocation,
   LabEntry,
   LocateReply,
   OperationName,
@@ -296,9 +296,9 @@ export class Workspace {
     return (await this.perform("open_lab", { path })) !== null;
   }
 
-  /** Where the lab file is, here and on GitHub; null if the server could not say. */
-  labLocation(): Promise<LabLocation | null> {
-    return this.connection.request("lab_location", {}).catch(() => null);
+  /** The lab's files on GitHub; null if the server could not say. */
+  fileLinks(): Promise<FileLinks | null> {
+    return this.connection.request("file_links", {}).catch(() => null);
   }
 
   /** Rejects with the server's explanation if the file cannot be shown. */

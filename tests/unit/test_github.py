@@ -1,10 +1,10 @@
-"""The lab file's page on GitHub (core/github.py), with real git repositories."""
+"""The lab's files on GitHub (core/github.py), with real git repositories."""
 
 import subprocess
 
 import pytest
 
-from aisb_workspace.core.github import github_location
+from aisb_workspace.core.github import github_branch
 
 
 def git(repository, *arguments):
@@ -45,36 +45,38 @@ def pushed(root, remote_url, branch):
     "remote_url",
     ["git@github.com:AI-Security-Bootcamp/aisb.git", "https://github.com/AI-Security-Bootcamp/aisb"],
 )
-def test_a_pushed_branch_links_to_the_file_on_it(repository, remote_url):
+def test_a_pushed_branch_links_each_file_to_its_page(repository, remote_url):
     pushed(repository, remote_url, "day0/sam")
 
-    found = github_location(repository / "2.2 monitoring" / "day2_answers.py", repository)
+    found = github_branch(repository)
 
+    blob = "https://github.com/AI-Security-Bootcamp/aisb/blob/day0/sam"
     assert (
-        found.url
-        == "https://github.com/AI-Security-Bootcamp/aisb/blob/day0/sam/2.2%20monitoring/day2_answers.py"
+        found.url(repository / "2.2 monitoring" / "day2_answers.py")
+        == f"{blob}/2.2%20monitoring/day2_answers.py"
     )
+    assert found.url(repository / "aisb_utils" / "report.py") == f"{blob}/aisb_utils/report.py"
+    assert found.url(repository.parent / "outside.py") is None  # not in the repository
     assert (found.branch, found.reason) == ("day0/sam", "")
 
 
-def test_a_branch_that_was_never_pushed_has_no_page_yet(repository):
+def test_a_branch_that_was_never_pushed_has_no_pages_yet(repository):
     git(repository, "remote", "add", "origin", "git@github.com:AI-Security-Bootcamp/aisb.git")
     git(repository, "checkout", "-q", "-b", "day0/sam")
 
-    found = github_location(repository / "2.2 monitoring" / "day2_answers.py", repository)
+    found = github_branch(repository)
 
-    assert found.url is None and found.branch == "day0/sam"
-    assert "not on GitHub yet" in found.reason
+    assert found.url(repository / "2.2 monitoring" / "day2_answers.py") is None
+    assert found.branch == "day0/sam" and "not on GitHub yet" in found.reason
 
 
-def test_other_remotes_detached_heads_and_no_repository_give_no_link(repository, tmp_path):
+def test_other_remotes_detached_heads_and_no_repository_give_no_links(repository, tmp_path):
     pushed(repository, "git@gitlab.com:someone/aisb.git", "main-copy")
-    lab = repository / "2.2 monitoring" / "day2_answers.py"
-    assert "not on GitHub" in github_location(lab, repository).reason
+    assert "not on GitHub" in github_branch(repository).reason
 
     git(repository, "checkout", "-q", "--detach")
-    assert "detached" in github_location(lab, repository).reason
+    assert "detached" in github_branch(repository).reason
 
     loose = tmp_path / "loose"
     loose.mkdir()
-    assert "not in a git repository" in github_location(loose / "x_answers.py", loose).reason
+    assert "not in a git repository" in github_branch(loose).reason

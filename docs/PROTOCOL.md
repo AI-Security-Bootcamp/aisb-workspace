@@ -47,7 +47,7 @@ edit), so a tab that has its reply has also seen those events.
 | `signature` | `code`, `cursor`, `id` (optional) | `signatures`: `{label, params, active, doc}` for the call the cursor is in (`active`: the parameter it is at, or null past the last); empty outside a call |
 | `comm` | `msg_type` (`comm_open`, `comm_msg` or `comm_close`), `content`, `buffers` (base64 strings) | |
 | `open_widgets` | | `widgets`: a `comm_open` event for every open widget, carrying its current state |
-| `lab_location` | | `path` of the lab file (relative to the repository), `github_url` of its page on the branch this checkout pushes to (null if there is none), `branch`, and `reason` why there is no link ("" when there is) |
+| `file_links` | | Pages on GitHub, on the branch this checkout pushes to: `lab` (`path`, `github_url`) for the lab file, `files` (each listed path → its URL, or null), `branch`, and `reason` why there are no links ("" when there are) |
 | `read_file` | `path` (relative to the lab's folder, or absolute) | `name`, `text` |
 | `chat` | `text`, `focused` (the cell the participant is looking at, optional) | |
 | `assistant_interrupt` | | |
