@@ -10,7 +10,7 @@ messages.
 import asyncio
 import itertools
 import logging
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -19,16 +19,9 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from ..assistant.agent import Assistant
-from ..core.session import LabSession
 from .access import LocalOnly
-from .operations import (
-    Operation,
-    OperationError,
-    as_operation_error,
-    assistant_operations,
-    session_operations,
-)
+from .operations import Operation, OperationError, as_operation_error
+from .workspace import Workspace
 
 log = logging.getLogger(__name__)
 
@@ -41,34 +34,17 @@ _NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>AISB Workspace<
 <p>Run <code>npm install && npm run build</code> in the <code>ui/</code> folder, then reload.</p>"""
 
 
-def create_app(
-    session: LabSession, assistant: Assistant | None = None, static_dir: Path = STATIC_DIR
-) -> FastAPI:
-    background: set[asyncio.Task[Any]] = set()
+def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
     tab_numbers = itertools.count(1)
-
-    def spawn(work: Coroutine[Any, Any, Any]) -> None:
-        """Run long work (a cell run, a kernel restart) without holding up the connection."""
-        task = asyncio.create_task(work)
-        background.add(task)
-        task.add_done_callback(_log_failure)
-        task.add_done_callback(background.discard)
-
-    operations: dict[str, Operation] = session_operations(session, spawn)
-    if assistant:
-        operations |= assistant_operations(assistant, spawn)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # The page should load at once; the kernel takes a few seconds to start.
-        spawn(session.start())
+        workspace.start()
         yield
-        if assistant:
-            await assistant.close()
-        await session.close()
+        await workspace.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.operations = operations
     app.add_middleware(LocalOnly)
 
     @app.websocket("/ws")
@@ -76,30 +52,27 @@ def create_app(
         await socket.accept()
         tab = f"tab{next(tab_numbers)}"
         outbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-        session.subscribe(outbox.put_nowait)
 
         async def send_events() -> None:
             while True:
                 await socket.send_json(await outbox.get())
 
         sender = asyncio.create_task(send_events())
-        # `assistant` is null when Workspace runs without one.
-        assistant_state = assistant.snapshot() if assistant else None
-        outbox.put_nowait({"type": "init", "tab": tab, **session.snapshot(), "assistant": assistant_state})
+        workspace.attach(tab, outbox.put_nowait)
         try:
             while True:
                 message = await socket.receive_json()
-                reply = await _perform(operations, message, tab)
+                # Looked up for each message: opening another lab replaces the operations.
+                reply = await _perform(workspace.operations, message, tab)
                 if "req" in message:
                     outbox.put_nowait({"type": "reply", "req": message["req"], **reply})
         except WebSocketDisconnect:
             pass
         finally:
-            session.unsubscribe(outbox.put_nowait)
+            workspace.detach(tab)
             sender.cancel()
 
-    # Files next to the lab, so instructions can show `![](resources/plot.png)`.
-    app.mount("/files", StaticFiles(directory=session.files.folder), name="files")
+    app.mount("/files", workspace.serve_file, name="files")
 
     if (static_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")
@@ -125,8 +98,3 @@ async def _perform(operations: dict[str, Operation], message: dict[str, Any], ta
             log.exception("Operation %r failed", message.get("op"))
             refusal = OperationError("internal_error", "Something went wrong in Workspace; see its terminal.")
         return {"error": {"code": refusal.code, "message": str(refusal)}}
-
-
-def _log_failure(task: asyncio.Task[Any]) -> None:
-    if not task.cancelled() and task.exception():
-        log.error("Background work failed", exc_info=task.exception())

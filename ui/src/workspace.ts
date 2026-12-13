@@ -16,12 +16,13 @@ import type {
   FieldValue,
   FileContent,
   InspectReply,
+  LabEntry,
   LocateReply,
   OperationName,
   Operations,
   ServerEvent,
 } from "./protocol";
-import { type Action, type CellState, initialState, reduce, type WorkspaceState } from "./store";
+import { type Action, type CellState, initialState, isAnotherLab, reduce, type WorkspaceState } from "./store";
 import { CommHub } from "./widgets/comms";
 import { connectWidgets, widgetManager } from "./widgets/lazy";
 
@@ -230,6 +231,19 @@ export class Workspace {
     return this.connection.request("locate", fields).catch(() => null);
   }
 
+  // ---- labs ----
+
+  /** The labs that can be opened, or null if the server could not say. */
+  async listLabs(): Promise<LabEntry[] | null> {
+    const reply = await this.connection.request("list_labs", {}).catch(() => null);
+    return reply?.labs ?? null;
+  }
+
+  /** Close this lab and open another; resolves to false if the server refused (the participant is told why). */
+  async openLab(path: string): Promise<boolean> {
+    return (await this.perform("open_lab", { path })) !== null;
+  }
+
   /** Rejects with the server's explanation if the file cannot be shown. */
   readFile(path: string): Promise<FileContent> {
     return this.connection.request("read_file", { path });
@@ -246,6 +260,10 @@ export class Workspace {
       // Widget traffic can be dozens of messages a second: it goes to the widgets, not through the page's state.
       this.comms.receive(event);
       return;
+    }
+    // The widgets of a lab die with its kernel; another lab brings another kernel.
+    if ((event.type === "init" || event.type === "no_lab") && this.state.loaded) {
+      if (event.type === "no_lab" || isAnotherLab(this.state, event.path)) this.comms.reset();
     }
     this.dispatch({ type: "server", event, at: Date.now() });
     if (event.type === "init") {

@@ -47,6 +47,43 @@ async def test_started_from_the_command_line_a_lab_can_be_run_in_the_browser(tmp
         await process.wait()
 
 
+async def test_started_without_a_lab_one_can_be_opened_from_the_page(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "1.1-intro").mkdir()
+    (tmp_path / "1.1-intro" / "day1_answers.py").write_text(LAB)
+    environment = {**os.environ, "HOME": str(tmp_path), "PYTHONUNBUFFERED": "1"}
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "aisb_workspace.cli", "--python", sys.executable,
+        cwd=tmp_path, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=environment,
+    )  # fmt: skip
+    try:
+        async with asyncio.timeout(60):
+            address = await _printed_address(process)
+            async with httpx.AsyncClient() as http:
+                await _wait_until_listening(http, address)
+
+            async with websockets.connect(f"{address.replace('http', 'ws')}ws") as ws:
+                assert json.loads(await ws.recv())["type"] == "no_lab"
+                await ws.send(json.dumps({"op": "list_labs", "req": 1}))
+                labs = json.loads(await ws.recv())["labs"]
+                assert [lab["path"] for lab in labs] == ["1.1-intro/day1_answers.py"]
+
+                await ws.send(json.dumps({"op": "open_lab", "path": "1.1-intro/day1_answers.py"}))
+                while (event := json.loads(await ws.recv()))["type"] != "init":
+                    pass
+                await ws.send(json.dumps({"op": "run", "ids": [event["cells"][0]["id"]]}))
+                text = ""
+                while (event := json.loads(await ws.recv()))["type"] != "cell_run" or event["run_ok"] is None:
+                    if event["type"] == "cell_output":
+                        text += "".join(c.get("output", {}).get("text", "") for c in event["changes"])
+
+        assert event["run_ok"] is True
+        assert text == "ran in 1.1-intro\n"
+    finally:
+        process.terminate()
+        await process.wait()
+
+
 async def _printed_address(process) -> str:
     while True:
         line = (await process.stdout.readline()).decode()

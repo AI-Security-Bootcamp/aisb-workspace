@@ -26,8 +26,14 @@ The wheel contains the interface, and its dependencies include Claude Code for t
 ## Running a lab
 
 ```bash
-aisb-workspace path/to/day2_answers.py
+aisb-workspace path/to/day2_answers.py   # open this lab
+aisb-workspace                           # choose a lab in the page
 ```
+
+Click the lab's title to open another. Workspace opens labs (files named `*_answers.py`)
+only from the git repository it started in: the lab's, or else the current folder's (the
+current folder itself outside a repository). One lab is open at a time; opening another
+saves the current one and stops its Python.
 
 From a checkout of this repository, use `uv run aisb-workspace …` after building the interface
 (`cd ui && npm install && npm run build`).

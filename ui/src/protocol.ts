@@ -232,6 +232,12 @@ export interface InitEvent extends NotebookSnapshot {
   assistant: AssistantSnapshot | null;
 }
 
+/** Sent instead of `init` while no lab is open: the page offers the labs to open. */
+export interface NoLabEvent {
+  type: "no_lab";
+  tab: string;
+}
+
 export interface NotebookEvent extends NotebookSnapshot {
   type: "notebook";
 }
@@ -354,6 +360,7 @@ export interface ReplyEvent {
 /** Everything the server sends except replies, which the connection matches to their requests. */
 export type ServerEvent =
   | InitEvent
+  | NoLabEvent
   | NotebookEvent
   | CellSourceEvent
   | CellRunEvent
@@ -401,6 +408,13 @@ export interface FileContent {
   text: string;
 }
 
+export interface LabEntry {
+  /** Relative to the repository Workspace started in. */
+  path: string;
+  /** Null if the lab names none, or could not be read. */
+  title: string | null;
+}
+
 /** Each operation's fields and the fields of its reply. */
 export interface Operations {
   set_source: { fields: { id: string; source: string }; reply: NoReply };
@@ -439,6 +453,10 @@ export interface Operations {
   chat: { fields: { text: string; focused?: string }; reply: NoReply };
   assistant_interrupt: { fields: NoFields; reply: NoReply };
   assistant_reset: { fields: NoFields; reply: NoReply };
+  /** The labs Workspace can open, sorted by path. */
+  list_labs: { fields: NoFields; reply: { labs: LabEntry[] } };
+  /** Close the open lab and open this one; every tab then receives its `init`. */
+  open_lab: { fields: { path: string }; reply: NoReply };
 }
 
 export type OperationName = keyof Operations;

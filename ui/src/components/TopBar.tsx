@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AssistantButton } from "../assistant/AssistantButton";
 import { useWorkspace } from "../context";
 import { FilesMenu } from "../files/FilesMenu";
+import { LabsMenu } from "../labs/LabsMenu";
 import { OutlineMenu } from "../outline/OutlineMenu";
 import type { KernelStatus } from "../protocol";
 import { ReviewSummary } from "../review/ReviewSummary";
@@ -35,8 +36,8 @@ export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
 
   return (
     <header className="topbar">
-      <h1 className="title" title={state.path}>
-        {state.title}
+      <h1 className="title">
+        <LabsMenu title={state.title} path={state.path} />
       </h1>
       {state.authoring && (
         <span

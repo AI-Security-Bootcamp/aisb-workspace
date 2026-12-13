@@ -23,14 +23,19 @@ class LabChangedOutside(OSError):
     """The lab file is not as Workspace left it: another program has written to it."""
 
 
+def repository_root(start: Path) -> Path:
+    """The repository `start` is in: the nearest folder that holds `.git`, or `start` itself outside one."""
+    start = start.resolve()
+    return next((folder for folder in (start, *start.parents) if (folder / ".git").exists()), start)
+
+
 class LabFiles:
     """Paths and file access for one lab file."""
 
     def __init__(self, lab_path: Path):
         self.lab_path = lab_path.resolve()
         self.folder = self.lab_path.parent
-        # The repository the lab belongs to: the nearest folder that holds `.git`.
-        self.root = next((p for p in self.lab_path.parents if (p / ".git").exists()), self.folder)
+        self.root = repository_root(self.folder)
         # The lab file as Workspace last read or wrote it, to notice writes by anyone else.
         self._lab_seen: tuple[int, int] | None = None
         self._solutions_cache: tuple[Path, int, dict[str, str]] | None = None

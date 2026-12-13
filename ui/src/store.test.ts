@@ -155,6 +155,35 @@ describe("init", () => {
   });
 });
 
+describe("opening another lab", () => {
+  it("keeps an unsent edit when the same lab arrives again (a reconnect)", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "ab" },
+      init([cell("c01", { source: "a" })]),
+    );
+
+    expect(state.cells[0]).toMatchObject({ source: "ab", unconfirmedSource: true });
+  });
+
+  it("drops everything from the last lab, so an unsent edit cannot land in the new lab's cell of the same id", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "ab" },
+      init([cell("c01", { source: "other lab" })], { path: "2.2-monitoring/day2_answers.py", title: "Monitoring" }),
+    );
+
+    expect(state.cells[0]).toMatchObject({ source: "other lab", unconfirmedSource: false });
+    expect(state).toMatchObject({ labOpen: true, title: "Monitoring", path: "2.2-monitoring/day2_answers.py" });
+  });
+
+  it("shows no lab when none is open", () => {
+    const state = after(opened(cell("c01")), { type: "no_lab", tab: "tab2" });
+
+    expect(state).toMatchObject({ loaded: true, labOpen: false, tab: "tab2", cells: [], title: "" });
+  });
+});
+
 describe("notebook", () => {
   it("replaces the cells with the server's list", () => {
     const state = after(opened(cell("c01"), cell("c02")), { ...init([cell("c02"), cell("c03")]), type: "notebook" });

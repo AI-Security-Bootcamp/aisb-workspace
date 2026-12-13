@@ -6,6 +6,7 @@ from aisb_workspace.core.files import LabFiles
 from aisb_workspace.core.session import Delays, LabSession
 from aisb_workspace.server.access import WEBSOCKET_FORBIDDEN
 from aisb_workspace.server.app import create_app
+from aisb_workspace.server.workspace import OpenLab, Workspace
 
 from .fakes import FakeKernel
 
@@ -38,8 +39,18 @@ def workspace(tmp_path):
     session = LabSession.open(
         LabFiles(path), FakeKernel(), delays=Delays(save=0, lint=0, output=0), linter=no_findings
     )
-    with TestClient(create_app(session, static_dir=static), base_url=ADDRESS) as client:
+    with TestClient(serve(session, static), base_url=ADDRESS) as client:
         yield client, session
+
+
+def serve(session, static_dir):
+    """The app for one open lab, which is the only one it can open."""
+
+    def no_other_lab(path):
+        raise AssertionError("no other lab should be opened")
+
+    workspace = Workspace(session.files.root, no_other_lab, OpenLab(session, assistant=None))
+    return create_app(workspace, static_dir=static_dir)
 
 
 def request(socket, op, **fields):
@@ -182,8 +193,10 @@ def test_a_run_is_refused_when_the_kernel_could_not_start(tmp_path):
     session = LabSession.open(
         LabFiles(path), FakeKernel(fail_to_start=True), delays=Delays(save=0, lint=0, output=0)
     )
-    app = create_app(session, static_dir=tmp_path)
-    with TestClient(app, base_url=ADDRESS) as client, client.websocket_connect(SOCKET) as socket:
+    with (
+        TestClient(serve(session, tmp_path), base_url=ADDRESS) as client,
+        client.websocket_connect(SOCKET) as socket,
+    ):
         socket.receive_json()
         while session.kernel_status != "failed":
             socket.receive_json()

@@ -349,3 +349,83 @@ button:disabled {
     animation-duration: 2.5s;
   }
 }
+
+/* ---- choosing a lab (the title's menu, and the page shown while none is open) ---- */
+
+.title-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 6px;
+  margin-left: -6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.title-button:hover,
+.title-button.active {
+  background: var(--sunken);
+}
+
+.title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.labs-menu {
+  width: min(460px, 90vw);
+}
+
+.lab-list .lab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lab-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lab-title,
+.lab-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lab-path {
+  color: var(--faint);
+  font: 11.5px var(--mono);
+}
+
+.lab-list .lab.current .lab-title {
+  font-weight: 600;
+}
+
+.lab-picker .lab-list {
+  margin-top: 1em;
+}
+
+/* Outside a popover the list draws its own buttons, as the menu's would look. */
+.lab-picker .lab {
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lab-picker .lab:hover {
+  background: var(--sunken);
+}

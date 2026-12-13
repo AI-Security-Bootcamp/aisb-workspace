@@ -1,0 +1,151 @@
+"""Opening other labs from the page, and starting without one."""
+
+import os
+
+import pytest
+from starlette.testclient import TestClient
+
+from aisb_workspace.core.files import LabFiles
+from aisb_workspace.core.session import Delays, LabSession
+from aisb_workspace.server.app import create_app
+from aisb_workspace.server.workspace import OpenLab, Workspace
+
+from .fakes import FakeKernel
+
+ADDRESS = "http://localhost:8765"
+SOCKET = "ws://localhost:8765/ws"
+
+
+def lab(title: str) -> str:
+    return f"# ---\n# aisb:\n#   title: {title}\n# ---\n\n# %%\nprint('{title}')\n"
+
+
+@pytest.fixture
+def repository(tmp_path):
+    """A repository with two labs, plus files that are not labs or not inside it."""
+    root = tmp_path / "aisb"
+    (root / ".git").mkdir(parents=True)
+    for path, title in [
+        ("1.1-intro/day1_answers.py", "Intro"),
+        ("2.2-monitoring/day2_answers.py", "Monitoring"),
+    ]:
+        (root / path).parent.mkdir(exist_ok=True)
+        (root / path).write_text(lab(title))
+    (root / "2.2-monitoring/day2_utils.py").write_text("x = 1\n")
+    (root / ".venv/lib").mkdir(parents=True)
+    (root / ".venv/lib/vendored_answers.py").write_text(lab("Hidden"))
+    (root / "broken_answers.py").write_text("# ---\n# aisb:\n#   bogus: 1\n# ---\n")
+    (tmp_path / "outside_answers.py").write_text(lab("Outside"))
+    os.symlink(tmp_path / "outside_answers.py", root / "link_answers.py")
+    return root
+
+
+@pytest.fixture
+def opened(repository):
+    """Every lab the workspace opened, with its fake kernel, in order."""
+    return []
+
+
+def start(repository, opened, first: str | None):
+    def open_lab(path):
+        kernel = FakeKernel()
+        session = LabSession.open(LabFiles(path), kernel, delays=Delays(save=0, lint=0, output=0))
+        opened.append((session, kernel))
+        return OpenLab(session, assistant=None)
+
+    initial = open_lab(repository / first) if first else None
+    workspace = Workspace(repository, open_lab, initial)
+    return TestClient(create_app(workspace, static_dir=repository), base_url=ADDRESS), workspace
+
+
+def request(socket, op, **fields):
+    """Send an operation and return its reply, skipping the events in between."""
+    socket.send_json({"op": op, "req": 1, **fields})
+    while (message := socket.receive_json())["type"] != "reply":
+        pass
+    return message
+
+
+def next_event(socket, kind):
+    while (message := socket.receive_json())["type"] != kind:
+        pass
+    return message
+
+
+def test_the_labs_in_the_repository_are_listed(repository, opened):
+    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
+    with client, client.websocket_connect(SOCKET) as socket:
+        socket.receive_json()
+        reply = request(socket, "list_labs")
+
+    # Hidden folders such as .venv are skipped, and so is a symlink that leads out of the repository.
+    assert reply["labs"] == [
+        {"path": "1.1-intro/day1_answers.py", "title": "Intro"},
+        {"path": "2.2-monitoring/day2_answers.py", "title": "Monitoring"},
+        {"path": "broken_answers.py", "title": None},
+    ]
+
+
+def test_opening_a_lab_moves_every_tab_to_it_and_closes_the_old_one(repository, opened):
+    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
+    with client, client.websocket_connect(SOCKET) as first, client.websocket_connect(SOCKET) as second:
+        assert first.receive_json()["title"] == "Intro"
+        assert second.receive_json()["title"] == "Intro"
+
+        assert "error" not in request(first, "open_lab", path="2.2-monitoring/day2_answers.py")
+        init = next_event(second, "init")
+        assert (init["title"], init["path"]) == ("Monitoring", "2.2-monitoring/day2_answers.py")
+
+        # Operations now act on the new lab.
+        request(second, "set_source", id="c01", source="print('changed')")
+        old_session, new_session = opened[0][0], opened[1][0]
+        assert new_session.notebook.cells[0].source == "print('changed')"
+        assert old_session.notebook.cells[0].source == "print('Intro')"
+
+    assert opened[1][1].started == 1
+
+
+def test_opening_the_open_lab_again_changes_nothing(repository, opened):
+    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
+    with client, client.websocket_connect(SOCKET) as socket:
+        socket.receive_json()
+        assert "error" not in request(socket, "open_lab", path="1.1-intro/day1_answers.py")
+
+    assert len(opened) == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "code"),
+    [
+        ("../outside_answers.py", "lab_not_found"),
+        ("link_answers.py", "lab_not_found"),  # leads outside the repository
+        ("2.2-monitoring/day2_utils.py", "lab_not_found"),  # not a lab
+        ("missing_answers.py", "lab_not_found"),
+        ("broken_answers.py", "invalid_lab"),
+    ],
+)
+def test_only_valid_labs_inside_the_repository_open(repository, opened, path, code):
+    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
+    with client, client.websocket_connect(SOCKET) as socket:
+        socket.receive_json()
+        reply = request(socket, "open_lab", path=path)
+        # The open lab stays open.
+        assert request(socket, "set_source", id="c01", source="x = 1") == {"type": "reply", "req": 1}
+
+    assert reply["error"]["code"] == code
+    assert len(opened) == 1
+
+
+def test_without_a_lab_the_page_can_list_and_open_one(repository, opened):
+    client, _ = start(repository, opened, None)
+    with client, client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json() == {"type": "no_lab", "tab": "tab1"}
+        assert client.get("/files/2.2-monitoring/day2_utils.py").status_code == 404
+        assert request(socket, "run_all")["error"]["code"] == "unknown_operation"
+        assert len(request(socket, "list_labs")["labs"]) == 3
+
+        # The new lab arrives before the reply.
+        socket.send_json({"op": "open_lab", "path": "2.2-monitoring/day2_answers.py"})
+        assert next_event(socket, "init")["title"] == "Monitoring"
+        # Files next to the lab are served once it is open.
+        assert client.get("/files/day2_utils.py").text == "x = 1\n"
