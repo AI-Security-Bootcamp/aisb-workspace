@@ -52,22 +52,22 @@ export function CodeCell(props: CodeCellProps) {
 
   const kernelHelp = useMemo<KernelHelp>(
     () => ({
-      complete: (code, cursor) => workspace.complete(code, cursor),
-      inspect: (code, cursor) => workspace.inspect(code, cursor),
+      complete: (code, cursor) => workspace.complete(code, cursor, cell.id),
+      inspect: (code, cursor) => workspace.inspect(code, cursor, cell.id),
+      signature: (code, cursor) => workspace.signature(code, cursor, cell.id),
       viewSource: async (code, cursor) => {
         const kernel = workspace.getState().kernel.status;
-        const found = await workspace.locate(code, cursor);
+        const found = await workspace.locate(code, cursor, cell.id);
         if (found?.path) {
           openFile({ path: found.path, line: found.line ?? null, endLine: null });
           return null;
         }
-        // The kernel answers this, and only when it has nothing else to do: until then the server says "nothing".
-        if (kernel === "busy") return "Python is busy: try again when the cell has finished.";
-        if (kernel !== "idle") return "Python is not running, so it cannot say where this is defined.";
+        // While Python is busy only the code was read, which knows less than the running program.
+        if (kernel === "busy") return "No file found from reading the code; try again when the cell has finished.";
         return "Defined in this lab or built into Python: there is no file to show.";
       },
     }),
-    [workspace, openFile],
+    [workspace, openFile, cell.id],
   );
 
   // With the code hidden there is no editor to focus: go to the first control instead.

@@ -21,6 +21,7 @@ import type {
   OperationName,
   Operations,
   ServerEvent,
+  SignatureReply,
 } from "./protocol";
 import { type Action, type CellState, initialState, isAnotherLab, reduce, type WorkspaceState } from "./store";
 import { CommHub } from "./widgets/comms";
@@ -206,11 +207,12 @@ export class Workspace {
   // ---- editor help and files ----
 
   // The editor counts positions in UTF-16 units and the kernel in characters
-  // (see editor/offsets.ts): these three convert on the way out and back.
+  // (see editor/offsets.ts): these convert on the way out and back. `cellId`
+  // lets the server read the cells above when it answers from the code.
 
-  /** Completions from the live kernel; null if it cannot answer now. */
-  async complete(code: string, cursor: number): Promise<CompletionReply | null> {
-    const fields = { code, cursor: toCharacterOffset(code, cursor) };
+  /** Completions, from the live kernel or else the code; null if there is no connection. */
+  async complete(code: string, cursor: number, cellId?: string): Promise<CompletionReply | null> {
+    const fields = { code, cursor: toCharacterOffset(code, cursor), id: cellId };
     const reply = await this.connection.request("complete", fields).catch(() => null);
     if (reply === null) return null;
     return {
@@ -220,15 +222,21 @@ export class Workspace {
     };
   }
 
-  inspect(code: string, cursor: number): Promise<InspectReply | null> {
-    const fields = { code, cursor: toCharacterOffset(code, cursor) };
+  inspect(code: string, cursor: number, cellId?: string): Promise<InspectReply | null> {
+    const fields = { code, cursor: toCharacterOffset(code, cursor), id: cellId };
     return this.connection.request("inspect", fields).catch(() => null);
   }
 
   /** Where the name under the cursor is defined; `{}` if that is not in a file, null if the server cannot say now. */
-  locate(code: string, cursor: number): Promise<LocateReply | null> {
-    const fields = { code, cursor: toCharacterOffset(code, cursor) };
+  locate(code: string, cursor: number, cellId?: string): Promise<LocateReply | null> {
+    const fields = { code, cursor: toCharacterOffset(code, cursor), id: cellId };
     return this.connection.request("locate", fields).catch(() => null);
+  }
+
+  /** The signatures of the call the cursor is in; null if there is no connection. */
+  signature(code: string, cursor: number, cellId?: string): Promise<SignatureReply | null> {
+    const fields = { code, cursor: toCharacterOffset(code, cursor), id: cellId };
+    return this.connection.request("signature", fields).catch(() => null);
   }
 
   // ---- labs ----

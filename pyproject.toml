@@ -8,6 +8,7 @@ dependencies = [
     "claude-agent-sdk>=0.2.190",
     "fastapi>=0.115",
     "ipykernel>=6.29",
+    "jedi>=0.19",
     "jupyter-client>=8.6",
     "pyyaml>=6.0",
     "ruff>=0.6",
@@ -60,6 +61,6 @@ strict = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["jupyter_client.*", "claude_agent_sdk.*"]
+module = ["jupyter_client.*", "claude_agent_sdk.*", "jedi.*"]
 ignore_missing_imports = true
 follow_imports = "skip"

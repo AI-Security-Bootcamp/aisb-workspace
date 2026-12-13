@@ -154,14 +154,21 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         session.answer_input(field(message, "value", str))
         return None
 
+    def code_at_cursor(message: Message) -> tuple[str, int, str | None]:
+        # `id`, optional, names the cell being edited: the cells above it are context for static help.
+        return field(message, "code", str), field(message, "cursor", int), field(message, "id", str, None)
+
     async def complete(message: Message, tab: str) -> Reply:
-        return await session.editor.complete(field(message, "code", str), field(message, "cursor", int))
+        return await session.editor.complete(*code_at_cursor(message))
 
     async def inspect(message: Message, tab: str) -> Reply:
-        return await session.editor.inspect(field(message, "code", str), field(message, "cursor", int))
+        return await session.editor.inspect(*code_at_cursor(message))
 
     async def locate(message: Message, tab: str) -> Reply:
-        return await session.editor.locate(field(message, "code", str), field(message, "cursor", int))
+        return await session.editor.locate(*code_at_cursor(message))
+
+    async def signature(message: Message, tab: str) -> Reply:
+        return await session.editor.signature(*code_at_cursor(message))
 
     async def comm(message: Message, tab: str) -> Reply:
         session.widgets.from_browser(
@@ -181,7 +188,7 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
     operations = [
         set_source, set_form_field, insert_cell, delete_cell, move_cell, resolve_review, keep_all_reviews,
         undo, redo, get_solution, apply_solution, reset_cell, run, run_above, run_all, interrupt, restart,
-        input_reply, complete, inspect, locate, comm, open_widgets, read_file,
+        input_reply, complete, inspect, locate, signature, comm, open_widgets, read_file,
     ]  # fmt: skip
     return {operation.__name__: operation for operation in operations}
 

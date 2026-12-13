@@ -13,6 +13,7 @@ from .core.document import Notebook
 from .core.files import LabFiles, repository_root
 from .core.kernel import JupyterKernel
 from .core.session import LabSession
+from .core.static_help import StaticHelp
 from .labfile import LabFileError, parse_lab
 from .server.access import LOOPBACK
 from .server.app import create_app
@@ -71,7 +72,9 @@ def _open_session(files: LabFiles, python_override: str | None, authoring: bool)
     python = files.python(python_override, notebook.settings.python)
     # Lab code reads `__file__`, which VS Code's interactive window also defines.
     kernel = JupyterKernel(python, cwd=files.folder, startup_code=f"__file__ = {str(files.lab_path)!r}")
-    return LabSession(notebook, kernel, files, authoring=authoring)
+    # Answers from the code, in the same environment, while the kernel cannot answer.
+    static_help = StaticHelp(python, files.lab_path, files.root)
+    return LabSession(notebook, kernel, files, authoring=authoring, static_help=static_help)
 
 
 def _choose_port(chosen: int | None) -> int:

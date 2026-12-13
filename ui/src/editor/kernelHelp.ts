@@ -9,15 +9,19 @@ import type { EditorState, Extension } from "@codemirror/state";
 import { hoverTooltip } from "@codemirror/view";
 import { stripAnsi } from "../ansi";
 import type { CompletionReply, InspectReply } from "../protocol";
+import type { SignatureSource } from "./signatureHelp";
 import { VIEW_SOURCE_KEY, type ViewSource } from "./viewSource";
 
 /**
- * How the editor asks the kernel. Each resolves to null if there is no answer
- * (no connection); while the kernel is busy the server answers "nothing" at once.
+ * How the editor asks for help. The server answers from the live kernel, or
+ * from the code while the kernel cannot (it is running a cell, or the name has
+ * not been run yet). Each resolves to null if there is no answer (no connection).
  */
 export interface KernelHelp {
   complete(code: string, cursor: number): Promise<CompletionReply | null>;
   inspect(code: string, cursor: number): Promise<InspectReply | null>;
+  /** The parameters of the call being typed; without it the editor shows no signature help. */
+  signature?: SignatureSource;
   /** Opens the file that defines a name; without it the editor offers no "View source". */
   viewSource?: ViewSource;
 }
