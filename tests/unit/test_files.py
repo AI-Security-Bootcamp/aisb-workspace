@@ -82,3 +82,13 @@ def test_solutions_are_read_again_only_when_the_file_changes(tmp_path, monkeypat
     os.utime(solution, ns=(1, 1))  # a different modification time, whatever the clock's resolution
     assert files.load_solutions(None) == {"f": "def f():\n    return 2"}
     assert len(parses) == 2
+
+
+# ---- the kernel's environment ----
+
+
+def test_kernels_draw_rich_output_to_fit_the_page_unless_told_otherwise():
+    from aisb_workspace.core.kernel import OUTPUT_COLUMNS, output_environment
+
+    assert output_environment({}) == {"JUPYTER_COLUMNS": str(OUTPUT_COLUMNS)}
+    assert output_environment({"JUPYTER_COLUMNS": "140"}) == {}, "a width the user set is kept"

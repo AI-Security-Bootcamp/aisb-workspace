@@ -66,6 +66,13 @@ python = ".venv-day2"
 telemetry = true
 ```
 
+### Wide text output
+
+Rich, and with it Inspect's progress display, draws notebook output a fixed number of characters
+wide. Workspace starts the lab's Python with `JUPYTER_COLUMNS=96`, which fits a cell's output area
+in windows from 1280 pixels wide; Rich's own default, 115, made such output scroll sideways. Set
+`JUPYTER_COLUMNS` before starting Workspace to choose another width.
+
 ### What Workspace records for instructors
 
 Workspace keeps a log of events on the machine, `~/.local/state/aisb-workspace/events.jsonl`, for

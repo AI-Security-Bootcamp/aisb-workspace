@@ -11,8 +11,9 @@ the real implementation. Tests substitute a scripted fake.
 import asyncio
 import contextlib
 import logging
+import os
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -97,6 +98,17 @@ class Kernel(Protocol):
         ...
 
 
+# Rich (and with it Inspect's progress display) draws notebook output this many characters wide.
+# Rich's own default, 115, is wider than a cell's output area, which then scrolls sideways:
+# the area holds 108 characters at the notebook's full width, and 96 in a 1280-pixel window.
+OUTPUT_COLUMNS = 96
+
+
+def output_environment(environment: Mapping[str, str]) -> dict[str, str]:
+    """Variables for the kernel's environment that size text output to the page, unless already set."""
+    return {} if "JUPYTER_COLUMNS" in environment else {"JUPYTER_COLUMNS": str(OUTPUT_COLUMNS)}
+
+
 class JupyterKernel:
     def __init__(self, python: str, cwd: Path, startup_code: str = ""):
         self.on_comm: MessageHandler | None = None
@@ -130,6 +142,7 @@ class JupyterKernel:
             ],
             display_name="Python",
             language="python",
+            env=output_environment(os.environ),
         )
         await manager.start_kernel(cwd=str(self._cwd))
         client = manager.client()
