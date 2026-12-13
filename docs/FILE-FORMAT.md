@@ -162,7 +162,7 @@ A lab file may start with settings in a YAML comment block. All are optional.
 | `title` | The lab's name in the interface. Defaults to the file name. |
 | `solutions` | The file reference solutions are read from, relative to the lab file. Defaults to the only `*_solution.py` or `*_reference.py` in the lab's folder. |
 | `files` | Files worth reading alongside the lab, such as utilities and tests, relative to the lab file. Workspace lists them for the participant. |
-| `python` | The Python that runs the lab's code: a virtual environment or an interpreter, relative to the repository root (or absolute). `--python` on the command line overrides it. Without either, Workspace uses the active virtual environment, the repository's `.venv`, or the `python3` on the PATH. |
+| `python` | The Python that runs the lab's code: a virtual environment or an interpreter, relative to the repository root (or absolute). `--python` on the command line, or the `python` setting in the user's config file (see the README), overrides it. Without either, Workspace uses the active virtual environment, the repository's `.venv`, or the `python3` on the PATH. |
 
 Workspace keeps the header as written. Other top-level keys (for example
 jupytext's own `jupyter:` section) are ignored and preserved.

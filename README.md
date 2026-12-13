@@ -39,18 +39,24 @@ connection on the machine can use it; see `server/access.py` for how pages from 
 are kept out.
 
 The port is the first free one from 8765, so several participants on one machine each get
-their own. To always use the same port, pass `--port`, or set it in
-`~/.config/aisb-workspace/config.toml`:
+their own. A port chosen with `--port` or in the config file below is never swapped for
+another: if it is taken, Workspace stops with an error.
+
+The lab's code runs in the Python given with `--python`, else the one in the config file,
+else the one named in the lab file, else the active virtual environment, the repository's
+`.venv`, or the `python3` on the PATH. That environment needs the `ipykernel` package.
+
+### Settings
+
+`~/.config/aisb-workspace/config.toml` holds the user's own defaults; command-line flags
+override them. Lab machines get it from their setup scripts.
 
 ```toml
 port = 8771
+# A virtual environment or an interpreter: absolute, under ~, or relative to the
+# lab's repository root.
+python = ".venv-day2"
 ```
-
-A port chosen either way is never swapped for another: if it is taken, Workspace stops with
-an error.
-
-The lab's code runs in the Python environment named in the lab file, the active virtual
-environment, or the one given with `--python`. That environment needs the `ipykernel` package.
 
 ## The assistant
 

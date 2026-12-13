@@ -150,11 +150,12 @@ class LabFiles:
     def python(self, override: str | None, configured: str | None) -> str:
         """The interpreter for the lab's kernel.
 
-        In order: the one Workspace was started with (`--python`), the one the
-        lab names in its header (relative to the repository root), the active
-        virtual environment, the repository's `.venv`, and the `python3` on the
-        PATH. Each may be a virtual environment or an interpreter. Workspace's
-        own Python comes last: installed as a tool, it lacks the labs' packages.
+        In order: the one Workspace was started with (`--python`, or the
+        `python` setting in the user's config file), the one the lab names in
+        its header (relative to the repository root), the active virtual
+        environment, the repository's `.venv`, and the `python3` on the PATH.
+        Each may be a virtual environment or an interpreter. Workspace's own
+        Python comes last: installed as a tool, it lacks the labs' packages.
         """
         if override:
             # Whatever was asked for is used, even if it turns out not to work: the

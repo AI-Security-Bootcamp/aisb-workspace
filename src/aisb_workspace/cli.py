@@ -3,12 +3,12 @@
 import argparse
 import socket
 import sys
-import tomllib
 from pathlib import Path
 
 import uvicorn
 
 from .assistant.agent import Assistant, AssistantSettings
+from .config import CONFIG_FILE, ConfigError, is_valid_port, load_config
 from .core.document import Notebook
 from .core.files import LabFiles
 from .core.kernel import JupyterKernel
@@ -21,8 +21,6 @@ DEFAULT_PORT = 8765
 # Without a configured port, Workspace takes the first free one from DEFAULT_PORT,
 # so several participants on a shared host each get their own.
 PORTS_TO_TRY = 50
-# Per-user settings, in TOML. For now only `port`, e.g. `port = 8771`.
-CONFIG_FILE = Path(".config") / "aisb-workspace" / "config.toml"
 
 
 def main() -> None:
@@ -31,13 +29,20 @@ def main() -> None:
     if not lab_path.is_file():
         sys.exit(f"No such lab file: {arguments.lab}")
 
-    files = LabFiles(lab_path)
     try:
-        session = _open_session(files, arguments.python, arguments.authoring)
+        config = load_config(Path.home() / CONFIG_FILE)
+    except ConfigError as error:
+        sys.exit(str(error))
+
+    files = LabFiles(lab_path)
+    # Like --port, a Python chosen on the command line wins over the config file.
+    python = arguments.python or config.python_path(files.root)
+    try:
+        session = _open_session(files, python, arguments.authoring)
     except LabFileError as error:
         sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
 
-    port = _choose_port(arguments.port, Path.home() / CONFIG_FILE)
+    port = _choose_port(arguments.port or config.port)
     print(f"\n  AISB Workspace: {files.display_path(lab_path)}\n\n  Open  http://localhost:{port}/\n")
     print("  On a remote machine, forward the port first (VS Code does this for you):")
     print(f"    ssh -N -L {port}:localhost:{port} <host>\n")
@@ -58,9 +63,9 @@ def _open_session(files: LabFiles, python_override: str | None, authoring: bool)
     return LabSession(notebook, kernel, files, authoring=authoring)
 
 
-def _choose_port(flag: int | None, config_file: Path) -> int:
-    """The port from --port, else from the config file, else the first free one from DEFAULT_PORT."""
-    if port := flag or _configured_port(config_file):
+def _choose_port(chosen: int | None) -> int:
+    """The port chosen with --port or the config file, else the first free one from DEFAULT_PORT."""
+    if port := chosen:
         # A port someone chose is kept: moving to another would print an address they do not expect.
         if not _is_free(port):
             sys.exit(f"Port {port} is in use, perhaps by another Workspace. Choose another with --port.")
@@ -73,25 +78,8 @@ def _choose_port(flag: int | None, config_file: Path) -> int:
     )
 
 
-def _configured_port(config_file: Path) -> int | None:
-    if not config_file.is_file():
-        return None
-    try:
-        port = tomllib.loads(config_file.read_text()).get("port")
-    except tomllib.TOMLDecodeError as error:
-        sys.exit(f"{config_file} is not valid TOML: {error}")
-    if port is not None and not _is_valid_port(port):
-        sys.exit(f"{config_file}: port must be a number from 1024 to 65535, not {port!r}.")
-    return port
-
-
-def _is_valid_port(port: object) -> bool:
-    # Below 1024 needs root to listen on; bool is an int in Python but never meant as a port.
-    return isinstance(port, int) and not isinstance(port, bool) and 1024 <= port <= 65535
-
-
 def _port_argument(text: str) -> int:
-    if not (text.isdigit() and _is_valid_port(int(text))):
+    if not (text.isdigit() and is_valid_port(int(text))):
         raise argparse.ArgumentTypeError(f"must be a number from 1024 to 65535, not {text!r}")
     return int(text)
 
@@ -118,7 +106,9 @@ def _parse_arguments() -> argparse.Namespace:
         f"else the first free one from {DEFAULT_PORT})",
     )
     parser.add_argument(
-        "--python", help="Python interpreter that runs the lab's code (default: see the docs)"
+        "--python",
+        help="Python that runs the lab's code: a virtual environment or an interpreter "
+        f"(default: `python` in ~/{CONFIG_FILE}, else the lab's own setting; see the docs)",
     )
     parser.add_argument(
         "--authoring", action="store_true", help="for content authors: instruction cells can be edited"
