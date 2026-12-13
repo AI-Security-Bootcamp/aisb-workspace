@@ -36,8 +36,9 @@ Python 3.11+, managed with [uv](https://docs.astral.sh/uv/). `uv sync` installs 
 | `src/aisb_workspace/labfile/` | The lab file format: text to cells and back, form fields, reference solutions. Pure functions, no I/O. |
 | `src/aisb_workspace/core/` | The live lab. `session.py` is the single path for every change to the notebook, by participant or assistant; around it sit the kernel, outputs, undo history, linting and file access. |
 | `src/aisb_workspace/server/` | The web server: access token (`auth.py`), the operations a browser can request (`operations.py`), and the app that serves pages and the WebSocket (`app.py`). |
+| `src/aisb_workspace/assistant/` | The built-in assistant: its instructions (`prompt.py`), the notebook tools it works through (`tools.py`), what it may do outside the notebook (`policy.py`), the chat transcript (`transcript.py`) and the Claude Agent SDK conversation (`agent.py`). |
 | `src/aisb_workspace/cli.py` | The `aisb-workspace` command. |
-| `ui/` | The interface in the browser: Vite, React and TypeScript. `src/protocol.ts` mirrors `docs/PROTOCOL.md`; `connection.ts` is the WebSocket; `store.ts` holds the tab's state and the pure function that applies each event to it; `workspace.ts` joins the two and is what components call. Components sit in folders by what they draw (`cells/`, `forms/`, `outputs/`, `files/`, `outline/`, `markdown/`, `editor/`). Outputs are drawn by JupyterLab's own renderers (`outputs/jupyter.ts`). |
+| `ui/` | The interface in the browser: Vite, React and TypeScript. `src/protocol.ts` mirrors `docs/PROTOCOL.md`; `connection.ts` is the WebSocket; `store.ts` holds the tab's state and the pure function that applies each event to it; `workspace.ts` joins the two and is what components call. Components sit in folders by what they draw (`cells/`, `forms/`, `outputs/`, `files/`, `outline/`, `markdown/`, `editor/`, `assistant/` for the chat panel, its activity trail and the questions offered next to cells, `review/` for keeping or reverting the assistant's edits). Outputs are drawn by JupyterLab's own renderers (`outputs/jupyter.ts`). |
 | `src/aisb_workspace/server/static/` | The built interface, which the server serves. Build output: not in git, shipped in the wheel. |
 | `examples/` | `demo_answers.py`, a small offline lab that uses every kind of cell and output; use it to try a change to the interface. |
 | `docs/PROTOCOL.md` | The messages between browser and server. Update it with any change to operations or events. |
@@ -70,6 +71,10 @@ While working on the interface, `npm run dev` serves it with live reload and pas
 lab files on to a Workspace you have started (`AISB_WORKSPACE_PORT`, default 8765). Open the link
 Workspace printed once, so the browser holds its access cookie, then open the address Vite prints.
 Check a change in a real browser against `examples/demo_answers.py` before calling it done.
+The assistant in a Workspace started this way is the real one and costs a few cents per turn;
+`--no-assistant` starts without it, and the interface must then show no trace of one.
+
+The assistant is Claude Code, run through the Claude Agent SDK with this machine's Claude credentials. `tests/integration/test_assistant_live.py` exercises it with a real model; it costs money, so it runs only with `AISB_WORKSPACE_LIVE_ASSISTANT=1`. Run it after changing the assistant's instructions or tools.
 
 
 ### Execution environment

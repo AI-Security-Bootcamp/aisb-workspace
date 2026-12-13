@@ -34,7 +34,7 @@ export function OutlineMenu({ cells }: { cells: CellState[] }) {
           aria-expanded={open}
           onClick={toggle}
         >
-          <Icon name="list" size={14} /> Outline
+          <Icon name="list" size={14} /> <span className="button-label">Outline</span>
         </button>
       )}
     >

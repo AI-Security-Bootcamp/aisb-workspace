@@ -6,6 +6,7 @@ import { type CompletionContext, type CompletionResult } from "@codemirror/autoc
 import { globalCompletion, localCompletionSource } from "@codemirror/lang-python";
 import type { Extension } from "@codemirror/state";
 import { hoverTooltip } from "@codemirror/view";
+import { stripAnsi } from "../ansi";
 import type { CompletionReply, InspectReply } from "../protocol";
 
 /** How the editor asks the kernel. Each resolves to null if the kernel cannot answer now. */
@@ -29,9 +30,6 @@ const COMPLETION_ICONS: Record<string, string> = {
   param: "variable",
   property: "property",
 };
-
-// eslint-disable-next-line no-control-regex
-const stripAnsi = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
 
 /** A completion source: the kernel first, CodeMirror's static Python completion as the fallback. */
 export function kernelCompletion(help: () => KernelHelp | undefined) {

@@ -1,0 +1,125 @@
+// The activity trail: what the assistant did, one line per tool call.
+
+import { Fragment, memo, type MouseEvent, useState } from "react";
+import type { ToolChatItem } from "../protocol";
+import { Icon } from "../ui/Icon";
+import { IconButton } from "../ui/IconButton";
+import { CellChip } from "./CellChip";
+import { describeTool, type LabelPart } from "./toolLabels";
+import type { ToolBlock } from "./transcript";
+
+/**
+ * A run of tool calls. While it is the latest thing in the conversation every
+ * call is listed as it happens; once the turn has moved on, it folds into one
+ * line that can be opened again.
+ */
+export function ToolTrail({ block }: { block: ToolBlock }) {
+  // null: follow the conversation (open while latest); otherwise what the participant chose.
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const { calls } = block;
+  if (calls.length === 1) return <ToolLine item={calls[0]} />;
+
+  const open = choice ?? !block.settled;
+  return (
+    <div className="tool-trail">
+      <div className="tool-trail-summary">
+        <button type="button" className="tool-trail-toggle" aria-expanded={open} onClick={() => setChoice(!open)}>
+          <Icon name={open ? "chevronDown" : "chevronRight"} size={13} /> {calls.length} steps
+        </button>
+        {!open && (
+          <span className="tool-trail-labels">
+            {calls.map((call, index) => (
+              <Fragment key={call.id}>
+                {index > 0 && " · "}
+                <ToolLabel item={call} />
+              </Fragment>
+            ))}
+          </span>
+        )}
+      </div>
+      {open && calls.map((call) => <ToolLine key={call.id} item={call} />)}
+    </div>
+  );
+}
+
+/** What one call did, in words, with its cells as chips and how it ended if not well. */
+function ToolLabel({ item }: { item: ToolChatItem }) {
+  const { label, outcome } = describeTool(item);
+  return (
+    <>
+      {label.map((part, index) => (
+        <LabelPartView key={index} part={part} />
+      ))}
+      {outcome && <span className={`tool-outcome ${outcome}`}> — {outcome}</span>}
+    </>
+  );
+}
+
+function LabelPartView({ part }: { part: LabelPart }) {
+  if (typeof part === "string") return <>{part}</>;
+  if ("cell" in part) return <CellChip id={part.cell} />;
+  return <code>{part.code}</code>;
+}
+
+/** One tool call: its label, and on request exactly what was passed in and what came back. */
+const ToolLine = memo(function ToolLine({ item }: { item: ToolChatItem }) {
+  const [detailsShown, setDetailsShown] = useState(false);
+  const { icon } = describeTool(item);
+  const toggle = () => setDetailsShown(!detailsShown);
+
+  // A click anywhere on the line opens the details, except on its cell chips.
+  const onLineClick = (event: MouseEvent) => {
+    if ((event.target as Element).closest("button") === null) toggle();
+  };
+
+  return (
+    <div className={`tool-line ${item.status}`}>
+      <div className="tool-line-head" onClick={onLineClick}>
+        <span className="tool-icon">
+          {item.status === "running" ? (
+            <span className="spinner" aria-label="Running" />
+          ) : (
+            <Icon name={icon} size={13} />
+          )}
+        </span>
+        <span className="tool-label">
+          <ToolLabel item={item} />
+        </span>
+        <IconButton
+          className="tool-details-toggle"
+          icon={detailsShown ? "chevronDown" : "chevronRight"}
+          label={detailsShown ? "Hide the details of this step" : "Show the details of this step"}
+          size={13}
+          aria-expanded={detailsShown}
+          onClick={toggle}
+        />
+      </div>
+      {detailsShown && <ToolDetails item={item} />}
+    </div>
+  );
+});
+
+/** The call as the assistant made it (tool name and arguments) and the text it got back. */
+function ToolDetails({ item }: { item: ToolChatItem }) {
+  const inputs = Object.entries(item.input);
+  return (
+    <div className="tool-details">
+      <div className="tool-details-heading">
+        Tool <code>{item.name}</code>
+        {inputs.length === 0 && " (no input)"}
+      </div>
+      {inputs.map(([name, value]) => (
+        <div key={name} className="tool-argument">
+          <span className="tool-argument-name">{name}</span>
+          <pre>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
+        </div>
+      ))}
+      {item.result !== undefined && (
+        <div className="tool-argument">
+          <span className="tool-argument-name">result</span>
+          <pre>{item.result || "(nothing)"}</pre>
+        </div>
+      )}
+    </div>
+  );
+}

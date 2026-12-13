@@ -382,18 +382,22 @@ class LabSession:
             else:
                 self._queue_output(cell, outputs.fold(cell.outputs, message))
 
+        reply: Message = {}
         try:
             reply = await self.kernel.execute(cell.source, on_message, on_start)
         finally:
-            if self._input_cell == cell.id:
-                self._input_cell = None
-            cell.status = "idle"
-            if self.kernel_status == "busy":  # not if the kernel is restarting or has failed
-                self._set_kernel_status("idle")
-        cell.run_ok = reply.get("status") == "ok"
-        self._flush_output()
-        self._broadcast_run(cell)
-        return cell.run_ok
+            # Also reached when the run is abandoned (the assistant's Stop cancels its
+            # tool call): the cell must not be left showing "running".
+            if cell.status == "running":
+                if self._input_cell == cell.id:
+                    self._input_cell = None
+                cell.status = "idle"
+                cell.run_ok = reply.get("status") == "ok"
+                if self.kernel_status == "busy":  # not if the kernel is restarting or has failed
+                    self._set_kernel_status("idle")
+                self._flush_output()
+                self._broadcast_run(cell)
+        return cell.run_ok is True
 
     def answer_input(self, value: str) -> None:
         """Pass what the participant typed to the `input()` call that is waiting."""

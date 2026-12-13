@@ -14,7 +14,17 @@ export function runStateOf(cell: RunFacts): RunState {
   if (cell.executed_source === null) return "not_run";
   // Edited wins over the outcome of the last run: that outcome is about older code.
   if (cell.executed_source !== cell.source) return "edited";
-  return cell.run_ok === false ? "error" : "ok";
+  // Only a run known to have finished cleanly counts as one: a run that was cut
+  // short reports no outcome, and must not read as a success.
+  return cell.run_ok === true ? "ok" : "error";
+}
+
+/**
+ * Whether to say that the assistant ran the cell. Only while the run still
+ * describes the cell: not once it has been edited, and not before it has run.
+ */
+export function ranByAssistant(cell: Pick<CellState, "run_by">, state: RunState): boolean {
+  return cell.run_by === "assistant" && state !== "not_run" && state !== "edited";
 }
 
 interface RunStateText {

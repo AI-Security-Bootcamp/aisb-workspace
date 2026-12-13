@@ -132,6 +132,32 @@ export class Workspace {
     void this.perform("input_reply", { value });
   }
 
+  // ---- the assistant ----
+
+  /** Send a message to the assistant. `focused` is the cell the participant is asking about, if any. */
+  chat(text: string, focused: string | null): void {
+    void this.perform("chat", focused === null ? { text } : { text, focused });
+  }
+
+  /** Stop the assistant's current turn. */
+  interruptAssistant(): void {
+    void this.perform("assistant_interrupt", {});
+  }
+
+  /** Forget the conversation with the assistant. */
+  resetAssistant(): void {
+    void this.perform("assistant_reset", {});
+  }
+
+  /** Keep the assistant's unreviewed edit to a cell, or go back to the version before it. */
+  resolveReview(id: string, keep: boolean): void {
+    void this.perform("resolve_review", { id, keep });
+  }
+
+  keepAllReviews(): void {
+    void this.perform("keep_all_reviews", {});
+  }
+
   // ---- reference solutions ----
 
   async getSolution(id: string): Promise<string | null> {

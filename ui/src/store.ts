@@ -7,8 +7,10 @@
 
 import type { ConnectionStatus } from "./connection";
 import type {
+  AssistantSnapshot,
   Cell,
   CellSourceEvent,
+  ChatItem,
   Diagnostics,
   FieldValue,
   KernelState,
@@ -70,6 +72,8 @@ export interface WorkspaceState {
   canUndo: boolean;
   canRedo: boolean;
   input: InputRequest | null;
+  /** The conversation with the assistant; null when Workspace runs without one. */
+  assistant: AssistantSnapshot | null;
   notice: Notice | null;
   /** What the lab file held when the server last wrote it. */
   savedContent: FileContent;
@@ -101,6 +105,7 @@ export const initialState: WorkspaceState = {
   canUndo: false,
   canRedo: false,
   input: null,
+  assistant: null,
   notice: null,
   savedContent: [],
   nextOutputKey: 1,
@@ -168,6 +173,7 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         ...adoptSnapshot(state, event),
         tab: event.tab,
         loaded: true,
+        assistant: event.assistant,
         // Nothing says whether the file is up to date when a tab connects: assume it
         // holds what the server has. If a save is still due, a `saved` event follows.
         savedContent: event.cells.map((cell) => [cell.id, cell.source] as const),
@@ -211,7 +217,31 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
       return { ...state, diagnostics: event.diagnostics };
     case "saved":
       return { ...state, savedContent: state.cells.map((cell) => [cell.id, cell.serverSource] as const) };
+    case "chat_item":
+      return withChat(state, (chat) => withChatItem(chat, event.item));
+    case "chat_delta":
+      return withChat(state, (chat) =>
+        chat.map((item) =>
+          item.id === event.id && item.kind === "assistant" ? { ...item, text: item.text + event.text } : item,
+        ),
+      );
+    case "chat_reset":
+      return withChat(state, () => []);
+    case "assistant_state":
+      return state.assistant === null ? state : { ...state, assistant: { ...state.assistant, running: event.running } };
   }
+}
+
+/** Change the conversation; a tab without an assistant has none to change. */
+function withChat(state: WorkspaceState, change: (chat: ChatItem[]) => ChatItem[]): WorkspaceState {
+  if (state.assistant === null) return state;
+  return { ...state, assistant: { ...state.assistant, chat: change(state.assistant.chat) } };
+}
+
+/** Put a chat item in place of the one with its id, or at the end if it is new. */
+function withChatItem(chat: ChatItem[], item: ChatItem): ChatItem[] {
+  const index = chat.findIndex((known) => known.id === item.id);
+  return index < 0 ? [...chat, item] : chat.with(index, item);
 }
 
 /** Apply `cell_output` changes in order. Unchanged outputs keep their identity, so they are not redrawn. */

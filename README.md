@@ -21,5 +21,17 @@ free port.
 The lab's code runs in the Python environment named in the lab file, the active virtual
 environment, or the one given with `--python`. That environment needs the `ipykernel` package.
 
+## The assistant
+
+The built-in assistant is [Claude Code](https://docs.claude.com/en/docs/claude-code), so the
+machine needs Claude Code credentials (a login, or the `ANTHROPIC_*` environment variables).
+It defaults to Claude Opus at medium effort; change that with `--model` and `--effort`, or
+run without it with `--no-assistant`.
+
+It acts as a mentor: it explains first and edits only when asked. Its edits to the lab are
+marked for review and can be reverted. It can read files, run commands and read the web as
+the participant could, but it is told to keep every action on this machine and to treat the
+internet as read-only, and obvious remote actions such as `git push` are refused.
+
 This repository is a proof of concept under active development. See [AGENTS.md](AGENTS.md)
 for the principles behind it and how to work on it.

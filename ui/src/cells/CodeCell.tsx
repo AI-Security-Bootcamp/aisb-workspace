@@ -9,6 +9,7 @@ import type { CellState, InputRequest } from "../store";
 import { InputPrompt } from "./InputPrompt";
 import { RunControl } from "./RunControl";
 import { SolutionPanel } from "./SolutionPanel";
+import { Suggestions } from "./Suggestions";
 import type { RunState } from "./runState";
 
 interface CodeCellProps {
@@ -102,6 +103,7 @@ export function CodeCell(props: CodeCellProps) {
       {props.solutionOpen && <SolutionPanel cell={cell} onClose={props.onCloseSolution} />}
       <OutputArea outputs={cell.outputs} running={cell.status === "running"} />
       {props.input && <InputPrompt request={props.input} />}
+      <Suggestions cell={cell} />
     </>
   );
 }

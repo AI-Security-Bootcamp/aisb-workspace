@@ -1,8 +1,8 @@
 import { useWorkspace } from "../context";
 import type { CellState } from "../store";
 import { Icon } from "../ui/Icon";
-import { RunGlyph, RunLabel } from "./RunStatus";
-import { RUN_STATE_TEXT, type RunState } from "./runState";
+import { runDescription, RunGlyph, RunLabel } from "./RunStatus";
+import type { RunState } from "./runState";
 
 interface RunControlProps {
   cell: CellState;
@@ -34,9 +34,9 @@ export function RunControl({ cell, state, prominent = false }: RunControlProps) 
           <Icon name="play" size={13} /> Run
         </button>
       )}
-      <span className={`run-control-state run-${state}`} title={RUN_STATE_TEXT[state].description}>
+      <span className={`run-control-state run-${state}`}>
         <RunGlyph state={state} size={13} />
-        {state === "running" ? <RunLabel state={state} cell={cell} /> : RUN_STATE_TEXT[state].description}
+        {state === "running" ? <RunLabel state={state} cell={cell} /> : runDescription(cell, state)}
       </span>
     </span>
   );

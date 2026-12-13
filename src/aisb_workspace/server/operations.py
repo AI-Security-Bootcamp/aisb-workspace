@@ -8,6 +8,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
+from ..assistant.agent import Assistant
 from ..core.document import UnknownCell
 from ..core.files import FileAccessError
 from ..core.session import CellLocked, LabSession
@@ -149,3 +150,21 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         complete, inspect, read_file,
     ]  # fmt: skip
     return {operation.__name__: operation for operation in operations}
+
+
+def assistant_operations(assistant: Assistant, spawn: Spawn) -> dict[str, Operation]:
+    """The operations of the chat panel."""
+
+    async def chat(message: Message, tab: str) -> Reply:
+        assistant.send(str(message["text"]), message.get("focused"))
+        return None
+
+    async def assistant_interrupt(message: Message, tab: str) -> Reply:
+        await assistant.interrupt()
+        return None
+
+    async def assistant_reset(message: Message, tab: str) -> Reply:
+        spawn(assistant.reset())
+        return None
+
+    return {operation.__name__: operation for operation in (chat, assistant_interrupt, assistant_reset)}

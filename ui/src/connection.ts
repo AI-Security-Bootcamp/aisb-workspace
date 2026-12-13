@@ -88,10 +88,8 @@ export class Connection {
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url);
     this.socket = socket;
-    let opened = false;
 
     socket.onopen = () => {
-      opened = true;
       this.failedAttempts = 0;
       this.onStatus("open");
     };
@@ -111,8 +109,7 @@ export class Connection {
         return;
       }
       this.onStatus("reconnecting");
-      if (opened) this.retry();
-      else void this.retryUnlessDenied();
+      this.retry();
     };
   }
 
@@ -120,24 +117,6 @@ export class Connection {
     const delay = RETRY_DELAYS_MS[Math.min(this.failedAttempts, RETRY_DELAYS_MS.length - 1)];
     this.failedAttempts += 1;
     window.setTimeout(() => this.connect(), delay);
-  }
-
-  /**
-   * A socket that never opened may have been refused: a server that turns a
-   * socket away before accepting it cannot pass its close code to the browser.
-   * An ordinary request tells a refusal (401) from a server that is not running.
-   */
-  private async retryUnlessDenied(): Promise<void> {
-    try {
-      const response = await fetch(serverUrl("files/"), { method: "HEAD", cache: "no-store" });
-      if (response.status === 401) {
-        this.onStatus("denied");
-        return;
-      }
-    } catch {
-      // The server is not reachable at all: keep trying.
-    }
-    this.retry();
   }
 
   private failPending(failure: OperationFailure): void {

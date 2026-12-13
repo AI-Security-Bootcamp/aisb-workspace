@@ -5,8 +5,14 @@ import { useWorkspace } from "../context";
 import type { CellType } from "../protocol";
 import type { WorkspaceState } from "../store";
 
+interface NotebookProps {
+  state: WorkspaceState;
+  /** The cell to highlight for a moment; `count` grows with each request, so the same cell can be shown twice. */
+  highlight: { id: string; count: number };
+}
+
 /** The cells in order, with a place to add a cell between any two. */
-export function Notebook({ state }: { state: WorkspaceState }) {
+export function Notebook({ state, highlight }: NotebookProps) {
   const workspace = useWorkspace();
   // Which cell should take focus; `request` grows so asking twice for the same cell works.
   const [focus, setFocus] = useState({ id: "", request: 0 });
@@ -47,6 +53,7 @@ export function Notebook({ state }: { state: WorkspaceState }) {
             diagnostics={state.diagnostics[cell.id]}
             input={state.input?.cellId === cell.id ? state.input : null}
             focusRequest={focus.id === cell.id ? focus.request : 0}
+            highlight={highlight.id === cell.id ? highlight.count : 0}
             onRunAndAdvance={runAndAdvance}
           />
           <AddCell onAdd={(cellType) => void addCell(cellType, cell.id)} />

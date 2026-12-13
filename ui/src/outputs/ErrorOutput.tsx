@@ -1,8 +1,6 @@
+import { stripAnsi } from "../ansi";
 import type { ErrorOutput as ErrorOutputData } from "../protocol";
 import { AnsiText } from "./AnsiText";
-
-// eslint-disable-next-line no-control-regex
-const stripAnsi = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
 
 /**
  * An exception raised by a cell. It leads with the one line that says what

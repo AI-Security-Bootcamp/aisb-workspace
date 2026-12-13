@@ -7,6 +7,7 @@ from pathlib import Path
 
 import uvicorn
 
+from .assistant.agent import Assistant, AssistantSettings
 from .core.document import Notebook
 from .core.files import LabFiles
 from .core.kernel import JupyterKernel
@@ -42,7 +43,10 @@ def main() -> None:
     print(f"    ssh -N -L {port}:localhost:{port} <host>\n")
     print("  Press Ctrl+C to stop.\n", flush=True)
 
-    uvicorn.run(create_app(session, token), host=arguments.host, port=port, log_level="warning")
+    assistant = None
+    if not arguments.no_assistant:
+        assistant = Assistant(session, AssistantSettings(model=arguments.model, effort=arguments.effort))
+    uvicorn.run(create_app(session, token, assistant), host=arguments.host, port=port, log_level="warning")
 
 
 def _open_session(files: LabFiles, python_override: str | None, authoring: bool) -> LabSession:
@@ -82,6 +86,17 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--authoring", action="store_true", help="for content authors: instruction cells can be edited"
     )
+    defaults = AssistantSettings()
+    parser.add_argument(
+        "--model", default=defaults.model, help=f"model for the assistant (default: {defaults.model})"
+    )
+    parser.add_argument(
+        "--effort",
+        default=defaults.effort,
+        choices=["low", "medium", "high", "xhigh", "max"],
+        help=f"how hard the assistant thinks (default: {defaults.effort})",
+    )
+    parser.add_argument("--no-assistant", action="store_true", help="run without the built-in assistant")
     return parser.parse_args()
 
 

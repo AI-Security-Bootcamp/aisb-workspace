@@ -1,16 +1,85 @@
-// The page: the top bar, the notebook, and beside it the file viewer.
+// The page: the top bar, the notebook, and beside it the side panel that the
+// assistant's chat and the file viewer share.
 
-import { useEffect, useState } from "react";
+import { type SyntheticEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { ChatActions } from "./assistant/ChatActions";
+import { ChatPanel } from "./assistant/ChatPanel";
 import { Notebook } from "./components/Notebook";
 import { AccessNeeded, KernelFailure, NoticeToast, ReconnectingBanner } from "./components/Notices";
 import { TopBar } from "./components/TopBar";
-import { type FileRequest, OpenFileContext, useWorkspace, useWorkspaceState } from "./context";
+import {
+  type AskAssistant,
+  AskAssistantContext,
+  type FileRequest,
+  OpenFileContext,
+  RevealCellContext,
+  useWorkspace,
+  useWorkspaceState,
+} from "./context";
 import { FileViewer } from "./files/FileViewer";
+import { useFile } from "./files/useFile";
+import { Icon } from "./ui/Icon";
+import { SidePanel, type SidePanelTab } from "./ui/SidePanel";
+import { useStoredFlag } from "./ui/useStoredFlag";
+
+type PanelId = "assistant" | "file";
+
+/** Below this width the side panel lies over the notebook (see layout.css), so it starts closed. */
+const ROOM_FOR_SIDE_PANEL = 1100;
 
 export function App() {
   const workspace = useWorkspace();
   const state = useWorkspaceState();
-  const [openFile, setOpenFile] = useState<FileRequest | null>(null);
+
+  // ---- the side panel: the assistant's chat and a file, as tabs when both are open ----
+  const [chatOpen, setChatOpen] = useStoredFlag(
+    "aisb-workspace.assistant-open",
+    () => window.innerWidth > ROOM_FOR_SIDE_PANEL,
+  );
+  const [fileRequest, setFileRequest] = useState<FileRequest | null>(null);
+  const [front, setFront] = useState<PanelId>("assistant");
+  const file = useFile(fileRequest);
+
+  const openFile = useCallback((request: FileRequest) => {
+    setFileRequest(request);
+    setFront("file");
+  }, []);
+  const showChat = useCallback(() => {
+    setChatOpen(true);
+    setFront("assistant");
+  }, [setChatOpen]);
+  const closeChat = () => {
+    setChatOpen(false);
+    setFront("file");
+  };
+
+  // ---- which cell the participant is working in: what a message to the assistant is about ----
+  const [focusedCell, setFocusedCell] = useState<string | null>(null);
+  const noteCell = (event: SyntheticEvent) => {
+    const id = (event.target as Element).closest?.("[data-cell-id]")?.getAttribute("data-cell-id");
+    if (id) setFocusedCell(id);
+  };
+  const focusedCellStillThere = state.cells.some((cell) => cell.id === focusedCell) ? focusedCell : null;
+
+  // ---- going to a cell from elsewhere on the page (a chip in the chat, "to review") ----
+  const [revealed, setRevealed] = useState({ id: "", count: 0 });
+  const revealCell = useCallback((id: string) => {
+    scrollToCell(id);
+    setRevealed((last) => ({ id, count: last.count + 1 }));
+  }, []);
+
+  // ---- asking the assistant about a cell ----
+  const [composerFocus, setComposerFocus] = useState(0);
+  const hasAssistant = state.assistant !== null;
+  const ask = useMemo<AskAssistant | null>(() => {
+    if (!hasAssistant) return null;
+    return (cellId, question) => {
+      setFocusedCell(cellId);
+      showChat();
+      if (question) workspace.chat(question, cellId);
+      else setComposerFocus((count) => count + 1);
+    };
+  }, [hasAssistant, showChat, workspace]);
 
   useEffect(() => {
     if (state.title) document.title = `${state.title} · AISB Workspace`;
@@ -41,19 +110,80 @@ export function App() {
     );
   }
 
+  const tabs: SidePanelTab[] = [];
+  if (state.assistant !== null && chatOpen) {
+    tabs.push({
+      id: "assistant",
+      title: (
+        <span className="assistant-title">
+          <Icon name="sparkle" size={14} /> Assistant
+        </span>
+      ),
+      actions: <ChatActions assistant={state.assistant} />,
+      content: (
+        <ChatPanel
+          assistant={state.assistant}
+          focusedCell={focusedCellStillThere}
+          onClearFocusedCell={() => setFocusedCell(null)}
+          focusRequest={composerFocus}
+        />
+      ),
+      onClose: closeChat,
+    });
+  }
+  if (fileRequest !== null) {
+    const name = file.status === "ready" ? file.content.name : fileRequest.path;
+    tabs.push({
+      id: "file",
+      // In a tab there is room for the file's name only; alone, for where it lives too.
+      title: <span className="file-title">{tabs.length > 0 ? name.split("/").at(-1) : name}</span>,
+      tooltip: name,
+      content: <FileViewer request={fileRequest} file={file} />,
+      onClose: () => {
+        setFileRequest(null);
+        setFront("assistant");
+      },
+    });
+  }
+
   return (
-    <OpenFileContext.Provider value={setOpenFile}>
-      <TopBar state={state} />
-      {state.connection !== "open" && <ReconnectingBanner />}
-      {state.kernel.status === "failed" && <KernelFailure kernel={state.kernel} />}
-      <div className="workspace">
-        <main className="notebook-scroll">
-          <Notebook state={state} />
-        </main>
-        {/* The right-hand side: the file viewer today, other side panels later. */}
-        {openFile && <FileViewer request={openFile} onClose={() => setOpenFile(null)} />}
-      </div>
-      <NoticeToast notice={state.notice} />
+    <OpenFileContext.Provider value={openFile}>
+      <RevealCellContext.Provider value={revealCell}>
+        <AskAssistantContext.Provider value={ask}>
+          <TopBar
+            state={state}
+            chatOpen={chatOpen && front === "assistant"}
+            // With a file in front, the button brings the chat forward rather than closing it.
+            onToggleChat={() => (chatOpen && front === "assistant" ? closeChat() : showChat())}
+          />
+          {state.connection !== "open" && <ReconnectingBanner />}
+          {state.kernel.status === "failed" && <KernelFailure kernel={state.kernel} />}
+          <div className="workspace">
+            <main className="notebook-scroll" onFocusCapture={noteCell} onPointerDownCapture={noteCell}>
+              <Notebook state={state} highlight={revealed} />
+            </main>
+            {/* A file needs room to be read; the chat is content with less. */}
+            <SidePanel
+              tabs={tabs}
+              front={front}
+              onBringToFront={(id) => setFront(id as PanelId)}
+              wide={fileRequest !== null}
+            />
+          </div>
+          <NoticeToast notice={state.notice} />
+        </AskAssistantContext.Provider>
+      </RevealCellContext.Provider>
     </OpenFileContext.Provider>
   );
+}
+
+/** Bring a cell into view, unless its top is in view already. */
+function scrollToCell(id: string): void {
+  const cell = document.querySelector(`[data-cell-id="${CSS.escape(id)}"]`);
+  const scroller = cell?.closest(".notebook-scroll");
+  if (!cell || !scroller) return;
+  const { top } = cell.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  // The top is where a cell says what it is (and where a review bar sits), so that is what to show.
+  if (top < view.top || top > view.bottom - 80) cell.scrollIntoView({ behavior: "smooth", block: "start" });
 }

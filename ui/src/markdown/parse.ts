@@ -24,14 +24,15 @@ export interface ParsedMarkdown {
   headings: Heading[];
 }
 
-const lexer = new Marked({ gfm: true });
+const plainMarkdown = new Marked({ gfm: true });
 
-export function parseMarkdown(source: string): ParsedMarkdown {
+/** `dialect` is the Markdown parser to split with, for callers whose Markdown has extensions. */
+export function parseMarkdown(source: string, dialect: Marked = plainMarkdown): ParsedMarkdown {
   // Markdown would mangle LaTeX (`_` reads as emphasis), so math is taken out
   // before parsing and put back once the HTML exists.
   const mayHaveMath = /\$|\\\(|\\\[|\\begin\{/.test(source);
   const { text, math } = mayHaveMath ? removeMath(source) : { text: source, math: [] };
-  const tokens = lexer.lexer(text);
+  const tokens = dialect.lexer(text);
   return { tokens, math, headings: assignHeadingIds(tokens, math) };
 }
 

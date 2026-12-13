@@ -1,11 +1,13 @@
 import { memo, useState } from "react";
+import { useAskAssistant } from "../context";
 import type { Diagnostic } from "../protocol";
+import { ReviewBar } from "../review/ReviewBar";
 import type { CellState, InputRequest } from "../store";
 import { CellToolbar } from "./CellToolbar";
 import { CodeCell } from "./CodeCell";
 import { MarkdownCell } from "./MarkdownCell";
 import { RunGutter } from "./RunGutter";
-import { runStateOf } from "./runState";
+import { ranByAssistant, runStateOf } from "./runState";
 
 interface CellViewProps {
   cell: CellState;
@@ -16,6 +18,8 @@ interface CellViewProps {
   input: InputRequest | null;
   /** Move focus into the cell whenever this number changes (and is not 0). */
   focusRequest: number;
+  /** Highlight the cell for a moment whenever this number changes (and is not 0). */
+  highlight: number;
   onRunAndAdvance(id: string): void;
 }
 
@@ -26,14 +30,35 @@ export const CellView = memo(function CellView(props: CellViewProps) {
   const isCode = cell.cell_type === "code";
   const runState = isCode ? runStateOf(cell) : null;
 
+  // Cell ids are how the participant and the assistant refer to cells, so they only matter with an assistant.
+  const showId = useAskAssistant() !== null;
+  const underReview = cell.review_baseline !== null;
+
   const classes = ["cell", cell.cell_type];
   if (runState) classes.push(`run-${runState}`);
   if (cell.locked) classes.push("locked");
+  if (underReview) classes.push("under-review");
+  if (runState && ranByAssistant(cell, runState)) classes.push("by-assistant");
+
+  const cellId = showId && (
+    <span className="cell-id" title="This cell's id: how you and the assistant can refer to it">
+      {cell.id}
+    </span>
+  );
 
   return (
     <div className={classes.join(" ")} data-cell-id={cell.id}>
-      {runState ? <RunGutter cell={cell} state={runState} /> : <div className="cell-gutter" />}
+      {/* A new element each time, so the highlight's animation starts again. */}
+      {props.highlight > 0 && <span key={props.highlight} className="cell-highlight" aria-hidden="true" />}
+      {runState ? (
+        <RunGutter cell={cell} state={runState}>
+          {cellId}
+        </RunGutter>
+      ) : (
+        <div className="cell-gutter">{cellId}</div>
+      )}
       <div className="cell-body">
+        {underReview && <ReviewBar cell={cell} />}
         {runState ? (
           <CodeCell
             cell={cell}

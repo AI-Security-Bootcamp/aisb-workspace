@@ -1,5 +1,6 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { OutputItem } from "../store";
+import { useFollowBottom } from "../ui/useFollowBottom";
 import { ErrorOutput } from "./ErrorOutput";
 import { JupyterOutput } from "./JupyterOutput";
 
@@ -20,43 +21,28 @@ interface OutputAreaProps {
 export const OutputArea = memo(function OutputArea({ outputs, running }: OutputAreaProps) {
   const [expanded, setExpanded] = useState(false);
   const [tall, setTall] = useState(false);
-  const scroller = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  const isRunning = useRef(running);
-  isRunning.current = running;
+  const hasOutput = outputs.length > 0;
+
+  const { scroller, content, onScroll, follow } = useFollowBottom<HTMLDivElement, HTMLDivElement>({
+    enabled: running,
+    attached: hasOutput,
+    // Outputs draw themselves asynchronously (images load, renderers arrive), so the height is watched.
+    onResize: (element) => setTall(element.offsetHeight > TALL_OUTPUT),
+  });
 
   // Each new run follows its output again, even if the last one was scrolled away from.
   useEffect(() => {
-    if (running) following.current = true;
-  }, [running]);
-
-  const hasOutput = outputs.length > 0;
-  useEffect(() => {
-    if (!hasOutput) return;
-    // Outputs draw themselves asynchronously (images load, renderers arrive), so watch the size.
-    const observer = new ResizeObserver(() => {
-      setTall(content.current!.offsetHeight > TALL_OUTPUT);
-      const area = scroller.current!;
-      if (isRunning.current && following.current) area.scrollTop = area.scrollHeight;
-    });
-    observer.observe(content.current!);
-    return () => observer.disconnect();
-  }, [hasOutput]);
+    if (running) follow();
+  }, [running, follow]);
 
   if (!hasOutput) return null;
-
-  const stopFollowingIfScrolledUp = () => {
-    const area = scroller.current!;
-    following.current = area.scrollTop + area.clientHeight >= area.scrollHeight - 8;
-  };
 
   return (
     <div className="outputs">
       <div
         ref={scroller}
         className={tall && !expanded ? "outputs-scroll collapsed" : "outputs-scroll"}
-        onScroll={stopFollowingIfScrolledUp}
+        onScroll={onScroll}
       >
         <div ref={content}>
           {outputs.map(({ key, output }) =>
