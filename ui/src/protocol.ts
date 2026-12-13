@@ -485,6 +485,16 @@ export interface CopiedLab {
   port_fixed: boolean;
 }
 
+export interface LabLocation {
+  /** Relative to the repository. */
+  path: string;
+  /** Null when there is none: `reason` says why (e.g. the branch was never pushed). */
+  github_url: string | null;
+  /** The branch checked out; null outside git or on a detached HEAD. */
+  branch: string | null;
+  reason: string;
+}
+
 /** Each operation's fields and the fields of its reply. */
 export interface Operations {
   /** `base`: the source the edit was made from; the server merges the edit into changes made since. */
@@ -521,6 +531,8 @@ export interface Operations {
   };
   /** Every open widget as the `comm_open` event that creates it in its current state: for a tab that connected late. */
   open_widgets: { fields: NoFields; reply: { widgets: CommEvent[] } };
+  /** The lab file's path, and its page on GitHub on the branch this checkout pushes to. */
+  lab_location: { fields: NoFields; reply: LabLocation };
   read_file: { fields: { path: string }; reply: FileContent };
   /** `focused`: the cell the participant is looking at. */
   chat: { fields: { text: string; focused?: string }; reply: NoReply };

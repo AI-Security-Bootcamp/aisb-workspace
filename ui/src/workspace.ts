@@ -17,6 +17,7 @@ import type {
   FieldValue,
   FileContent,
   InspectReply,
+  LabLocation,
   LabEntry,
   LocateReply,
   OperationName,
@@ -293,6 +294,11 @@ export class Workspace {
   /** Close this lab and open another; resolves to false if the server refused (the participant is told why). */
   async openLab(path: string): Promise<boolean> {
     return (await this.perform("open_lab", { path })) !== null;
+  }
+
+  /** Where the lab file is, here and on GitHub; null if the server could not say. */
+  labLocation(): Promise<LabLocation | null> {
+    return this.connection.request("lab_location", {}).catch(() => null);
   }
 
   /** Rejects with the server's explanation if the file cannot be shown. */
