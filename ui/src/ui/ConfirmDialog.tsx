@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 
 interface ConfirmDialogProps {
   title: string;
@@ -19,7 +20,9 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCanc
     return () => element.close();
   }, []);
 
-  return (
+  // Drawn at the top of the page, not inside whatever asked: a dialog inside something
+  // that is hidden (a cell's toolbar once the pointer has left it) would be hidden with it.
+  return createPortal(
     <dialog
       ref={dialog}
       className="dialog"
@@ -36,6 +39,7 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCanc
           {confirmLabel}
         </button>
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }

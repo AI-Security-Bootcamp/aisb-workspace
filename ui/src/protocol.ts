@@ -87,8 +87,12 @@ export interface Cell {
   review_baseline: string | null;
   form: Form | null;
   has_solution: boolean;
+  /** The cell can be reset to how it was handed out (`reset_cell`). */
+  has_original: boolean;
   status: RunStatus;
   outputs: Output[];
+  /** The outputs were restored from an earlier run of Workspace; the cell has not run in the current kernel. */
+  outputs_are_old: boolean;
   execution_count: number | null;
   /** The source that last ran in this kernel; null if the cell has not run. */
   executed_source: string | null;
@@ -186,7 +190,15 @@ export interface TurnEndChatItem {
   interrupted: boolean;
 }
 
-export type ChatItem = UserChatItem | AssistantChatItem | ToolChatItem | ErrorChatItem | TurnEndChatItem;
+/** A remark from Workspace itself, e.g. that it was restarted and the assistant starts afresh. */
+export interface NoticeChatItem {
+  id: string;
+  kind: "notice";
+  text: string;
+}
+
+export type ChatItem =
+  UserChatItem | AssistantChatItem | ToolChatItem | ErrorChatItem | TurnEndChatItem | NoticeChatItem;
 
 export interface AssistantSnapshot {
   chat: ChatItem[];
@@ -360,6 +372,8 @@ export interface Operations {
   keep_all_reviews: { fields: NoFields; reply: NoReply };
   undo: { fields: NoFields; reply: NoReply };
   redo: { fields: NoFields; reply: NoReply };
+  /** Put an exercise cell back to how it was handed out. */
+  reset_cell: { fields: { id: string }; reply: NoReply };
   get_solution: { fields: { id: string }; reply: { source: string | null } };
   apply_solution: { fields: { id: string }; reply: NoReply };
   run: { fields: { ids: string[] }; reply: NoReply };

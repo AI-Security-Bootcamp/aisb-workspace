@@ -7,6 +7,17 @@
   border-left: 2px solid var(--border);
 }
 
+/* Output kept from an earlier session of Workspace: there to look at, but not this session's doing. */
+.outputs.old .outputs-scroll {
+  opacity: 0.6;
+}
+
+.outputs-old-note {
+  margin-bottom: 2px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
 /* Very long output scrolls inside its own area until "Show all" is chosen. */
 .outputs-scroll.collapsed {
   max-height: 480px;

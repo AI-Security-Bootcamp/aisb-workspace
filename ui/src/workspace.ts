@@ -166,6 +166,11 @@ export class Workspace {
     void this.perform("keep_all_reviews", {});
   }
 
+  /** Put an exercise cell back to how it was handed out. Undo brings the participant's version back. */
+  resetCell(id: string): void {
+    void this.perform("reset_cell", { id });
+  }
+
   // ---- reference solutions ----
 
   async getSolution(id: string): Promise<string | null> {

@@ -54,6 +54,15 @@ describe("transcriptBlocks", () => {
 
     expect(blocks).toEqual([{ kind: "tools", id: "m1", calls: [tool("m1"), tool("m3")], settled: false }]);
   });
+
+  it("keeps a notice from Workspace as a block of its own, which closes the trail before it", () => {
+    const notice: ChatItem = { id: "m3", kind: "notice", text: "Workspace was restarted." };
+
+    const blocks = transcriptBlocks([tool("m1"), tool("m2"), notice, user("m4")]);
+
+    expect(blocks.map((block) => block.kind)).toEqual(["tools", "notice", "user"]);
+    expect(blocks[0]).toMatchObject({ settled: true });
+  });
 });
 
 describe("isThinking", () => {

@@ -225,3 +225,6 @@ __marimo__/
 # The interface: its dependencies, and its build output (shipped in the wheel, never committed).
 ui/node_modules/
 src/aisb_workspace/server/static/
+
+# What Workspace remembers next to a lab file (outputs, chat, the original lab).
+.aisb-workspace/

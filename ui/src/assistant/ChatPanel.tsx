@@ -78,6 +78,13 @@ function BlockView({ block }: { block: TranscriptBlock }) {
       );
     case "turn_end":
       return <TurnEnd item={block} />;
+    case "notice":
+      // Workspace speaking, not the assistant: a line across the conversation.
+      return (
+        <div className="chat-notice" role="separator">
+          <span>{block.text}</span>
+        </div>
+      );
   }
 }
 
