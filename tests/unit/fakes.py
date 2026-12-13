@@ -16,7 +16,7 @@ class FakeClock:
 
 
 def _message(msg_type: str, **content: Any) -> Message:
-    return {"msg_type": msg_type, "content": content}
+    return {"msg_type": msg_type, "content": content, "parent_header": {}}
 
 
 class FakeKernel:
@@ -29,10 +29,15 @@ class FakeKernel:
         update <id> <text>  update the display with id <id>
         input <prompt>    ask for input, then print the answer
         wait              block until the test sets `kernel.gate`
+        redraw            clear the output, but only once the next output arrives
+        capture <comm>    an Output widget with comm id <comm> starts capturing this run
         fail              raise an error
     """
 
     def __init__(self, fail_to_start: bool = False) -> None:
+        self.on_comm: MessageHandler | None = None
+        self.on_stray_output: MessageHandler | None = None
+        self.comms_sent: list[tuple[str, dict[str, Any]]] = []
         self.fail_to_start = fail_to_start
         self.started = 0
         self.interrupted = 0
@@ -62,6 +67,12 @@ class FakeKernel:
             on_start()
             self.executed.append(code)
             self._count += 1
+            # Like the real kernel, stamp each message with the request that caused it.
+            emit, request = on_message, {"msg_id": f"run{self._count}"}
+
+            def on_message(message: Message) -> None:
+                emit({**message, "parent_header": request})
+
             on_message(_message("execute_input", execution_count=self._count, code=code))
             for line in code.split("\n"):
                 directive, _, argument = line.partition(" ")
@@ -79,6 +90,11 @@ class FakeKernel:
                     on_message(_message("stream", name="stdout", text=await self._input + "\n"))
                 elif directive == "wait":
                     await self.gate.wait()
+                elif directive == "redraw":
+                    on_message(_message("clear_output", wait=True))
+                elif directive == "capture" and self.on_comm:
+                    state = {"msg_id": f"run{self._count}", "outputs": []}
+                    self.on_comm(_message("comm_open", comm_id=argument, data={"state": state}))
                 elif directive == "fail":
                     on_message(_message("error", ename="Boom", evalue="failed", traceback=["Boom: failed"]))
                     return {"status": "error"}
@@ -87,6 +103,12 @@ class FakeKernel:
     def send_input(self, value: str) -> None:
         assert self._input is not None
         self._input.set_result(value)
+
+    def send_comm(self, msg_type: str, content: dict[str, Any], buffers: list[bytes]) -> None:
+        self.comms_sent.append((msg_type, content))
+
+    async def comm_info(self) -> dict[str, Any]:
+        return {"w1": {"target_name": "jupyter.widget"}}
 
     async def complete(self, code: str, cursor: int) -> Message:
         return {"matches": ["print"], "cursor_start": 0, "cursor_end": cursor, "metadata": {}}

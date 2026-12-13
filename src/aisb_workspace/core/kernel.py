@@ -31,7 +31,17 @@ class KernelError(RuntimeError):
     """The kernel could not be started; the message says what to do about it."""
 
 
+# Output-producing message types on the kernel's broadcast channel.
+OUTPUT_MESSAGES = ("stream", "display_data", "execute_result", "error", "clear_output", "update_display_data")
+COMM_MESSAGES = ("comm_open", "comm_msg", "comm_close")
+
+
 class Kernel(Protocol):
+    # Receives every comm message the kernel sends (interactive widgets talk over comms).
+    on_comm: MessageHandler | None
+    # Receives output that no running cell produced, e.g. from a widget's callback.
+    on_stray_output: MessageHandler | None
+
     async def start(self) -> None: ...
 
     async def shutdown(self) -> None: ...
@@ -61,9 +71,19 @@ class Kernel(Protocol):
 
     async def inspect(self, code: str, cursor: int, detail_level: int = 0) -> Message: ...
 
+    def send_comm(self, msg_type: str, content: dict[str, Any], buffers: list[bytes]) -> None:
+        """Send a comm message (`comm_open`, `comm_msg` or `comm_close`) to the kernel."""
+        ...
+
+    async def comm_info(self) -> dict[str, Any]:
+        """The comms that are open in the kernel: comm id -> {"target_name": ...}."""
+        ...
+
 
 class JupyterKernel:
     def __init__(self, python: str, cwd: Path, startup_code: str = ""):
+        self.on_comm: MessageHandler | None = None
+        self.on_stray_output: MessageHandler | None = None
         self._python = python
         self._cwd = cwd
         # Run silently in every fresh interpreter, before any cell.
@@ -158,6 +178,22 @@ class JupyterKernel:
         msg_id = self._client.inspect(code, cursor, detail_level=detail_level)
         return await self._reply_to(msg_id, EDITOR_REQUEST_TIMEOUT)
 
+    def send_comm(self, msg_type: str, content: dict[str, Any], buffers: list[bytes]) -> None:
+        if self._client:
+            message = self._client.session.msg(msg_type, content)
+            message["buffers"] = buffers
+            self._client.shell_channel.send(message)
+
+    async def comm_info(self) -> dict[str, Any]:
+        if self._client is None:
+            return {}
+        try:
+            reply = await self._reply_to(self._client.comm_info(), EDITOR_REQUEST_TIMEOUT)
+        except TimeoutError:  # the kernel is busy; widgets catch up on the next request
+            return {}
+        comms: dict[str, Any] = reply.get("comms", {})
+        return comms
+
     # ---- internals ----
 
     def _require_ipykernel(self) -> None:
@@ -193,6 +229,12 @@ class JupyterKernel:
             reply.set_result(message["content"])
 
     def _on_output(self, message: Message) -> None:
+        kind = message["msg_type"]
         handler = self._handlers.get(message["parent_header"].get("msg_id"))
-        if handler:
+        if kind in COMM_MESSAGES:
+            if self.on_comm:
+                self.on_comm(message)
+        elif handler:
             handler(message)
+        elif kind in OUTPUT_MESSAGES and self.on_stray_output:
+            self.on_stray_output(message)

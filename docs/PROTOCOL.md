@@ -42,6 +42,8 @@ edit), so a tab that has its reply has also seen those events.
 | `input_reply` | `value` | |
 | `complete` | `code`, `cursor` | `matches`, `types`, `start`, `end` |
 | `inspect` | `code`, `cursor` | `found`, `text` |
+| `comm` | `msg_type` (`comm_open`, `comm_msg` or `comm_close`), `content`, `buffers` (base64 strings) | |
+| `comm_info` | | `comms`: comm id → `{target_name}` |
 | `read_file` | `path` (relative to the lab's folder, or absolute) | `name`, `text` |
 | `chat` | `text`, `focused` (the cell the participant is looking at, optional) | |
 | `assistant_interrupt` | | |
@@ -67,6 +69,7 @@ Every event has a `type`.
 | `kernel` | `status` (`starting`, `idle`, `busy`, `restarting`, `failed`), `message` | The kernel's state changed. |
 | `diagnostics` | `diagnostics`: cell id → findings | Lint findings changed. |
 | `saved` | | The lab file was written. |
+| `comm` | `msg_type`, `content`, `metadata`, `buffers` (base64 strings) | The kernel sent a comm message (see "Widgets"). |
 | `reply` | `req`, reply fields or `error` | An operation with `req` finished. |
 | `chat_item` | `item` | A chat item was added or changed; replace the item with the same `id`. |
 | `chat_delta` | `id`, `text` | More text for the assistant message being written. |
@@ -120,6 +123,24 @@ Claude Code's own tools keep theirs (`Read`, `Bash`, `WebFetch`, …).
 
 Changes are buffered for a few tens of milliseconds, so a print loop arrives as
 a few updates per second.
+
+## Widgets
+
+Interactive widgets (ipywidgets) keep a model in the kernel and a view in the
+browser in step through Jupyter "comm" messages. The server relays them
+unchanged in both directions: `comm` events carry the kernel's `comm_open`,
+`comm_msg` and `comm_close` messages, and the `comm` operation sends the
+browser's. Binary buffers travel as base64 strings.
+
+A browser that connects after widgets were created asks for `comm_info` and
+then requests each widget's state with a `request_state` comm message, as a
+Jupyter frontend does. When the kernel restarts (a `kernel` event with status
+`restarting`), all widgets are gone.
+
+One part is not a plain relay: output captured by an `Output` widget (which
+`interact` relies on) is collected by the server, which sends the widget's new
+`outputs` state to browsers and kernel alike. Such output does not appear in
+`cell_output`.
 
 ## Other routes
 
