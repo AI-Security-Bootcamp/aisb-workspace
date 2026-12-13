@@ -42,8 +42,13 @@ describe("diffLines", () => {
     expect(diffLines(lines.join("\n"), edited.join("\n"))).toHaveLength(2);
   });
 
-  it("has nothing to show for identical text, and all additions for a new cell", () => {
+  it("has nothing to show for identical text", () => {
     expect(diffLines("x = 1", "x = 1")).toEqual([]);
-    expect(show(diffLines("", "x = 1\ny = 2"))).toEqual([["-", "+x = 1", "+y = 2"]]);
+    expect(diffLines("", "")).toEqual([]);
+  });
+
+  it("shows only additions for text written into an empty cell, and only removals for a cell emptied", () => {
+    expect(show(diffLines("", "x = 1\ny = 2"))).toEqual([["+x = 1", "+y = 2"]]);
+    expect(show(diffLines("x = 1\ny = 2", ""))).toEqual([["-x = 1", "-y = 2"]]);
   });
 });

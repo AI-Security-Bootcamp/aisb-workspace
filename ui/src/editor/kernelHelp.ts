@@ -10,7 +10,10 @@ import { stripAnsi } from "../ansi";
 import type { CompletionReply, InspectReply } from "../protocol";
 import { VIEW_SOURCE_KEY, type ViewSource } from "./viewSource";
 
-/** How the editor asks the kernel. Each resolves to null if the kernel cannot answer now. */
+/**
+ * How the editor asks the kernel. Each resolves to null if there is no answer
+ * (no connection); while the kernel is busy the server answers "nothing" at once.
+ */
 export interface KernelHelp {
   complete(code: string, cursor: number): Promise<CompletionReply | null>;
   inspect(code: string, cursor: number): Promise<InspectReply | null>;
@@ -18,8 +21,6 @@ export interface KernelHelp {
   viewSource?: ViewSource;
 }
 
-/** The kernel is busy while a cell runs; do not keep the editor waiting for it. */
-const COMPLETION_TIMEOUT_MS = 1200;
 const HOVER_DOC_LINES = 24;
 
 /** Jedi's type names (as the kernel reports them) to CodeMirror's completion icons. */
@@ -40,8 +41,7 @@ export function kernelCompletion(help: () => KernelHelp | undefined) {
     if (!context.explicit && !context.matchBefore(/[\w.]$/)) return null;
     const kernel = help();
     if (kernel) {
-      const timeout = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), COMPLETION_TIMEOUT_MS));
-      const reply = await Promise.race([kernel.complete(context.state.doc.toString(), context.pos), timeout]);
+      const reply = await kernel.complete(context.state.doc.toString(), context.pos);
       if (context.aborted) return null;
       if (reply && reply.matches.length > 0 && reply.start !== undefined) {
         return {

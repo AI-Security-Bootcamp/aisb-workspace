@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import type { FieldValue, FormField } from "../protocol";
 import { AutoGrowTextarea } from "./AutoGrowTextarea";
 import { Combobox } from "./Combobox";
+import { chosenOption } from "./options";
 
 interface FieldControlProps {
   field: FormField;
@@ -59,11 +60,11 @@ export function FieldControl({ field, value, onChange, onCommit, onRun }: FieldC
           id={id}
           className="field-input"
           aria-describedby={describedBy}
-          value={String(value)}
+          value={chosenOption(value, field.options) ?? String(value)}
           onChange={(event) => onChange(event.target.value, "now")}
         >
           {/* A value typed into the code that is not among the choices is still shown. */}
-          {!field.options.includes(String(value)) && <option value={String(value)}>{String(value)}</option>}
+          {chosenOption(value, field.options) === null && <option value={String(value)}>{String(value)}</option>}
           {field.options.map((option) => (
             <option key={option} value={option}>
               {option}

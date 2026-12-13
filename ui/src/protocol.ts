@@ -90,8 +90,10 @@ export interface Cell {
   options: CellOptions;
   /** Instruction cell: cannot be edited, moved or deleted. */
   locked: boolean;
-  /** The source before the assistant's unreviewed edits; null when nothing awaits review. */
+  /** The source before the assistant's unreviewed edits ("" if the cell was empty); null when nothing awaits review. */
   review_baseline: string | null;
+  /** The assistant created this cell and it awaits review: reverting removes the cell. */
+  added_by_assistant: boolean;
   form: Form | null;
   has_solution: boolean;
   /** The cell can be reset to how it was handed out (`reset_cell`). */
@@ -147,6 +149,8 @@ export interface NotebookSnapshot {
   can_redo: boolean;
   /** The `input()` call that is still waiting for an answer, if any. */
   input_request: InputRequestEvent | null;
+  /** Why the lab is not being saved, in words for the participant; "" while saving works. */
+  save_problem: string;
 }
 
 // ---- the assistant's chat ----
@@ -267,6 +271,12 @@ export interface InputRequestEvent {
   password: boolean;
 }
 
+/** The waiting `input()` call of a cell was answered, by this tab or another. */
+export interface InputAnsweredEvent {
+  type: "input_answered";
+  id: string;
+}
+
 export interface KernelEvent extends KernelState {
   type: "kernel";
 }
@@ -278,6 +288,15 @@ export interface DiagnosticsEvent {
 
 export interface SavedEvent {
   type: "saved";
+}
+
+/**
+ * The lab could not be saved, or Workspace has stopped saving because another
+ * program changed the file. It holds until the next `saved` event.
+ */
+export interface SaveFailedEvent {
+  type: "save_failed";
+  message: string;
 }
 
 /** A chat item was added or changed: it replaces the item with the same id. */
@@ -337,9 +356,11 @@ export type ServerEvent =
   | CellRunEvent
   | CellOutputEvent
   | InputRequestEvent
+  | InputAnsweredEvent
   | KernelEvent
   | DiagnosticsEvent
   | SavedEvent
+  | SaveFailedEvent
   | ChatItemEvent
   | ChatDeltaEvent
   | AssistantStateEvent
@@ -353,7 +374,7 @@ type NoReply = Record<string, never>;
 
 export interface CompletionReply {
   matches: string[];
-  /** Absent when the kernel was too busy to answer. */
+  /** Where the matches go; absent when the kernel had nothing to say. */
   types?: (string | null)[];
   start?: number;
   end?: number;

@@ -34,6 +34,7 @@ function cell(id: string, fields: Partial<Cell> = {}): Cell {
     options: {},
     locked: false,
     review_baseline: null,
+    added_by_assistant: false,
     form: null,
     has_solution: false,
     has_original: false,
@@ -63,6 +64,7 @@ function init(cells: Cell[], fields: Partial<InitEvent> = {}): InitEvent {
     can_undo: false,
     can_redo: false,
     input_request: null,
+    save_problem: "",
     assistant: null,
     ...fields,
   };
@@ -677,5 +679,64 @@ describe("the start of a run that this tab did not see begin", () => {
     });
 
     expect(state.cells[0].runStartedAt).toBeNull();
+  });
+});
+
+// ---- an input() call answered in another tab ----
+
+describe("input_answered", () => {
+  const asked: ServerEvent = { type: "input_request", id: "c01", prompt: "Name? ", password: false };
+  const waiting = () => after(opened(cell("c01", { status: "running" }), cell("c02")), asked);
+  const answeredFor = (id: string): Action => ({ type: "server", event: { type: "input_answered", id }, at: 5000 });
+
+  it("closes the prompt, whichever tab gave the answer", () => {
+    expect(waiting().input).not.toBeNull();
+    expect(reduce(waiting(), answeredFor("c01")).input).toBeNull();
+  });
+
+  it("leaves the prompt of another cell alone", () => {
+    expect(reduce(waiting(), answeredFor("c02")).input).toEqual({ cellId: "c01", prompt: "Name? ", password: false });
+  });
+});
+
+// ---- saving that fails ----
+
+describe("a lab that cannot be saved", () => {
+  const failed: ServerEvent = { type: "save_failed", message: "The lab could not be saved: disk full" };
+
+  it("keeps the server's explanation until a save succeeds", () => {
+    const failing = after(opened(cell("c01")), failed);
+    expect(failing.saveProblem).toBe("The lab could not be saved: disk full");
+
+    // More failures, edits and runs do not end it.
+    const later = after(failing, { type: "local_source", id: "c01", source: "x = 1" }, failed);
+    expect(later.saveProblem).toBe("The lab could not be saved: disk full");
+
+    expect(after(later, { type: "saved" }).saveProblem).toBe("");
+  });
+
+  it("takes the state of saving from a snapshot: a tab that connects late is told too", () => {
+    const connected = after(initialState, init([cell("c01")], { save_problem: "The lab file was changed." }));
+    expect(connected.saveProblem).toBe("The lab file was changed.");
+
+    const cleared = after(connected, { ...init([cell("c01")]), type: "notebook" });
+    expect(cleared.saveProblem).toBe("");
+  });
+});
+
+// ---- output that arrives after its cell has finished ----
+
+describe("output from a cell that is no longer running", () => {
+  it("is added like any other: a background thread may print long after the run ended", () => {
+    const finished = opened(cell("c01", { status: "idle", executed_source: "start()", run_ok: true }));
+    const late: ServerEvent = {
+      type: "cell_output",
+      id: "c01",
+      changes: [{ kind: "append", output: text("stdout", "printed by a thread\n") }],
+    };
+
+    const state = after(finished, late);
+    expect(state.cells[0].outputs.map((item) => item.output)).toEqual([text("stdout", "printed by a thread\n")]);
+    expect(state.cells[0].status).toBe("idle");
   });
 });

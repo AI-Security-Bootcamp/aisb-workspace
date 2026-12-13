@@ -5,7 +5,7 @@ import { type SyntheticEvent, useCallback, useEffect, useMemo, useState } from "
 import { ChatActions } from "./assistant/ChatActions";
 import { ChatPanel } from "./assistant/ChatPanel";
 import { Notebook } from "./components/Notebook";
-import { AccessNeeded, KernelFailure, NoticeToast, ReconnectingBanner } from "./components/Notices";
+import { AccessNeeded, KernelFailure, NoticeToast, ReconnectingBanner, SaveFailure } from "./components/Notices";
 import { TopBar } from "./components/TopBar";
 import {
   type AskAssistant,
@@ -157,6 +157,7 @@ export function App() {
             onToggleChat={() => (chatOpen && front === "assistant" ? closeChat() : showChat())}
           />
           {state.connection !== "open" && <ReconnectingBanner />}
+          {state.saveProblem && <SaveFailure message={state.saveProblem} />}
           {state.kernel.status === "failed" && <KernelFailure kernel={state.kernel} />}
           <div className="workspace">
             <main className="notebook-scroll" onFocusCapture={noteCell} onPointerDownCapture={noteCell}>

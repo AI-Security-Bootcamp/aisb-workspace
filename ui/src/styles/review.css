@@ -34,11 +34,17 @@
   border-top-right-radius: 0;
 }
 
-/* A text cell has no frame to join: the bar stands alone above it. */
+/* A text cell under review is an answer box: the bar sits on it and is as wide as it is. */
 .cell.markdown .review {
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--assistant);
-  border-radius: 9px;
+  max-width: 768px;
+  margin: 2px 6px 0;
+}
+
+.cell.markdown.under-review .answer-box {
+  margin-top: 0;
+  border-color: var(--assistant);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 
 /* Clear of the bar's own buttons. */
@@ -55,10 +61,6 @@
   background: var(--surface);
   color: var(--text);
   font: 12.5px/1.55 var(--mono);
-}
-
-.cell.markdown .diff {
-  border-radius: 0 0 9px 9px;
 }
 
 .diff-line {

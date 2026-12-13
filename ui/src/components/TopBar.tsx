@@ -117,6 +117,14 @@ export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
 }
 
 function SavedState({ state }: { state: WorkspaceState }) {
+  // While saving fails, nothing typed reaches the file, whatever the file last held.
+  if (state.saveProblem) {
+    return (
+      <span className="saved problem" title={state.saveProblem}>
+        Not saved
+      </span>
+    );
+  }
   const unsaved = hasUnsavedChanges(state);
   const label = !unsaved ? "Saved" : state.connection === "open" ? "Saving…" : "Not saved";
   return (

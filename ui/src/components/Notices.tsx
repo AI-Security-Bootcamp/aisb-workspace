@@ -44,13 +44,32 @@ export function ReconnectingBanner() {
   );
 }
 
-/** The kernel could not start: say so and show why. Fixing the cause is up to the participant. */
+/**
+ * The kernel could not start, or it died (out of memory, say). The server's
+ * message says which and what to do; either way the way on is a restart.
+ */
 export function KernelFailure({ kernel }: { kernel: KernelState }) {
+  const workspace = useWorkspace();
   return (
     <div className="banner failure" role="alert">
-      <strong>Python could not start, so cells cannot run.</strong>
-      {kernel.message && <pre>{kernel.message}</pre>}
-      <span>Once the cause is dealt with, press Restart to try again.</span>
+      <strong>Python is not running, so cells cannot run.</strong>
+      {kernel.message && <p className="banner-message">{kernel.message}</p>}
+      <button type="button" className="button" onClick={() => workspace.restart()}>
+        <Icon name="restart" size={14} /> Restart Python
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The lab is not being saved. It stays for as long as that is so, because
+ * work typed meanwhile exists only in this session.
+ */
+export function SaveFailure({ message }: { message: string }) {
+  return (
+    <div className="banner failure" role="alert">
+      <strong>Your work is not being saved.</strong>
+      <p className="banner-message">{message}</p>
     </div>
   );
 }

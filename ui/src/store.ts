@@ -80,6 +80,8 @@ export interface WorkspaceState {
   notice: Notice | null;
   /** What the lab file held when the server last wrote it. */
   savedContent: FileContent;
+  /** Why the lab is not being saved, in the server's words; "" while saving works. */
+  saveProblem: string;
   nextOutputKey: number;
 }
 
@@ -114,6 +116,7 @@ export const initialState: WorkspaceState = {
   assistant: null,
   notice: null,
   savedContent: [],
+  saveProblem: "",
   nextOutputKey: 1,
 };
 
@@ -241,12 +244,21 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
     }
     case "input_request":
       return { ...state, input: inputRequest(event) };
+    case "input_answered":
+      // Whichever tab answered, the question is no longer open.
+      return state.input?.cellId === event.id ? { ...state, input: null } : state;
     case "kernel":
       return { ...state, kernel: { status: event.status, message: event.message } };
     case "diagnostics":
       return { ...state, diagnostics: event.diagnostics };
     case "saved":
-      return { ...state, savedContent: state.cells.map((cell) => [cell.id, cell.serverSource] as const) };
+      return {
+        ...state,
+        savedContent: state.cells.map((cell) => [cell.id, cell.serverSource] as const),
+        saveProblem: "",
+      };
+    case "save_failed":
+      return { ...state, saveProblem: event.message };
     case "chat_item":
       return withChat(state, (chat) => withChatItem(chat, event.item));
     case "chat_delta":
@@ -364,6 +376,7 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
     canUndo: snapshot.can_undo,
     canRedo: snapshot.can_redo,
     input: snapshot.input_request && inputRequest(snapshot.input_request),
+    saveProblem: snapshot.save_problem ?? "",
     notice: withoutUndoOffer(state.notice),
     nextOutputKey,
   };

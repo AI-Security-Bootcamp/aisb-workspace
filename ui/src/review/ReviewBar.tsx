@@ -11,8 +11,9 @@ import { DiffView } from "./DiffView";
 export function ReviewBar({ cell }: { cell: CellState }) {
   const workspace = useWorkspace();
   const [showingChanges, setShowingChanges] = useState(false);
-  // An empty baseline means there was no cell before: the assistant added it.
-  const added = cell.review_baseline === "";
+  // A cell the assistant added has nothing to go back to: reverting it removes it.
+  // (A cell that was merely empty before, such as an answer box, is an edit like any other.)
+  const added = cell.added_by_assistant;
   return (
     <div className="review">
       <div className="review-bar">

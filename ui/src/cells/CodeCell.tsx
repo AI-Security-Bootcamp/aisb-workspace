@@ -54,14 +54,15 @@ export function CodeCell(props: CodeCellProps) {
       complete: (code, cursor) => workspace.complete(code, cursor),
       inspect: (code, cursor) => workspace.inspect(code, cursor),
       viewSource: async (code, cursor) => {
-        const busy = workspace.getState().kernel.status === "busy";
+        const kernel = workspace.getState().kernel.status;
         const found = await workspace.locate(code, cursor);
         if (found?.path) {
           openFile({ path: found.path, line: found.line ?? null, endLine: null });
           return null;
         }
-        // The kernel answers this, and it cannot while it runs a cell.
-        if (busy) return "Python is busy: try again when the cell has finished.";
+        // The kernel answers this, and only when it has nothing else to do: until then the server says "nothing".
+        if (kernel === "busy") return "Python is busy: try again when the cell has finished.";
+        if (kernel !== "idle") return "Python is not running, so it cannot say where this is defined.";
         return "Defined in this lab or built into Python: there is no file to show.";
       },
     }),
