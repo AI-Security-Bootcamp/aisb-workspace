@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { HINT_NOT_SOLUTION } from "../assistant/suggestions";
 import { useAskAssistant, useWorkspace } from "../context";
 import { escapeHtml, highlightPython } from "../editor/highlight";
@@ -13,12 +13,25 @@ interface SolutionPanelProps {
  * The reference solution of an exercise, opened from the cell's "more" menu.
  * It asks before showing anything: working out the answer is the exercise, and
  * a solution that is one click away is hard not to read.
+ *
+ * It opens below the cell's code, which in a long cell is off screen: it scrolls
+ * into view and flashes when it opens, and again when the solution appears.
  */
 export function SolutionPanel({ cell, onClose }: SolutionPanelProps) {
   const workspace = useWorkspace();
   const ask = useAskAssistant();
   // undefined: not asked for yet; null: the server has none.
   const [solution, setSolution] = useState<string | null | undefined>(undefined);
+  const panel = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const element = panel.current;
+    if (!element) return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    element.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest" });
+    // Focus goes to the panel, not to "Show solution": Enter should not reveal the answer by accident.
+    element.focus({ preventScroll: true });
+  }, [solution]);
   // When the answer is a file of text (a prompt, say), it is not Python to highlight.
   const isCode = typeof cell.options.solution !== "string";
   const html = useMemo(
@@ -28,7 +41,7 @@ export function SolutionPanel({ cell, onClose }: SolutionPanelProps) {
 
   if (solution === undefined) {
     return (
-      <section className="solution" aria-label="Reference solution">
+      <section key="ask" ref={panel} className="solution" aria-label="Reference solution" tabIndex={-1}>
         <div className="solution-confirm">
           <span>Have you tried it yourself? You learn the most from an exercise before you read its answer.</span>
           <span className="spacer" />
@@ -60,7 +73,7 @@ export function SolutionPanel({ cell, onClose }: SolutionPanelProps) {
   }
 
   return (
-    <section className="solution" aria-label="Reference solution">
+    <section key="shown" ref={panel} className="solution" aria-label="Reference solution" tabIndex={-1}>
       <div className="solution-bar">
         <span className="solution-label">Reference solution</span>
         <span className="spacer" />
