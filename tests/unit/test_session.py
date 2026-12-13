@@ -248,13 +248,14 @@ async def test_input_request_is_answered(tmp_path):
     while not lab.of_type("input_request"):
         await asyncio.sleep(0)
     assert lab.of_type("input_request")[0]["prompt"] == "Name?"
-    assert lab.session.snapshot()["input_cell"] == "c01"
+    waiting = lab.session.snapshot()["input_request"]
+    assert (waiting["id"], waiting["prompt"]) == ("c01", "Name?")  # a tab that connects now can still ask
 
     lab.session.answer_input("Ada")
     await run
 
     assert lab.cell("c01").outputs[0]["text"] == "Ada\n"
-    assert lab.session.snapshot()["input_cell"] is None
+    assert lab.session.snapshot()["input_request"] is None
 
 
 async def test_cells_wait_their_turn_as_queued(tmp_path):

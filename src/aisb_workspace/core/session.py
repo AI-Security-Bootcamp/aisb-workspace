@@ -10,6 +10,7 @@ and autosave possible.
 import ast
 import asyncio
 import re
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,7 +78,8 @@ class LabSession:
         self._runs = 0  # runs started in the current kernel
         # Set once the kernel has finished starting (or failed to), so runs can wait for it.
         self._kernel_settled = asyncio.Event()
-        self._input_cell: str | None = None  # the cell whose `input()` call is waiting
+        # The `input()` call that is waiting for the participant, as the event that announced it.
+        self._input_request: Event | None = None
         self._saved_text = serialize_lab(notebook.to_lab())
         self._pending_output: dict[str, list[outputs.Change]] = {}
         self._lint_task: asyncio.Task[None] | None = None
@@ -159,7 +161,7 @@ class LabSession:
             "authoring": self.authoring,
             "can_undo": self._history.can_undo,
             "can_redo": self._history.can_redo,
-            "input_cell": self._input_cell,
+            "input_request": self._input_request,
         }
 
     # ---- editing ----
@@ -385,6 +387,7 @@ class LabSession:
             cell.status, cell.outputs_are_old = "running", False
             cell.outputs.clear()
             cell.executed_source, cell.run_ok, cell.run_sequence = cell.source, None, self._runs
+            cell.run_started_at = time.time()
             self._pending_output[cell.id] = [{"kind": "clear"}]
             self._flush_output()
             self._broadcast_run(cell)
@@ -398,16 +401,14 @@ class LabSession:
                 cell.execution_count = message["content"]["execution_count"]
             elif kind == "input_request":
                 self._flush_output()  # show the prompt's context before asking
-                self._input_cell = cell.id
                 content = message["content"]
-                self.broadcast(
-                    {
-                        "type": "input_request",
-                        "id": cell.id,
-                        "prompt": content.get("prompt", ""),
-                        "password": content.get("password", False),
-                    }
-                )
+                self._input_request = {
+                    "type": "input_request",
+                    "id": cell.id,
+                    "prompt": content.get("prompt", ""),
+                    "password": content.get("password", False),
+                }
+                self.broadcast(self._input_request)
             elif kind == "update_display_data":
                 # The display being updated may belong to any cell.
                 for owner in self.notebook.cells:
@@ -422,8 +423,8 @@ class LabSession:
             # Also reached when the run is abandoned (the assistant's Stop cancels its
             # tool call): the cell must not be left showing "running".
             if cell.status == "running":
-                if self._input_cell == cell.id:
-                    self._input_cell = None
+                if self._input_request and self._input_request["id"] == cell.id:
+                    self._input_request = None
                 cell.status = "idle"
                 cell.run_ok = reply.get("status") == "ok"
                 if self.kernel_status == "busy":  # not if the kernel is restarting or has failed
@@ -435,8 +436,8 @@ class LabSession:
 
     def answer_input(self, value: str) -> None:
         """Pass what the participant typed to the `input()` call that is waiting."""
-        if self._input_cell is not None:
-            self._input_cell = None
+        if self._input_request is not None:
+            self._input_request = None
             self.kernel.send_input(value)
 
     async def interrupt(self) -> None:
@@ -449,7 +450,7 @@ class LabSession:
         except KernelError as error:
             self._set_kernel_status("failed", str(error))
             return
-        self._runs, self._input_cell = 0, None
+        self._runs, self._input_request = 0, None
         self.widgets.reset()
         self._pending_output.clear()
         for cell in self.notebook.cells:
@@ -598,6 +599,7 @@ class LabSession:
                 "executed_source": cell.executed_source,
                 "run_ok": cell.run_ok,
                 "run_by": cell.run_by,
+                "run_started_at": cell.run_started_at,
             }
         )
 

@@ -63,9 +63,9 @@ Every event has a `type`.
 | Type | Fields | Sent when |
 |---|---|---|
 | `init` | `tab`, `assistant`, and everything in `notebook` below | A tab connects. `tab` identifies it. `assistant` is `{chat, running, model}`, or `null` when Workspace runs without an assistant. |
-| `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_cell` | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
+| `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_request` (the `input_request` event that is still unanswered, or null) | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
 | `cell_source` | `id`, `source`, `review_baseline`, `form`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
-| `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by` | A cell was queued, started or finished. |
+| `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by`, `run_started_at` | A cell was queued, started or finished. |
 | `cell_output` | `id`, `changes` | A cell's outputs changed. |
 | `input_request` | `id`, `prompt`, `password` | Running code called `input()`. Answer with `input_reply`. |
 | `kernel` | `status` (`starting`, `idle`, `busy`, `restarting`, `failed`), `message` | The kernel's state changed. |
@@ -96,6 +96,7 @@ A cell in `cells`:
 | `outputs` | Outputs in Jupyter notebook (nbformat) form. |
 | `outputs_are_old` | The outputs were restored from an earlier run of Workspace; the cell has not run in the current kernel. |
 | `execution_count`, `run_by` | Of the last run. |
+| `run_started_at` | When the last run started, in seconds since the epoch; `null` if the cell has not run. |
 | `executed_source` | The source that last ran in this kernel; `null` if the cell has not run. Differs from `source` once the cell is edited. |
 | `run_ok` | Whether that run finished without error; `null` while running or if not run. |
 
