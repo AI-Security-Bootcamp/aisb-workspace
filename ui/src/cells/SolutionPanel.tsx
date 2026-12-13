@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { useWorkspace } from "../context";
+import { HINT_NOT_SOLUTION } from "../assistant/suggestions";
+import { useAskAssistant, useWorkspace } from "../context";
 import { escapeHtml, highlightPython } from "../editor/highlight";
 import type { CellState } from "../store";
 
@@ -15,6 +16,7 @@ interface SolutionPanelProps {
  */
 export function SolutionPanel({ cell, onClose }: SolutionPanelProps) {
   const workspace = useWorkspace();
+  const ask = useAskAssistant();
   // undefined: not asked for yet; null: the server has none.
   const [solution, setSolution] = useState<string | null | undefined>(undefined);
   // When the answer is a file of text (a prompt, say), it is not Python to highlight.
@@ -30,6 +32,18 @@ export function SolutionPanel({ cell, onClose }: SolutionPanelProps) {
         <div className="solution-confirm">
           <span>Have you tried it yourself? You learn the most from an exercise before you read its answer.</span>
           <span className="spacer" />
+          {ask && (
+            <button
+              type="button"
+              className="link assistant"
+              onClick={() => {
+                ask(cell.id, HINT_NOT_SOLUTION);
+                onClose();
+              }}
+            >
+              Ask for a hint instead
+            </button>
+          )}
           <button
             type="button"
             className="button"

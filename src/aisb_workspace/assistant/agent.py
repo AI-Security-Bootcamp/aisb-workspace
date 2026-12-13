@@ -83,6 +83,7 @@ class Assistant:
 
     async def reset(self) -> None:
         """Forget the conversation; the next message starts a fresh one."""
+        await self.interrupt()  # do not make the participant wait for a turn they are discarding
         await self.close()
         self._transcript.clear()
         self._relay = Relay(self._transcript, TOOL_PREFIX)

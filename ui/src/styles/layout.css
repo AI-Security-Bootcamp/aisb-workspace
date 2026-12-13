@@ -74,6 +74,40 @@
   background: var(--error);
 }
 
+/* Assistant edits that await a decision: how many, and "Keep all". */
+.review-summary {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  color: var(--assistant);
+}
+
+.review-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--assistant);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.review-count:hover {
+  background: var(--assistant-soft);
+}
+
+/* Where room is short, the lab-wide buttons keep their icons and tooltips and drop their words. */
+@media (max-width: 1080px) {
+  .topbar .button:not(.assistant) .button-label {
+    display: none;
+  }
+}
+
 /* In a very narrow window the title gets a line of its own above the controls. */
 @media (max-width: 760px) {
   .topbar {
@@ -146,34 +180,97 @@
   display: flex;
   flex-direction: column;
   flex: none;
-  width: min(46vw, 760px);
+  width: min(420px, 40vw);
   border-left: 1px solid var(--border);
   background: var(--surface);
+}
+
+/* A file needs room to be read. */
+.side-panel.wide {
+  width: min(46vw, 760px);
 }
 
 .side-panel-header {
   display: flex;
   align-items: center;
   flex: none;
-  gap: 8px;
+  gap: 6px;
   height: 42px;
   padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--border);
 }
 
 .side-panel-title {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
-  font: 600 13px var(--mono);
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.file-title {
+  font-family: var(--mono);
+}
+
+.assistant-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--assistant);
+  font-weight: 650;
+}
+
+/* With more than one thing open, they share the panel as tabs. */
+.side-panel-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 2px;
+  min-width: 0;
+  margin-left: -8px;
+}
+
+.side-panel-tab {
+  min-width: 0;
+  max-width: 220px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.side-panel-tab:hover {
+  color: var(--text);
+}
+
+.side-panel-tab[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.side-panel-tab .assistant-title {
+  color: inherit;
+}
+
+.side-panel-tab[aria-selected="true"]:has(.assistant-title) {
+  border-bottom-color: var(--assistant);
+  color: var(--assistant);
 }
 
 .side-panel-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+
+.side-panel-body[hidden] {
+  display: none;
 }
 
 .side-panel-message {
@@ -197,14 +294,20 @@
 
 /* In a narrow window the panel lies over the notebook instead of squeezing it. */
 @media (max-width: 1100px) {
-  .side-panel {
+  .side-panel,
+  .side-panel.wide {
     position: absolute;
     top: 0;
     right: 0;
     bottom: 0;
     z-index: 10;
-    width: min(92vw, 640px);
+    width: min(92vw, 440px);
     box-shadow: var(--shadow);
+  }
+
+  /* Lying over the notebook, the panel is only as wide as what is in front needs. */
+  .side-panel.wide[data-front="file"] {
+    width: min(92vw, 640px);
   }
 }
 

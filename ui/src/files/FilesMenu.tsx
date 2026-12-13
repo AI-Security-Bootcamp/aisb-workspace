@@ -17,7 +17,7 @@ export function FilesMenu({ files }: { files: ListedFile[] }) {
           aria-expanded={open}
           onClick={toggle}
         >
-          <Icon name="file" size={14} /> Files
+          <Icon name="file" size={14} /> <span className="button-label">Files</span>
         </button>
       )}
     >

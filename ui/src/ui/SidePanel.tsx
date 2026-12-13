@@ -1,26 +1,68 @@
 import type { ReactNode } from "react";
 import { IconButton } from "./IconButton";
 
-interface SidePanelProps {
+/** One thing shown beside the notebook: the assistant's chat, a file. */
+export interface SidePanelTab {
+  id: string;
   title: ReactNode;
-  /** Names the panel for screen readers, e.g. "File viewer". */
-  label: string;
+  /** The full name, when the title may be cut short. */
+  tooltip?: string;
+  /** Controls for the header while this tab is in front. */
+  actions?: ReactNode;
+  content: ReactNode;
   onClose(): void;
-  children: ReactNode;
+}
+
+interface SidePanelProps {
+  tabs: SidePanelTab[];
+  /** The id of the tab in front. */
+  front: string;
+  onBringToFront(id: string): void;
+  /** Whether the panel takes the generous width that reading code needs. */
+  wide: boolean;
 }
 
 /**
- * The panel on the right of the notebook. The file viewer lives here; anything
- * else that belongs beside the notebook can use the same frame.
+ * The panel on the right of the notebook. When more than one thing is open in
+ * it, they share it as tabs; each keeps its place (scroll position, a half-typed
+ * message) while another is in front.
  */
-export function SidePanel({ title, label, onClose, children }: SidePanelProps) {
+export function SidePanel({ tabs, front, onBringToFront, wide }: SidePanelProps) {
+  const shown = tabs.find((tab) => tab.id === front) ?? tabs.at(0);
+  if (shown === undefined) return null;
   return (
-    <aside className="side-panel" aria-label={label}>
+    <aside className={wide ? "side-panel wide" : "side-panel"} data-front={shown.id} aria-label="Side panel">
       <header className="side-panel-header">
-        <span className="side-panel-title">{title}</span>
-        <IconButton icon="x" label="Close" onClick={onClose} />
+        {tabs.length === 1 ? (
+          <span className="side-panel-title" title={shown.tooltip}>
+            {shown.title}
+          </span>
+        ) : (
+          <div className="side-panel-tabs" role="tablist">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                className="side-panel-tab"
+                title={tab.tooltip}
+                aria-selected={tab === shown}
+                onClick={() => onBringToFront(tab.id)}
+              >
+                {tab.title}
+              </button>
+            ))}
+          </div>
+        )}
+        <span className="spacer" />
+        {shown.actions}
+        <IconButton icon="x" label="Close" onClick={shown.onClose} />
       </header>
-      <div className="side-panel-body">{children}</div>
+      {tabs.map((tab) => (
+        <div key={tab.id} className="side-panel-body" role="tabpanel" hidden={tab !== shown}>
+          {tab.content}
+        </div>
+      ))}
     </aside>
   );
 }

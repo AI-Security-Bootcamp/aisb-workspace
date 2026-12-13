@@ -423,3 +423,18 @@ async def test_runs_fail_fast_when_the_kernel_could_not_start(tmp_path):
 
     assert not await lab.session.run_cells(["c04"], "participant")
     assert lab.cell("c04").status == "idle"
+
+
+async def test_an_abandoned_run_is_reported_as_finished_and_failed(tmp_path):
+    """The assistant's Stop cancels the task that is running a cell."""
+    lab = await Lab(tmp_path, text="# %%\nwait\n").start()
+    run = asyncio.ensure_future(lab.session.run_cells(["c01"], "assistant"))
+    await asyncio.sleep(0)
+    assert lab.cell("c01").status == "running"
+
+    run.cancel()
+    await asyncio.gather(run, return_exceptions=True)
+
+    last = lab.of_type("cell_run")[-1]
+    assert (last["status"], last["run_ok"]) == ("idle", False)
+    assert lab.of_type("kernel")[-1]["status"] == "idle"

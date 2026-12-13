@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { AssistantButton } from "../assistant/AssistantButton";
 import { useWorkspace } from "../context";
 import { FilesMenu } from "../files/FilesMenu";
 import { OutlineMenu } from "../outline/OutlineMenu";
 import type { KernelStatus } from "../protocol";
+import { ReviewSummary } from "../review/ReviewSummary";
 import { hasUnsavedChanges, isRunning, type WorkspaceState } from "../store";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
@@ -17,8 +19,15 @@ const KERNEL_LABELS: Record<KernelStatus, string> = {
   failed: "Python failed",
 };
 
+interface TopBarProps {
+  state: WorkspaceState;
+  /** The assistant's chat is showing beside the notebook. */
+  chatOpen: boolean;
+  onToggleChat(): void;
+}
+
 /** The bar across the top: what lab this is, whether it is saved, and the lab-wide actions. */
-export function TopBar({ state }: { state: WorkspaceState }) {
+export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
   const workspace = useWorkspace();
   const [confirmingRestart, setConfirmingRestart] = useState(false);
   const connected = state.connection === "open";
@@ -45,6 +54,7 @@ export function TopBar({ state }: { state: WorkspaceState }) {
 
       <span className="spacer" />
 
+      <ReviewSummary cells={state.cells} />
       {/* Without a connection the last known state would be a guess. */}
       <span
         className={connected ? `kernel ${state.kernel.status}` : "kernel disconnected"}
@@ -60,7 +70,7 @@ export function TopBar({ state }: { state: WorkspaceState }) {
           disabled={!connected}
           onClick={() => workspace.interrupt()}
         >
-          <Icon name="stop" size={13} /> Interrupt
+          <Icon name="stop" size={13} /> <span className="button-label">Interrupt</span>
         </button>
       ) : (
         <button
@@ -70,7 +80,7 @@ export function TopBar({ state }: { state: WorkspaceState }) {
           disabled={!canRun}
           onClick={() => workspace.runAll()}
         >
-          <Icon name="playAll" size={13} /> Run all
+          <Icon name="playAll" size={13} /> <span className="button-label">Run all</span>
         </button>
       )}
       <button
@@ -80,10 +90,11 @@ export function TopBar({ state }: { state: WorkspaceState }) {
         disabled={!connected}
         onClick={() => setConfirmingRestart(true)}
       >
-        <Icon name="restart" size={14} /> Restart
+        <Icon name="restart" size={14} /> <span className="button-label">Restart</span>
       </button>
       <OutlineMenu cells={state.cells} />
       <FilesMenu files={state.files} />
+      {state.assistant && <AssistantButton open={chatOpen} running={state.assistant.running} onToggle={onToggleChat} />}
 
       {confirmingRestart && (
         <ConfirmDialog

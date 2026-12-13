@@ -83,6 +83,9 @@
   border-radius: 4px;
   background: var(--sunken);
   font: 0.87em var(--mono);
+  /* Code that wraps keeps its padding and corners on each line. */
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 .prose pre code {

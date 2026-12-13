@@ -1,5 +1,6 @@
 // What components reach without it being passed down through every level:
-// the lab itself, and the way to open a file beside the notebook.
+// the lab itself, and the page-wide actions: open a file beside the notebook,
+// go to a cell, ask the assistant about a cell.
 
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { WorkspaceState } from "./store";
@@ -32,4 +33,24 @@ export const OpenFileContext = createContext<(request: FileRequest) => void>(() 
 /** Opens a file in the viewer beside the notebook. */
 export function useOpenFile(): (request: FileRequest) => void {
   return useContext(OpenFileContext);
+}
+
+export const RevealCellContext = createContext<(cellId: string) => void>(() => undefined);
+
+/** Scrolls a cell into view and highlights it for a moment. */
+export function useRevealCell(): (cellId: string) => void {
+  return useContext(RevealCellContext);
+}
+
+/**
+ * Opens the assistant about a cell. With a `question` it is sent at once;
+ * without one the participant is left to type their own.
+ */
+export type AskAssistant = (cellId: string, question?: string) => void;
+
+export const AskAssistantContext = createContext<AskAssistant | null>(null);
+
+/** How to ask the assistant about a cell; null when Workspace runs without an assistant. */
+export function useAskAssistant(): AskAssistant | null {
+  return useContext(AskAssistantContext);
 }

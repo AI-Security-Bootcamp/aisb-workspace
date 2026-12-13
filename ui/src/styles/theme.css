@@ -13,11 +13,19 @@
   --accent: #2f5bd7;
   --accent-soft: #e8eefc;
   --on-accent: #ffffff;
+  /* Violet marks whatever the assistant did or is doing. */
+  --assistant: #7c3aed;
+  --assistant-soft: #f1eaff;
   --ok: #15803d;
   --error: #b42318;
   --error-soft: #fdf0ee;
   --stale: #b45309;
   --stale-soft: #fdf3e4;
+  /* Lines added and removed in a diff, and the changed words within them. */
+  --added: #e3f6e8;
+  --added-strong: #abe6ba;
+  --removed: #fde8e6;
+  --removed-strong: #f8bcb6;
   --shadow: 0 6px 24px rgba(30, 25, 15, 0.12);
 
   /* Syntax colours, shared by the editor and by code that is only shown. */
@@ -50,11 +58,17 @@
     --accent: #7ea2ff;
     --accent-soft: #232c45;
     --on-accent: #10131c;
+    --assistant: #b197fc;
+    --assistant-soft: #2a2440;
     --ok: #4ade80;
     --error: #ff8b7d;
     --error-soft: #33201e;
     --stale: #f5a524;
     --stale-soft: #33291a;
+    --added: #1c3324;
+    --added-strong: #2c6140;
+    --removed: #3a2020;
+    --removed-strong: #7a3531;
     --shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
 
     --tok-keyword: #ff7b72;

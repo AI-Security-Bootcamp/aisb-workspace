@@ -136,12 +136,73 @@ export interface NotebookSnapshot {
   input_cell: string | null;
 }
 
+// ---- the assistant's chat ----
+
+export type ToolStatus = "running" | "ok" | "error" | "cancelled";
+
+/** The participant's message. `cell` is the cell they were looking at, if any. */
+export interface UserChatItem {
+  id: string;
+  kind: "user";
+  text: string;
+  cell: string | null;
+}
+
+/** The assistant's reply, in Markdown. `streaming` while it is still being written. */
+export interface AssistantChatItem {
+  id: string;
+  kind: "assistant";
+  text: string;
+  streaming: boolean;
+}
+
+/**
+ * One tool call. Notebook tools go by their short names (`run_cells`,
+ * `edit_cell`, …); Claude Code's own tools keep theirs (`Read`, `Bash`, …).
+ */
+export interface ToolChatItem {
+  id: string;
+  kind: "tool";
+  name: string;
+  /** Empty until the model has finished writing the call. */
+  input: Record<string, unknown>;
+  status: ToolStatus;
+  /** What the tool returned, as text, once it has finished. */
+  result?: string;
+}
+
+export interface ErrorChatItem {
+  id: string;
+  kind: "error";
+  text: string;
+}
+
+/** Closes a turn: how long it took and what it cost. */
+export interface TurnEndChatItem {
+  id: string;
+  kind: "turn_end";
+  duration_ms: number;
+  cost_usd: number;
+  interrupted: boolean;
+}
+
+export type ChatItem = UserChatItem | AssistantChatItem | ToolChatItem | ErrorChatItem | TurnEndChatItem;
+
+export interface AssistantSnapshot {
+  chat: ChatItem[];
+  /** The assistant is working on a turn. */
+  running: boolean;
+  model: string;
+}
+
 // ---- events (server → browser) ----
 
 export interface InitEvent extends NotebookSnapshot {
   type: "init";
   /** Identifies this tab: the `origin` of the edits it makes. */
   tab: string;
+  /** Null when Workspace runs without an assistant. */
+  assistant: AssistantSnapshot | null;
 }
 
 export interface NotebookEvent extends NotebookSnapshot {
@@ -197,6 +258,29 @@ export interface SavedEvent {
   type: "saved";
 }
 
+/** A chat item was added or changed: it replaces the item with the same id. */
+export interface ChatItemEvent {
+  type: "chat_item";
+  item: ChatItem;
+}
+
+/** More text for the assistant message being written. */
+export interface ChatDeltaEvent {
+  type: "chat_delta";
+  id: string;
+  text: string;
+}
+
+export interface AssistantStateEvent {
+  type: "assistant_state";
+  running: boolean;
+}
+
+/** The conversation was cleared. */
+export interface ChatResetEvent {
+  type: "chat_reset";
+}
+
 export interface OperationFailure {
   code: string;
   message: string;
@@ -219,7 +303,11 @@ export type ServerEvent =
   | InputRequestEvent
   | KernelEvent
   | DiagnosticsEvent
-  | SavedEvent;
+  | SavedEvent
+  | ChatItemEvent
+  | ChatDeltaEvent
+  | AssistantStateEvent
+  | ChatResetEvent;
 
 // ---- operations (browser → server) ----
 
@@ -268,6 +356,10 @@ export interface Operations {
   complete: { fields: { code: string; cursor: number }; reply: CompletionReply };
   inspect: { fields: { code: string; cursor: number }; reply: InspectReply };
   read_file: { fields: { path: string }; reply: FileContent };
+  /** `focused`: the cell the participant is looking at. */
+  chat: { fields: { text: string; focused?: string }; reply: NoReply };
+  assistant_interrupt: { fields: NoFields; reply: NoReply };
+  assistant_reset: { fields: NoFields; reply: NoReply };
 }
 
 export type OperationName = keyof Operations;

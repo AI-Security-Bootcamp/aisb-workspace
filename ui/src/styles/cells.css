@@ -71,6 +71,57 @@
   text-align: right;
 }
 
+/* Said of a run the assistant made. */
+.run-by {
+  color: var(--assistant);
+}
+
+/* The cell's id: how the participant and the assistant refer to it. Out of the
+   way until the cell is pointed at, or the assistant has changed it. */
+.cell-id {
+  color: var(--faint);
+  font: 10.5px var(--mono);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.cell:hover .cell-id,
+.cell:focus-within .cell-id,
+.cell.under-review .cell-id {
+  opacity: 1;
+}
+
+.cell.under-review .cell-id {
+  color: var(--assistant);
+}
+
+.cell.markdown .cell-gutter {
+  padding-top: 8px;
+}
+
+/* A brief wash of colour over a cell that a chip or "to review" led to. */
+.cell-highlight {
+  position: absolute;
+  inset: -4px;
+  z-index: 3;
+  border-radius: 12px;
+  background: var(--assistant);
+  opacity: 0;
+  pointer-events: none;
+  animation: cell-highlight 1.8s ease-out;
+}
+
+@keyframes cell-highlight {
+  0%,
+  30% {
+    opacity: 0.16;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
 /* Run state at a glance: the glyph and word take the state's colour, and so
    does a rail on the left edge of the code. */
 .cell.code .code-frame {
@@ -231,6 +282,15 @@
 
 .tool.text {
   padding: 0 8px;
+}
+
+.tool.assistant {
+  color: var(--assistant);
+}
+
+.tool.assistant:hover:not(:disabled) {
+  background: var(--assistant-soft);
+  color: var(--assistant);
 }
 
 /* ---- the strip between cells that adds a cell ---- */

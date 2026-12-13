@@ -1,4 +1,4 @@
-import { useWorkspace } from "../context";
+import { useAskAssistant, useWorkspace } from "../context";
 import type { CellState } from "../store";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -16,6 +16,7 @@ interface CellToolbarProps {
 /** The actions on one cell, shown at its top right corner while it is hovered or has focus. */
 export function CellToolbar({ cell, isFirst, isLast, hasCodeAbove, onShowSolution }: CellToolbarProps) {
   const workspace = useWorkspace();
+  const ask = useAskAssistant();
   const isCode = cell.cell_type === "code";
   return (
     <div className="cell-toolbar" role="toolbar" aria-label="Cell actions">
@@ -39,6 +40,16 @@ export function CellToolbar({ cell, isFirst, isLast, hasCodeAbove, onShowSolutio
             <Icon name="playAll" size={13} /> Run above
           </button>
         </>
+      )}
+      {ask && (
+        <button
+          type="button"
+          className="tool text assistant"
+          title="Ask the assistant about this cell"
+          onClick={() => ask(cell.id)}
+        >
+          <Icon name="sparkle" size={14} /> Ask
+        </button>
       )}
       <IconButton
         className="tool"

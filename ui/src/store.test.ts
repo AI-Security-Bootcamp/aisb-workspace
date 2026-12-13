@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { Cell, CellSourceEvent, Form, FormField, InitEvent, Output, OutputChange, ServerEvent } from "./protocol";
+import type {
+  Cell,
+  CellSourceEvent,
+  ChatItem,
+  Form,
+  FormField,
+  InitEvent,
+  Output,
+  OutputChange,
+  ServerEvent,
+} from "./protocol";
 import {
   type Action,
   applyOutputChanges,
@@ -50,6 +60,7 @@ function init(cells: Cell[], fields: Partial<InitEvent> = {}): InitEvent {
     can_undo: false,
     can_redo: false,
     input_cell: null,
+    assistant: null,
     ...fields,
   };
 }
@@ -418,6 +429,80 @@ describe("cell_output", () => {
       outputs: start.cells[0].outputs,
       nextKey: 100,
     });
+  });
+});
+
+// ---- the assistant ----
+
+describe("the assistant's chat", () => {
+  const question: ChatItem = { id: "m1", kind: "user", text: "Why did this fail?", cell: "c01" };
+  const reply: ChatItem = { id: "m2", kind: "assistant", text: "", streaming: true };
+  const withAssistant = (chat: ChatItem[] = [], running = false) =>
+    after(initialState, init([cell("c01")], { assistant: { chat, running, model: "opus" } }));
+
+  it("starts from the conversation so far", () => {
+    expect(withAssistant([question], true).assistant).toEqual({ chat: [question], running: true, model: "opus" });
+  });
+
+  it("chat_item adds a new item at the end", () => {
+    const state = after(withAssistant([question]), { type: "chat_item", item: reply });
+
+    expect(state.assistant?.chat).toEqual([question, reply]);
+  });
+
+  it("chat_item replaces the item with the same id, where it stands", () => {
+    const running: ChatItem = { id: "m2", kind: "tool", name: "run_cells", input: {}, status: "running" };
+    const finished: ChatItem = { ...running, input: { cell_ids: ["c01"] }, status: "ok", result: "### c01: ok" };
+
+    const state = after(withAssistant([question, running, reply]), { type: "chat_item", item: finished });
+
+    expect(state.assistant?.chat).toEqual([question, finished, reply]);
+  });
+
+  it("chat_delta appends to the message being written and leaves the others as they are", () => {
+    const start = withAssistant([question, reply]);
+
+    const state = after(
+      start,
+      { type: "chat_delta", id: "m2", text: "The test " },
+      { type: "chat_delta", id: "m2", text: "expects 0.5." },
+    );
+
+    expect(state.assistant?.chat[1]).toEqual({ ...reply, text: "The test expects 0.5." });
+    expect(state.assistant?.chat[0]).toBe(start.assistant?.chat[0]);
+  });
+
+  it("chat_delta for an item that is not an assistant message changes nothing", () => {
+    const state = after(withAssistant([question]), { type: "chat_delta", id: "m1", text: "stray" });
+
+    expect(state.assistant?.chat).toEqual([question]);
+  });
+
+  it("chat_reset clears the conversation and keeps the model", () => {
+    const state = after(withAssistant([question, reply], true), { type: "chat_reset" });
+
+    expect(state.assistant).toEqual({ chat: [], running: true, model: "opus" });
+  });
+
+  it("assistant_state says whether the assistant is working", () => {
+    expect(after(withAssistant(), { type: "assistant_state", running: true }).assistant?.running).toBe(true);
+    expect(after(withAssistant([], true), { type: "assistant_state", running: false }).assistant?.running).toBe(false);
+  });
+
+  it("survives a notebook snapshot, which does not carry it", () => {
+    const state = after(withAssistant([question]), { ...init([cell("c01"), cell("c02")]), type: "notebook" });
+
+    expect(state.assistant?.chat).toEqual([question]);
+  });
+
+  it("stays absent when Workspace runs without an assistant", () => {
+    const state = after(
+      opened(cell("c01")),
+      { type: "chat_item", item: question },
+      { type: "assistant_state", running: true },
+    );
+
+    expect(state.assistant).toBeNull();
   });
 });
 

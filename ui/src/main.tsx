@@ -14,6 +14,8 @@ import "./styles/prose.css";
 import "./styles/forms.css";
 import "./styles/outputs.css";
 import "./styles/jupyter.css";
+import "./styles/review.css";
+import "./styles/assistant.css";
 
 // One connection for the life of the page, made outside React so that
 // re-rendering can never open a second one.

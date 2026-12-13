@@ -31,7 +31,10 @@ body {
 pre,
 code,
 textarea,
-.cm-editor .cm-scroller {
+.cm-editor .cm-scroller,
+.diff,
+.error-summary,
+.input-prompt-text {
   font-variant-ligatures: none !important;
 }
 
@@ -101,6 +104,23 @@ button:disabled {
 .button.primary:hover:not(:disabled) {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+
+/* The assistant's own button, and whatever leads to it. */
+.button.assistant {
+  border-color: color-mix(in srgb, var(--assistant) 45%, transparent);
+  color: var(--assistant);
+}
+
+.button.assistant:hover:not(:disabled),
+.button.assistant.active {
+  border-color: var(--assistant);
+  background: var(--assistant-soft);
+  color: var(--assistant);
+}
+
+.link.assistant {
+  color: var(--assistant);
 }
 
 /* A quiet button that reads as a word, for secondary actions. */

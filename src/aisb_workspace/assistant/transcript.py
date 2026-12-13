@@ -117,7 +117,7 @@ class Relay:
         for block in message.content:
             if isinstance(block, ToolResultBlock) and block.tool_use_id in self._tools:
                 item = self._tools[block.tool_use_id]
-                item["result"] = _result_text(block.content)[:MAX_RESULT_CHARS]
+                item["result"] = _shortened(_result_text(block.content))
                 item["status"] = "ok" if not block.is_error else "cancelled" if self._stopped else "error"
                 self._transcript.changed(item)
 
@@ -147,6 +147,13 @@ class Relay:
                 kind="tool", name=name.removeprefix(self._tool_prefix), input={}, status="running"
             )
         return self._tools[tool_use_id]
+
+
+def _shortened(text: str) -> str:
+    """A long tool result cut to what the chat panel shows, saying so."""
+    if len(text) <= MAX_RESULT_CHARS:
+        return text
+    return f"{text[:MAX_RESULT_CHARS]}\n… [{len(text) - MAX_RESULT_CHARS} more characters not shown]"
 
 
 def _result_text(content: str | list[dict[str, Any]] | None) -> str:
