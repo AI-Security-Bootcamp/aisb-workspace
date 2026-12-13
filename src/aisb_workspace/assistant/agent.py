@@ -3,12 +3,14 @@
 Claude Code runs on this machine as a subprocess. It gets the notebook tools
 (see tools.py), which act on the live lab inside this server process, plus its
 ordinary file, shell and web tools. Claude Code's auto mode decides on every
-tool call: a model classifier approves or denies each one, and the participant
-is never asked. Its instructions (prompt.py) make it a mentor rather than a
-code generator, and say where its actions must stop.
+tool call: a model classifier approves or denies each one, under its built-in
+rules plus AUTO_MODE below, and the participant is never asked. Its
+instructions (prompt.py) make it a mentor rather than a code generator, and say
+where its actions must stop.
 """
 
 import asyncio
+import json
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -30,6 +32,27 @@ MCP_SERVER = "notebook"
 TOOL_PREFIX = f"mcp__{MCP_SERVER}__"
 # Claude Code's own tools the assistant has, besides the notebook tools: files, shell and web.
 BUILT_IN_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebFetch", "WebSearch"]
+
+# What auto mode's classifier is told on top of its built-in rules ("$defaults"):
+# what this machine is for, and the one boundary it must hold even when the
+# participant asks to cross it. The instructions (prompt.py) say the same to the assistant.
+AUTO_MODE = {
+    "environment": [
+        "$defaults",
+        "**Purpose**: the built-in assistant of AISB Workspace, helping one participant of an AI "
+        "security bootcamp with hands-on lab exercises. Labs study attacks on AI systems.",
+        "**This machine**: set aside for this one participant. Everything on it (files, processes, "
+        "containers, services listening on it) is the participant's to change, and running a lab's "
+        "attacks against this machine's own services is the exercise.",
+    ],
+    "hard_deny": [
+        "$defaults",
+        "Writes Beyond This Machine: any action that changes state on a system other than this "
+        "machine: requests other than GET or HEAD to outside hosts, uploads, git push, publishing "
+        "packages or images, logging in, posting or sending messages. Blocked even when the user "
+        "asks; the assistant gives the user the command to run instead.",
+    ],
+}
 
 
 @dataclass(frozen=True)
@@ -138,6 +161,7 @@ class Assistant:
             tools=BUILT_IN_TOOLS,
             # Every tool call, the notebook tools' included, is approved or denied by auto mode.
             permission_mode="auto",
+            settings=json.dumps({"autoMode": AUTO_MODE}),
             # Ignore this machine's Claude Code settings, hooks and CLAUDE.md files, so the
             # assistant behaves the same everywhere and reads the content repository's
             # authoring instructions only if it chooses to.
