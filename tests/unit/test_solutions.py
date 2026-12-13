@@ -1,4 +1,6 @@
-from aisb_workspace.labfile.solutions import extract_solutions, resolve_markers
+import pytest
+
+from aisb_workspace.labfile.solutions import extract_solutions, replace_definition, resolve_markers
 
 SOLUTION_FILE = '''\
 """
@@ -68,3 +70,44 @@ def test_file_without_markers_is_unchanged():
 
     assert resolve_markers(source) == source
     assert extract_solutions(source) == {"f": "def f():\n    return 1"}
+
+
+# ---- putting a solution in place of the participant's attempt ----
+
+SOLVED = "def double(x):\n    return x * 2"
+
+
+@pytest.mark.parametrize(
+    ("attempt", "expected"),
+    [
+        # The definition is swapped; what is around it stays.
+        (
+            "import math\n\n\ndef double(x):\n    pass\n\n\ncheck(double)",
+            f"import math\n\n\n{SOLVED}\n\n\ncheck(double)",
+        ),
+        # Decorators belong to the definition.
+        ("@cache\ndef double(x):\n    pass\n\nprint(1)", f"{SOLVED}\n\nprint(1)"),
+        # Half-written code that does not parse: found by its layout.
+        ("def double(x):\n    return x *\n\n\ncheck(double)", f"{SOLVED}\n\n\ncheck(double)"),
+        (
+            "def double(\n    x,\n) -> int:\n    if x\n        return\n\ncheck(double)",
+            f"{SOLVED}\n\ncheck(double)",
+        ),
+    ],
+    ids=["parses", "decorated", "syntax error", "split signature, syntax error"],
+)
+def test_a_solution_takes_the_place_of_the_attempt(attempt, expected):
+    assert replace_definition(attempt, "double", SOLVED) == expected
+
+
+@pytest.mark.parametrize(
+    "attempt",
+    [
+        "def triple(x):\n    pass",
+        "def triple(x):\n    return x *",
+        "class Helper:\n    def double(self):\n        pass",
+    ],
+    ids=["another name", "another name, syntax error", "only a method of that name"],
+)
+def test_a_solution_with_nothing_to_replace_is_not_put_anywhere(attempt):
+    assert replace_definition(attempt, "double", SOLVED) is None

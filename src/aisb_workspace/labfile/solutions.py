@@ -15,6 +15,7 @@ function, class and variable by name, so that a cell marked
 """
 
 import ast
+import re
 
 # Marker blocks whose `if` body is part of the reference solution.
 _KEEP_BODY = {"SOLUTION", "REFERENCE_ONLY", "TEST_FIXTURE"}
@@ -85,16 +86,27 @@ def _unwrapped_body(block: ast.If, lines: list[str]) -> list[str]:
     return [line if line[:extra_indent].strip() else line[extra_indent:] for line in body]
 
 
-def replace_definition(source: str, name: str, definition: str) -> str:
+def replace_definition(source: str, name: str, definition: str) -> str | None:
     """Return `source` with its top-level definition of `name` swapped for `definition`.
 
-    If `source` does not define `name` (or does not parse), the definition is added at the end.
+    None if `source` has no top-level definition of `name` to swap: the answer must
+    take the place of the participant's attempt, never land somewhere beside it.
     """
+    span = _definition_lines(source, name)
+    if span is None:
+        return None
+    first, last = span
+    lines = source.split("\n")
+    return "\n".join([*lines[:first], *definition.split("\n"), *lines[last + 1 :]])
+
+
+def _definition_lines(source: str, name: str) -> tuple[int, int] | None:
+    """The first and last line (from 0) of the top-level definition of `name`, decorators included."""
     try:
         body = ast.parse(source).body
     except SyntaxError:
-        body = []
-    lines = source.split("\n")
+        # Half-written code, the usual state of a cell when its solution is wanted.
+        return _definition_lines_by_indentation(source, name)
     for node in body:
         is_definition = (
             isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and node.name == name
@@ -106,5 +118,34 @@ def replace_definition(source: str, name: str, definition: str) -> str:
             decorators = getattr(node, "decorator_list", [])
             first = min([node.lineno, *(d.lineno for d in decorators)])
             assert node.end_lineno is not None
-            return "\n".join([*lines[: first - 1], *definition.split("\n"), *lines[node.end_lineno :]])
-    return f"{source.rstrip()}\n\n\n{definition}".lstrip("\n")
+            return first - 1, node.end_lineno - 1
+    return None
+
+
+def _definition_lines_by_indentation(source: str, name: str) -> tuple[int, int] | None:
+    """Find the definition in code that does not parse, by its layout.
+
+    It starts at `def name`, `async def name`, `class name` or `name =` at the start
+    of a line (with any decorators just above), and runs to its last line before the
+    next one that starts at the left margin. A line starting with a closing bracket
+    continues it: the end of a signature split over several lines.
+    """
+    lines = source.split("\n")
+    header = re.compile(rf"(?:async\s+def|def|class)\s+{re.escape(name)}\b|{re.escape(name)}\s*=")
+    for index, line in enumerate(lines):
+        if not header.match(line):
+            continue
+        first = index
+        while first > 0 and lines[first - 1].startswith("@"):
+            first -= 1
+        last = index
+        for following in range(index + 1, len(lines)):
+            text = lines[following]
+            if not text.strip():
+                continue
+            if text[0] in " \t)]}":
+                last = following
+            else:
+                break
+        return first, last
+    return None

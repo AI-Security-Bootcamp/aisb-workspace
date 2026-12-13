@@ -531,6 +531,7 @@ export interface Operations {
   /** Put an exercise cell back to how it was handed out. */
   reset_cell: { fields: { id: string }; reply: NoReply };
   get_solution: { fields: { id: string }; reply: { source: string | null } };
+  /** Replace the exercise's definition in the cell with the solution; refused (`solution_not_placed`) if the cell has none. */
   apply_solution: { fields: { id: string }; reply: NoReply };
   run: { fields: { ids: string[] }; reply: NoReply };
   run_above: { fields: { id: string }; reply: NoReply };
