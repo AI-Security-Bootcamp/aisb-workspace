@@ -8,6 +8,7 @@ The tools are plain async methods that return a `ToolResult`; `agent.py` wraps
 them for the Claude Agent SDK. That keeps them testable without a model.
 """
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -15,6 +16,7 @@ from typing import Any
 from ..core import outputs
 from ..core.document import Cell, UnknownCell
 from ..core.session import CellLocked, LabSession
+from ..core.terminal import Terminal
 from ..labfile import FormError, parse_form
 
 DEFAULT_RUN_TIMEOUT = 120.0
@@ -45,9 +47,14 @@ def _schema(required: list[str], **properties: dict[str, Any]) -> dict[str, Any]
 _CELL_ID = {"type": "string", "description": "A cell id, e.g. 'c03'."}
 
 
+# How much of the terminal read_terminal returns by default, and at most.
+TERMINAL_LINES, MAX_TERMINAL_LINES = 80, 1000
+
+
 class NotebookTools:
-    def __init__(self, session: LabSession):
+    def __init__(self, session: LabSession, terminal: Terminal | None = None):
         self._session = session
+        self._terminal = terminal
         # Cells the participant edited since the assistant last read them, so
         # it re-reads instead of overwriting work it has not seen.
         self.changed_by_participant: set[str] = set()
@@ -148,6 +155,21 @@ class NotebookTools:
                     },
                 ),
                 self.run_cells,
+            ),
+            ToolSpec(
+                "read_terminal",
+                "Read what the participant's terminal (the tmux session at the bottom of their page) shows: "
+                "the commands they ran and their output, scrollback included. Use it when they ask about "
+                "the terminal, a command or an error you cannot see in the notebook.",
+                _schema(
+                    [],
+                    lines={
+                        "type": "integer",
+                        "description": f"How many of the last lines. Default {TERMINAL_LINES}, "
+                        f"at most {MAX_TERMINAL_LINES}.",
+                    },
+                ),
+                self.read_terminal,
             ),
             ToolSpec(
                 "restart_kernel",
@@ -310,6 +332,22 @@ class NotebookTools:
         if result == "cancelled":
             return "(it did not run)"
         return outputs.as_text(cell.outputs) or "(no output)"
+
+    async def read_terminal(self, arguments: dict[str, Any]) -> ToolResult:
+        if self._terminal is None:
+            return ToolResult("This Workspace has no terminal.", is_error=True)
+        if not self._terminal.available:
+            return ToolResult(
+                "The terminal needs tmux, which is not installed on this machine.", is_error=True
+            )
+        lines = max(1, min(int(arguments.get("lines") or TERMINAL_LINES), MAX_TERMINAL_LINES))
+        shown = await asyncio.to_thread(self._terminal.capture, lines)
+        if not shown:
+            return ToolResult(
+                "The participant has no terminal session running. They open one with Terminal in the top "
+                "bar; a command you propose in a bash block opens it too."
+            )
+        return ToolResult(f"tmux session {self._terminal.session}, last {lines} lines:\n\n{shown}")
 
     async def restart_kernel(self, arguments: dict[str, Any]) -> ToolResult:
         await self._session.restart_kernel()

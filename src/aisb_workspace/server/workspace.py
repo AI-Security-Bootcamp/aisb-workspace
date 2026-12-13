@@ -61,7 +61,12 @@ Outbox = Callable[[dict[str, Any]], None]
 
 class Workspace:
     def __init__(
-        self, root: Path, open_lab: LabOpener, initial: OpenLab | None = None, fixed_port: bool = False
+        self,
+        root: Path,
+        open_lab: LabOpener,
+        initial: OpenLab | None = None,
+        fixed_port: bool = False,
+        terminal: Terminal | None = None,
     ):
         self.root = root.resolve()
         # A port from --port or the config file: a second Workspace then needs --port of its own.
@@ -71,7 +76,7 @@ class Workspace:
         self._tabs: dict[str, Outbox] = {}
         self.presence = Presence()
         # The participant's terminal: one tmux session for this repository (see core/terminal.py).
-        self.terminal = Terminal(self.root)
+        self.terminal = terminal or Terminal(self.root)
         self._background: set[asyncio.Task[Any]] = set()
         self._switching = asyncio.Lock()
         self.operations: dict[str, Operation] = {}

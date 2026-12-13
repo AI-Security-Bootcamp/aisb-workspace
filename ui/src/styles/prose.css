@@ -264,3 +264,8 @@
   border: none;
   border-top: 1px solid var(--border);
 }
+
+/* A shell block's Run button is always shown: its code starts below it, so nothing is hidden. */
+.code-block-frame:has(.run-code) .code-block {
+  padding-top: 32px;
+}

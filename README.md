@@ -83,6 +83,10 @@ Workspace, leaves it running, and the next terminal opened shows it again; only 
 ends it. Shell snippets in the instructions have **Run** (runs them in the terminal) and **Paste**
 (puts them there to edit first, e.g. a placeholder) buttons. The terminal needs `tmux`.
 
+The assistant can read the terminal (what ran and what it printed), so you can ask it about an
+error you see there. It does not type into it: commands it proposes come as shell blocks with the
+same Run and Paste buttons, and you decide.
+
 ### Working in pairs
 
 Two people can open the same Workspace, each forwarding the port from their own laptop. They

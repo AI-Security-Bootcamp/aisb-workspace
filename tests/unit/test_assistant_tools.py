@@ -170,3 +170,51 @@ async def test_inserted_cells_await_review_and_scratch_cells_can_be_removed(lab)
 
     await tools.delete_cell({"cell_id": cell_id})
     assert cell_id not in [cell.id for cell in session.notebook.cells]
+
+
+# ---- the participant's terminal ----
+
+
+class FakeTerminal:
+    """What read_terminal needs of core.terminal.Terminal."""
+
+    def __init__(self, shown: str, available: bool = True):
+        self.session, self.root, self.available = "workspace-aisb", "/root/aisb", available
+        self._shown = shown
+        self.asked_for: int | None = None
+
+    def capture(self, lines: int) -> str:
+        self.asked_for = lines
+        return self._shown
+
+
+async def test_read_terminal_shows_what_the_participant_sees(lab):
+    session, _ = lab
+    terminal = FakeTerminal("$ git push\nfatal: no upstream branch\n")
+    tools = NotebookTools(session, terminal)
+
+    result = await tools.read_terminal({"lines": 5000})
+
+    assert "tmux session workspace-aisb" in result.text and "fatal: no upstream branch" in result.text
+    assert terminal.asked_for == 1000  # at most this many lines
+
+
+async def test_read_terminal_says_when_there_is_nothing_to_read(lab):
+    session, _ = lab
+
+    no_session = await NotebookTools(session, FakeTerminal("")).read_terminal({})
+    no_tmux = await NotebookTools(session, FakeTerminal("", available=False)).read_terminal({})
+    no_terminal = await NotebookTools(session).read_terminal({})
+
+    assert "no terminal session running" in no_session.text and not no_session.is_error
+    assert no_tmux.is_error and "tmux" in no_tmux.text
+    assert no_terminal.is_error
+
+
+async def test_the_instructions_name_the_terminal_and_how_to_propose_commands(lab):
+    from aisb_workspace.assistant.prompt import system_prompt
+
+    prompt = system_prompt(lab[0], FakeTerminal(""))
+
+    assert "tmux session workspace-aisb, started in /root/aisb" in prompt
+    assert "read_terminal" in prompt and "```bash" in prompt

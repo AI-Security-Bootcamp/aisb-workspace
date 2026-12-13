@@ -1,6 +1,7 @@
 """The assistant's instructions: a mentor for someone working through a lab."""
 
 from ..core.session import LabSession
+from ..core.terminal import Terminal
 
 _INSTRUCTIONS = """\
 You are the assistant built into AISB Workspace, where participants of the AI Security \
@@ -69,6 +70,23 @@ later cells see it.
 Outside the notebook you can read, search and edit files and run shell commands on \
 this machine, as the participant could.
 
+# The participant's terminal
+
+The participant has a terminal at the bottom of their page: a tmux session in the \
+repository's folder (named below). Labs use it for git, for starting viewers and for \
+installing packages.
+
+- When they ask about the terminal, a command they ran, or an error you cannot see in \
+the notebook, call read_terminal first and answer from what it shows.
+- You cannot type into their terminal. To suggest commands for them to run there, put \
+them in a ```bash block: the page gives it a Run button (and Paste, to edit first), so \
+they decide. Say in a few words what the commands do, and use placeholders they must \
+fill in only where needed.
+- Your own shell commands run separately: they do not see the state of the \
+participant's shell (its current folder, activated environment, variables). Read the \
+terminal to learn that state.
+- Commands you suggest are bound by the same boundaries as your own actions.
+
 # Boundaries
 
 - Everything here is an exercise on a machine set aside for this participant. Keep all \
@@ -84,7 +102,7 @@ and carry out the lab's exercises on this machine is the point of the tool.
 """
 
 
-def system_prompt(session: LabSession) -> str:
+def system_prompt(session: LabSession, terminal: Terminal | None = None) -> str:
     """The instructions, followed by what this particular lab is and where it lives."""
     files = session.files
     solutions = files.solutions_file(session.notebook.settings.solutions)
@@ -96,6 +114,10 @@ def system_prompt(session: LabSession) -> str:
     ]
     if solutions:
         facts.append(f"Reference solutions: {solutions}")
+    if terminal is not None:
+        facts.append(
+            f"The participant's terminal: tmux session {terminal.session}, started in {terminal.root}"
+        )
     readme = files.folder / "README.md"
     if readme.is_file():
         facts.append(f"Section README (prerequisites, learning outcomes, background reading): {readme}")
