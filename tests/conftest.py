@@ -13,7 +13,8 @@ def pytest_cmdline_main(config: pytest.Config) -> int | None:
     selective = bool(
         config.args != config.getini("testpaths") or option.keyword or option.markexpr or option.lf
     )
-    parallel = bool(getattr(option, "numprocesses", None))
+    # Either this run fans out to workers, or it is one of those workers.
+    parallel = bool(getattr(option, "numprocesses", None)) or hasattr(config, "workerinput")
     listing_only = option.collectonly or option.help or option.version
     if selective or parallel or listing_only:
         return None
