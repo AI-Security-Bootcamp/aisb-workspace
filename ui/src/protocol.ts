@@ -571,6 +571,8 @@ export interface Operations {
   add_port: { fields: { port: number }; reply: NoReply };
   /** Stop relaying it; one found in the terminal stays removed until its port closes. */
   remove_port: { fields: { port: number }; reply: NoReply };
+  /** A hint (`<details>` in the lab's text) was opened; recorded for the instructors. */
+  hint_opened: { fields: { cell: string; summary: string }; reply: NoReply };
   /** The name the others see for this tab; "" goes back to "Guest 2". */
   set_name: { fields: { name: string }; reply: NoReply };
   /** The cell this tab is working in, shown to the others; null for none. */

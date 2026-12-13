@@ -11,6 +11,7 @@ checked to stay inside `root`, following symlinks.
 """
 
 import asyncio
+import importlib.metadata
 import logging
 import os
 import re
@@ -27,6 +28,7 @@ from ..assistant.agent import Assistant
 from ..core.files import STATE_FOLDER
 from ..core.ports import Ports, as_event
 from ..core.session import LabSession
+from ..core.telemetry import EventLog, LabTelemetry, NoLog, repository_commit
 from ..core.terminal import Terminal, TerminalUnavailable
 from ..labfile import LabFileError, parse_lab
 from .operations import (
@@ -51,6 +53,8 @@ _SKIPPED_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages"}
 class OpenLab:
     session: LabSession
     assistant: Assistant | None
+    # Records what happens in the lab for the instructors (see core/telemetry.py).
+    telemetry: LabTelemetry | None = None
     # Follows changes other programs make to the lab file, while the lab is open.
     following: "asyncio.Task[Any] | None" = None
 
@@ -70,8 +74,12 @@ class Workspace:
         fixed_port: bool = False,
         terminal: Terminal | None = None,
         port: int | None = None,
+        events: EventLog | None = None,
     ):
         self.root = root.resolve()
+        self._port = port
+        # The event log for the instructors; NoLog when recording is off (see core/telemetry.py).
+        self.events = events or NoLog()
         # A port from --port or the config file: a second Workspace then needs --port of its own.
         self._fixed_port = fixed_port
         self._open_lab = open_lab
@@ -97,11 +105,14 @@ class Workspace:
 
     def start(self) -> None:
         """Follow the listening ports, and start the open lab. Called once the server runs."""
+        self.events.write("workspace_started", version=_version(), port=self._port)
         self.spawn(self.ports.follow())
         self._start_lab()
 
     def _start_lab(self) -> None:
         """Start the open lab's kernel, and follow its file."""
+        if self.lab and self.lab.telemetry:
+            self.lab.telemetry.record("lab_opened", commit=repository_commit(self.root))
         if self.lab:
             self.spawn(self.lab.session.start())
             self.lab.following = self.spawn(self.lab.session.follow_lab_file())
@@ -109,6 +120,7 @@ class Workspace:
     async def close(self) -> None:
         if self.lab:
             await _close(self.lab)
+        self.events.write("workspace_stopped")
         for task in list(self._background):
             task.cancel()
 
@@ -131,6 +143,7 @@ class Workspace:
         outbox(as_event(self.ports.forwards))
         self.presence.join(tab)
         self._broadcast_presence()
+        self.events.write("tabs", count=len(self._tabs))
 
     def detach(self, tab: str) -> None:
         outbox = self._tabs.pop(tab, None)
@@ -138,6 +151,7 @@ class Workspace:
             self.lab.session.unsubscribe(outbox)
         self.presence.leave(tab)
         self._broadcast_presence()
+        self.events.write("tabs", count=len(self._tabs))
 
     def _broadcast_presence(self) -> None:
         event = self.presence.event()
@@ -195,6 +209,8 @@ class Workspace:
             # The tabs and operations move first: closing the old lab can take seconds.
             old, self.lab = self.lab, new
             self._adopt()
+            if old and old.telemetry:
+                old.session.unsubscribe(old.telemetry)
             for tab, outbox in self._tabs.items():
                 if old:
                     old.session.unsubscribe(outbox)
@@ -212,7 +228,10 @@ class Workspace:
         if self.lab is None:
             self._files_app = _no_files
             return
-        self.operations |= session_operations(self.lab.session, self.spawn)
+        if self.lab.telemetry is None:
+            self.lab.telemetry = LabTelemetry(self.events, self.lab.session, self._relative(self.lab))
+            self.lab.session.subscribe(self.lab.telemetry)
+        self.operations |= _recorded(session_operations(self.lab.session, self.spawn), self.lab.telemetry)
         if self.lab.assistant:
             self.operations |= assistant_operations(self.lab.assistant, self.spawn)
         self._files_app = StaticFiles(directory=self.lab.session.files.folder)
@@ -252,6 +271,13 @@ class Workspace:
             self.ports.remove(field(message, "port", int))
             return None
 
+        async def hint_opened(message: Message, tab: str) -> Reply:
+            # For the instructors only: which hints people need (see core/telemetry.py).
+            if self.lab and self.lab.telemetry:
+                summary = field(message, "summary", str, "")[:200]
+                self.lab.telemetry.record("hint_opened", field(message, "cell", str), summary=summary)
+            return None
+
         async def set_name(message: Message, tab: str) -> Reply:
             self.presence.name(tab, field(message, "name", str))
             self._broadcast_presence()
@@ -271,9 +297,14 @@ class Workspace:
             "terminal_end": terminal_end,
             "add_port": add_port,
             "remove_port": remove_port,
+            "hint_opened": hint_opened,
             "set_name": set_name,
             "set_focus": set_focus,
         }
+
+    def _relative(self, lab: OpenLab) -> str:
+        path = lab.session.files.lab_path
+        return path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else str(path)
 
     # ---- copies, to work on alone ----
 
@@ -303,6 +334,38 @@ class Workspace:
 
     async def serve_file(self, scope: Scope, receive: Receive, send: Send) -> None:
         await self._files_app(scope, receive, send)
+
+
+# Operations whose use the instructors want to see: reaching for help.
+_RECORDED_OPERATIONS = {
+    "get_solution": "solution_viewed",
+    "apply_solution": "solution_applied",
+    "reset_cell": "cell_reset",
+}
+
+
+def _recorded(operations: dict[str, Operation], telemetry: LabTelemetry) -> dict[str, Operation]:
+    """The operations, with those in _RECORDED_OPERATIONS also recorded once they succeed."""
+
+    def recording(operation: Operation, event: str) -> Operation:
+        async def recorded(message: Message, tab: str) -> Reply:
+            reply = await operation(message, tab)
+            telemetry.record(event, str(message.get("id")))
+            return reply
+
+        return recorded
+
+    return {
+        name: recording(operation, _RECORDED_OPERATIONS[name]) if name in _RECORDED_OPERATIONS else operation
+        for name, operation in operations.items()
+    }
+
+
+def _version() -> str:
+    try:
+        return importlib.metadata.version("aisb-workspace")
+    except importlib.metadata.PackageNotFoundError:
+        return "unknown"
 
 
 async def _close(lab: OpenLab) -> None:

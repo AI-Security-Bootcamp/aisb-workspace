@@ -1,6 +1,7 @@
 """The `aisb-workspace` command: open one lab file in the browser."""
 
 import argparse
+import logging
 import socket
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from .core.files import LabFiles, repository_root
 from .core.kernel import JupyterKernel
 from .core.session import LabSession
 from .core.static_help import StaticHelp
+from .core.telemetry import LOG_NAME, ErrorRecorder, EventLog, state_directory
 from .core.terminal import Terminal
 from .labfile import LabFileError, parse_lab
 from .server.access import LOOPBACK
@@ -58,8 +60,16 @@ def main() -> None:
         except LabFileError as error:
             sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
     port = _choose_port(arguments.port or config.port)
+    # Events for the instructors, unless the config file turns them off (see core/telemetry.py).
+    events = EventLog(state_directory() / LOG_NAME, root) if config.telemetry else None
     workspace = Workspace(
-        root, open_lab, initial, fixed_port=bool(arguments.port or config.port), terminal=terminal, port=port
+        root,
+        open_lab,
+        initial,
+        fixed_port=bool(arguments.port or config.port),
+        terminal=terminal,
+        port=port,
+        events=events,
     )
     opened = (
         initial.session.files.display_path(initial.session.files.lab_path) if initial else "no lab open yet"
@@ -70,7 +80,13 @@ def main() -> None:
     print("  Press Ctrl+C to stop.\n", flush=True)
 
     # Always the loopback address: Workspace has no login (see server/access.py).
-    uvicorn.run(create_app(workspace), host=LOOPBACK, port=port, log_level="warning")
+    server = uvicorn.Config(create_app(workspace), host=LOOPBACK, port=port, log_level="warning")
+    if events:
+        # After uvicorn has set up its loggers, which would drop a handler added before.
+        recorder = ErrorRecorder(events)
+        for name in ("aisb_workspace", "uvicorn.error"):
+            logging.getLogger(name).addHandler(recorder)
+    uvicorn.Server(server).run()
 
 
 def _open_session(files: LabFiles, python_override: str | None, authoring: bool) -> LabSession:
