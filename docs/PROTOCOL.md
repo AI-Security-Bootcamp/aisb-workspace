@@ -53,9 +53,12 @@ edit), so a tab that has its reply has also seen those events.
 | `assistant_reset` | | |
 | `list_labs` | | `labs`: `{path, title}` for every lab Workspace can open, sorted by path. `path` is relative to the repository Workspace started in; `title` is null if the lab names none or cannot be read. |
 | `open_lab` | `path`, as `list_labs` gives it | |
+| `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a second Workspace, `port_fixed` (this Workspace has a fixed port, so a second one needs `--port`) |
 | `set_name` | `name` (`""` for none) | |
 | `set_focus` | `cell` (an id, or null) | |
 
+`copy_lab` writes the open lab, as the tabs show it, to `<lab>_<owner>_answers.py` next to it,
+titled "… (<owner>'s copy)"; "Reset to original" in the copy goes back to the lab as handed out.
 `set_name` and `set_focus` say who this tab is and which cell it is working in, for the
 others (see `presence`); a browser sends its remembered name again on every connection.
 `list_labs`, `open_lab`, `set_name` and `set_focus` work while no lab is open; the other operations need an open
@@ -71,7 +74,7 @@ knows the name. Otherwise they, and always `signature`, are answered by reading 
 has not been run. `id` names the cell being edited: the code cells above it are read too.
 
 Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
-`kernel_unavailable`, `lab_not_found` (not a lab file inside the repository),
+`kernel_unavailable`, `lab_not_found` (not a lab file inside the repository), `lab_exists` (a copy's file is already there),
 `invalid_lab` (the file cannot be read as a lab), `bad_request`, `unknown_operation`,
 `internal_error`.
 

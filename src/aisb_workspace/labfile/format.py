@@ -83,6 +83,28 @@ def serialize_lab(lab: LabFile) -> str:
 # ---- header -------------------------------------------------------------------
 
 
+def retitled(text: str, title: str) -> str:
+    """The lab file `text` with `title` as its title: the header's title line is replaced or added.
+
+    Only that line changes, so the rest of the header (comments included) stays as written.
+    """
+    line = f"#   title: {json.dumps(title, ensure_ascii=False)}"  # a JSON string is a YAML string too
+    raw_header, body = _split_header(text)
+    if not raw_header:
+        return f"{_HEADER_FENCE}\n# {HEADER_KEY}:\n{line}\n{_HEADER_FENCE}\n{body}"
+    lines = raw_header.split("\n")
+    titled = [i for i, existing in enumerate(lines) if re.match(r"#\s+title\s*:", existing)]
+    if titled:
+        lines[titled[0]] = line
+    elif section := [i for i, existing in enumerate(lines) if existing.rstrip() == f"# {HEADER_KEY}:"]:
+        lines.insert(section[0] + 1, line)
+    else:
+        lines.insert(len(lines) - 1, f"# {HEADER_KEY}:\n{line}")
+    result = "\n".join(lines) + "\n" + body
+    assert parse_lab(result).settings.title == title
+    return result
+
+
 def _split_header(text: str) -> tuple[str, str]:
     """Separate the leading `# ---` ... `# ---` comment block from the cells."""
     lines = text.split("\n")

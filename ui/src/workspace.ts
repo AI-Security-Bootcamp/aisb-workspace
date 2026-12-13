@@ -13,6 +13,7 @@ import { toCharacterOffset, toUnitOffset } from "./editor/offsets";
 import type {
   CellType,
   CompletionReply,
+  CopiedLab,
   FieldValue,
   FileContent,
   InspectReply,
@@ -268,6 +269,11 @@ export class Workspace {
   async listLabs(): Promise<LabEntry[] | null> {
     const reply = await this.connection.request("list_labs", {}).catch(() => null);
     return reply?.labs ?? null;
+  }
+
+  /** Copy this lab to work on alone; null if the server refused (the participant is told why). */
+  copyLab(owner: string): Promise<CopiedLab | null> {
+    return this.perform("copy_lab", { owner });
   }
 
   /** Close this lab and open another; resolves to false if the server refused (the participant is told why). */

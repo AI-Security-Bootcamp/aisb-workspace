@@ -476,6 +476,15 @@ export interface SignatureReply {
   }[];
 }
 
+export interface CopiedLab {
+  /** Relative to the repository, as `list_labs` gives it. */
+  path: string;
+  /** Opens the copy in a second Workspace (run in the repository). */
+  command: string;
+  /** This Workspace has a fixed port (--port or the config file): a second one needs --port too. */
+  port_fixed: boolean;
+}
+
 /** Each operation's fields and the fields of its reply. */
 export interface Operations {
   set_source: { fields: { id: string; source: string }; reply: NoReply };
@@ -520,6 +529,8 @@ export interface Operations {
   list_labs: { fields: NoFields; reply: { labs: LabEntry[] } };
   /** Close the open lab and open this one; every tab then receives its `init`. */
   open_lab: { fields: { path: string }; reply: NoReply };
+  /** Copy the open lab, as on screen, to `<lab>_<owner>_answers.py` next to it, to work on alone. */
+  copy_lab: { fields: { owner: string }; reply: CopiedLab };
   /** The name the others see for this tab; "" goes back to "Guest 2". */
   set_name: { fields: { name: string }; reply: NoReply };
   /** The cell this tab is working in, shown to the others; null for none. */

@@ -102,6 +102,17 @@ class LabFiles:
             path.write_text(self.lab_path.read_text(encoding="utf-8"), encoding="utf-8")
         return path.read_text(encoding="utf-8")
 
+    def write_copy(self, path: Path, text: str) -> None:
+        """Write `text` as a new lab file at `path`, refusing to overwrite one (FileExistsError).
+
+        The copy is reset to the lab as handed out, not to the copy: its state gets this lab's original.
+        """
+        with path.open("x", encoding="utf-8") as file:
+            file.write(text)
+        copy = LabFiles(path)
+        copy._ensure_state_folder()
+        copy._state_path("original.py").write_text(self.original_lab(), encoding="utf-8")
+
     def read_state(self, name: str) -> Any:
         """Saved state called `name`, or None if there is none (or it cannot be read)."""
         try:
