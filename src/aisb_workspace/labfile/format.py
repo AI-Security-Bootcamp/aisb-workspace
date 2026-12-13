@@ -19,7 +19,8 @@ import yaml
 
 CellType = Literal["code", "markdown"]
 
-_MARKER = re.compile(r"^# %%(?P<rest>.*)$")
+# `# %%` followed by whitespace or the end of the line; `# %%timeit` is an ordinary comment.
+_MARKER = re.compile(r"^# %%(?P<rest>\s.*|)$")
 _MARKDOWN_TAG = re.compile(r"\[(markdown|md)\]")
 _OPTION_KEY = re.compile(r"(?:^|\s)(\w+)=")
 _HEADER_FENCE = "# ---"
@@ -100,11 +101,20 @@ def _parse_settings(raw_header: str) -> LabSettings:
         header = yaml.safe_load(_uncomment("\n".join(raw_header.split("\n")[1:-1]))) or {}
     except yaml.YAMLError as error:
         raise LabFileError(f"The header is not valid YAML: {error}") from error
-    section = header.get(HEADER_KEY) or {} if isinstance(header, dict) else {}
-    known = LabSettings.__dataclass_fields__
-    unknown = sorted(set(section) - set(known))
+    section = header.get(HEADER_KEY) if isinstance(header, dict) else None
+    if section is None:
+        return LabSettings()
+    if not isinstance(section, dict):
+        raise LabFileError(f"The header's '{HEADER_KEY}' section must be a set of 'name: value' lines.")
+    unknown = sorted(set(section) - set(LabSettings.__dataclass_fields__))
     if unknown:
         raise LabFileError(f"Unknown header setting(s) under '{HEADER_KEY}': {', '.join(unknown)}.")
+    for name in ("title", "solutions", "python"):
+        if not isinstance(section.get(name, ""), str):
+            raise LabFileError(f"The header setting '{name}' must be text.")
+    files = section.get("files", [])
+    if not (isinstance(files, list) and all(isinstance(path, str) for path in files)):
+        raise LabFileError("The header setting 'files' must be a list of file names.")
     return LabSettings(**section)
 
 
@@ -123,8 +133,12 @@ def _parse_cells(text: str) -> list[LabCell]:
             if source.strip():
                 cells.append(LabCell("code", source))
             return
-        is_markdown = bool(_MARKDOWN_TAG.search(marker))
-        title, options = _parse_marker(_MARKDOWN_TAG.sub("", marker, count=1))
+        # The `[markdown]` tag sits before the options; brackets inside an option's value are not it.
+        first_option = _OPTION_KEY.search(marker)
+        before_options = marker[: first_option.start()] if first_option else marker
+        is_markdown = bool(_MARKDOWN_TAG.search(before_options))
+        untagged = _MARKDOWN_TAG.sub("", before_options, count=1) + marker[len(before_options) :]
+        title, options = _parse_marker(untagged)
         cells.append(
             LabCell(
                 "markdown" if is_markdown else "code",
@@ -213,4 +227,11 @@ def _uncomment(source: str) -> str:
 
 
 def _comment(source: str) -> str:
-    return "\n".join(f"# {line}".rstrip() for line in source.split("\n"))
+    return "\n".join(_comment_line(line) for line in source.split("\n"))
+
+
+def _comment_line(line: str) -> str:
+    if line.startswith("%%"):
+        # "# %%" would read back as a cell marker. A backslash keeps it text, and Markdown hides it.
+        line = "\\" + line
+    return f"# {line}".rstrip()

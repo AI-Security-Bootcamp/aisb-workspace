@@ -19,6 +19,8 @@ import tokenize
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
+from .magics import without_magics
+
 FieldType = Literal["string", "text", "number", "integer", "slider", "boolean", "dropdown"]
 FieldValue = str | int | float | bool
 
@@ -27,6 +29,7 @@ _TITLE = re.compile(r"^#\s*@title\b(?P<text>.*)$")
 _MARKDOWN = re.compile(r"^#\s*@markdown\b ?(?P<text>.*)$")
 # Colab writes specs as JavaScript object literals: {type: "slider", min: 0}.
 _BARE_KEY = re.compile(r"([{,]\s*)([A-Za-z_][\w-]*)\s*:")
+_STRING = re.compile(r'("(?:[^"\\]|\\.)*")')
 
 
 @dataclass
@@ -70,20 +73,20 @@ def parse_form(source: str) -> Form | None:
     if "@param" not in source:
         return None
     try:
-        tree = ast.parse(_blank_magics(source))
+        tree = ast.parse(without_magics(source))
     except SyntaxError:
         return None  # while the code is broken, show it as plain code
 
+    lines = source.split("\n")
     comments = _comments_by_line(source)
     fields = []
     for node in tree.body:
-        parsed = _field_from_statement(node, comments)
+        parsed = _field_from_statement(node, comments, lines)
         if parsed:
             fields.append(parsed)
     if not fields:
         return None
 
-    lines = source.split("\n")
     title = next((m.group("text").strip() for line in lines if (m := _TITLE.match(line))), "")
     description = "\n".join(m.group("text") for line in lines if (m := _MARKDOWN.match(line)))
     return Form(fields=fields, title=title, description=description)
@@ -107,16 +110,11 @@ def set_field_value(source: str, name: str, value: FieldValue) -> str:
 # ---- parsing ------------------------------------------------------------------
 
 
-def _blank_magics(source: str) -> str:
-    """IPython magics and shell escapes are not Python; replace them, keeping line numbers."""
-    return "\n".join("pass" if line.lstrip().startswith(("%", "!")) else line for line in source.split("\n"))
-
-
 def _comments_by_line(source: str) -> dict[int, str]:
     """Map line number -> the comment on that line. Comment-like text inside strings is ignored."""
     comments = {}
     try:
-        for token in tokenize.generate_tokens(io.StringIO(_blank_magics(source)).readline):
+        for token in tokenize.generate_tokens(io.StringIO(without_magics(source)).readline):
             if token.type == tokenize.COMMENT:
                 comments[token.start[0]] = token.string
     except (tokenize.TokenError, IndentationError):
@@ -124,27 +122,32 @@ def _comments_by_line(source: str) -> dict[int, str]:
     return comments
 
 
-def _field_from_statement(node: ast.stmt, comments: dict[int, str]) -> FormField | None:
+def _field_from_statement(node: ast.stmt, comments: dict[int, str], lines: list[str]) -> FormField | None:
     """A field is `name = <literal>  # @param ...` at the top level of the cell."""
-    if not (
-        isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
-    ):
+    if isinstance(node, ast.Assign) and len(node.targets) == 1:
+        target, literal = node.targets[0], node.value
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        target, literal = node.target, node.value
+    else:
         return None
-    assert node.end_lineno is not None and node.value.end_lineno is not None
-    assert node.value.end_col_offset is not None
+    if not isinstance(target, ast.Name):
+        return None
+    assert (
+        node.end_lineno is not None and literal.end_lineno is not None and literal.end_col_offset is not None
+    )
     param = _PARAM.search(comments.get(node.end_lineno, ""))
     if param is None:
         return None
     try:
-        value = ast.literal_eval(node.value)
-    except ValueError:
+        value = ast.literal_eval(literal)
+    except (ValueError, TypeError, SyntaxError):
         return None
     if not isinstance(value, str | int | float | bool):
         return None
     spec = _parse_spec(param.group("spec"))
     field_type, options = _field_type(spec, value)
     return FormField(
-        name=node.targets[0].id,
+        name=target.id,
         type=field_type,
         value=value,
         label=str(spec.get("label", "")),
@@ -154,9 +157,14 @@ def _field_from_statement(node: ast.stmt, comments: dict[int, str]) -> FormField
         min=spec.get("min"),
         max=spec.get("max"),
         step=spec.get("step"),
-        start=(node.value.lineno, node.value.col_offset),
-        end=(node.value.end_lineno, node.value.end_col_offset),
+        start=(literal.lineno, _column(lines[literal.lineno - 1], literal.col_offset)),
+        end=(literal.end_lineno, _column(lines[literal.end_lineno - 1], literal.end_col_offset)),
     )
+
+
+def _column(line: str, byte_offset: int) -> int:
+    """`ast` counts columns in UTF-8 bytes; strings are indexed in characters."""
+    return len(line.encode("utf-8")[:byte_offset].decode("utf-8"))
 
 
 def _parse_spec(text: str) -> dict[str, Any]:
@@ -164,7 +172,7 @@ def _parse_spec(text: str) -> dict[str, Any]:
     remaining = text.strip()
     if '"' not in remaining:
         remaining = remaining.replace("'", '"')
-    remaining = _BARE_KEY.sub(r'\1"\2":', remaining)
+    remaining = _quote_bare_keys(remaining)
     spec: dict[str, Any] = {}
     decoder = json.JSONDecoder()
     while remaining:
@@ -178,6 +186,14 @@ def _parse_spec(text: str) -> dict[str, Any]:
             spec.update(part)
         remaining = remaining[end:].strip()
     return spec
+
+
+def _quote_bare_keys(text: str) -> str:
+    """Turn `{type: "slider"}` into JSON, leaving the insides of strings alone."""
+    pieces = _STRING.split(text)  # odd-numbered pieces are the string literals
+    return "".join(
+        piece if index % 2 else _BARE_KEY.sub(r'\1"\2":', piece) for index, piece in enumerate(pieces)
+    )
 
 
 def _field_type(spec: dict[str, Any], value: FieldValue) -> tuple[FieldType, list[str]]:
@@ -200,23 +216,33 @@ def _field_type(spec: dict[str, Any], value: FieldValue) -> tuple[FieldType, lis
 
 
 def _coerce(target: FormField, value: FieldValue) -> FieldValue:
-    """Check a value from the UI against the field's type."""
+    """Check a value from the UI against the field's type, and give it the type the code expects."""
     kind = target.type
+    problem = FormError(f"{value!r} is not a valid value for the {kind} field {target.name!r}.")
     if kind in ("string", "text"):
         valid = isinstance(value, str)
-    elif kind == "dropdown":
-        valid = isinstance(value, str) and (target.allow_input or value in target.options)
     elif kind == "boolean":
         valid = isinstance(value, bool)
+    elif kind == "dropdown":
+        valid = isinstance(value, str) and (target.allow_input or value in target.options)
+        if valid and isinstance(target.value, int | float) and not isinstance(target.value, bool):
+            # The choices of `n = 5  # @param [1, 5, 10]` are numbers, not text.
+            try:
+                value = type(target.value)(value)
+            except ValueError:
+                raise problem from None
     else:
         valid = isinstance(value, int | float) and not isinstance(value, bool)
+        whole_steps = target.step is None or float(target.step).is_integer()
         # A slider over whole numbers keeps the variable an int.
-        wants_integer = kind == "integer" or (kind == "slider" and isinstance(target.value, int))
+        wants_integer = kind == "integer" or (
+            kind == "slider" and isinstance(target.value, int) and whole_steps
+        )
         if valid and wants_integer:
             valid = float(value).is_integer()
             value = int(value) if valid else value
     if not valid:
-        raise FormError(f"{value!r} is not a valid value for the {kind} field {target.name!r}.")
+        raise problem
     return value
 
 
@@ -226,8 +252,9 @@ def _python_literal(value: FieldValue, multiline: bool) -> str:
     if multiline and "\n" in value:
         # A triple-quoted string keeps long text readable in the code view.
         body = value.replace("\\", "\\\\").replace('"""', '\\"\\"\\"')
-        if body.endswith('"'):
-            body = body[:-1] + '\\"'
+        trailing_backslashes = len(body[:-1]) - len(body[:-1].rstrip("\\"))
+        if body.endswith('"') and trailing_backslashes % 2 == 0:
+            body = body[:-1] + '\\"'  # a bare quote at the end would run into the closing quotes
         # A line that starts with the cell marker would split the cell when the file
         # is read back; write its "#" as an escape, which Python reads as the same text.
         body = re.sub(r"^# %%", r"\\x23 %%", body, flags=re.MULTILINE)

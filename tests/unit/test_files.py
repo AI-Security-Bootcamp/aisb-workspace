@@ -58,3 +58,27 @@ def test_the_only_solution_file_in_the_folder_is_used_unless_one_is_named(tmp_pa
     (files.folder / "other_solution.py").write_text("def g(): ...\n")
     assert files.load_solutions(None) == {}  # ambiguous: the lab has to name one
     assert list(files.load_solutions("other_solution.py")) == ["g"]
+
+
+def test_solutions_are_read_again_only_when_the_file_changes(tmp_path, monkeypatch):
+    import os
+
+    from aisb_workspace.core import files as files_module
+
+    files = lab_in_repository(tmp_path)
+    solution = files.folder / "section2_solution.py"
+    solution.write_text("def f():\n    return 1\n")
+    parses = []
+    real_extract = files_module.extract_solutions
+    monkeypatch.setattr(
+        files_module, "extract_solutions", lambda text: parses.append(1) or real_extract(text)
+    )
+
+    files.load_solutions(None)
+    files.load_solutions(None)
+    assert len(parses) == 1
+
+    solution.write_text("def f():\n    return 2\n")
+    os.utime(solution, ns=(1, 1))  # a different modification time, whatever the clock's resolution
+    assert files.load_solutions(None) == {"f": "def f():\n    return 2"}
+    assert len(parses) == 2

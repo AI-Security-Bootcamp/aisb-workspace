@@ -100,13 +100,13 @@ async def test_interrupt_stops_a_running_cell(session):
 
 async def test_completion_and_restart(session):
     await session.run_cells(["c01"], "participant")
-    completion = await session.complete("os.path.base", 12)
+    completion = await session.editor.complete("os.path.base", 12)
     assert "os.path.basename" in completion["matches"] or "basename" in completion["matches"]
 
     await session.restart_kernel()
 
     assert session.kernel_status == "idle"
-    assert (await session.complete("os.path.base", 12))["matches"] == []
+    assert (await session.editor.complete("os.path.base", 12))["matches"] == []
     # The lab's own file name is known again in the fresh interpreter.
     assert await session.run_cells(["c01"], "participant")
 
@@ -136,11 +136,11 @@ async def test_lint_reports_undefined_names_in_the_right_cell():
 async def test_locate_finds_the_file_and_line_of_an_imported_function(session):
     await session.run_cells(["c02"], "participant")  # imports `display`
 
-    found = await session.locate("display(handle)", 3)
+    found = await session.editor.locate("display(handle)", 3)
 
     assert found["path"].endswith("display_functions.py") and found["line"] > 1
     # A name that is defined in the lab itself has no file to open.
-    assert await session.locate("handle.update(1)", 2) == {}
+    assert await session.editor.locate("handle.update(1)", 2) == {}
 
 
 async def test_locate_looks_through_a_decorator(session, tmp_path):
@@ -152,7 +152,68 @@ async def test_locate_looks_through_a_decorator(session, tmp_path):
     session.set_source("c01", "from helpers import test_thing", "participant")
     await session.run_cells(["c01"], "participant")
 
-    found = await session.locate("test_thing()", 4)
+    found = await session.editor.locate("test_thing()", 4)
 
     assert found["path"].endswith("helpers.py")
     assert found["line"] in (12, 13)  # the decorated test (its decorator line), not the wrapper on line 6
+
+    assert await session.editor.locate("handle.update(1)", 2) == {}
+
+
+async def until(condition, seconds=20):
+    async with asyncio.timeout(seconds):
+        while not condition():
+            await asyncio.sleep(0.02)
+
+
+async def test_a_kernel_that_dies_is_noticed(session):
+    session.set_source("c01", "import os\nos._exit(1)", "participant")
+
+    assert not await session.run_cells(["c01"], "participant")
+
+    await until(lambda: session.kernel_status == "failed")
+    assert session.notebook.get("c01").status == "idle"
+
+    await session.restart_kernel()
+    session.set_source("c01", "print('back')", "participant")
+    assert await session.run_cells(["c01"], "participant")
+
+
+async def test_a_message_workspace_cannot_handle_does_not_silence_later_output(session):
+    # A comm whose data is not what widgets send used to end the reader of the kernel's output.
+    session.set_source(
+        "c01", "from comm import create_comm\ncreate_comm(target_name='x').send('hello')", "participant"
+    )
+    await session.run_cells(["c01"], "participant")
+
+    session.set_source("c01", "print('still here')", "participant")
+    assert await session.run_cells(["c01"], "participant")
+
+    assert text_of(session.notebook.get("c01")) == "still here\n"
+
+
+async def test_output_printed_after_the_cell_finished_still_reaches_the_cell(session):
+    code = (
+        "import threading, time\n"
+        "def later():\n"
+        "    time.sleep(0.5)\n"
+        "    print('from the thread')\n"
+        "threading.Thread(target=later).start()\n"
+        "print('started')"
+    )
+    session.set_source("c01", code, "participant")
+
+    assert await session.run_cells(["c01"], "participant")
+
+    await until(lambda: "from the thread" in text_of(session.notebook.get("c01")))
+
+
+async def test_a_second_request_for_the_running_cell_waits_and_runs_it_again(session):
+    session.set_source("c01", "import time\ntime.sleep(0.5)\nprint('done')", "participant")
+
+    results = await asyncio.gather(
+        session.run_cells(["c01"], "participant"), session.run_cells(["c01"], "participant")
+    )
+
+    assert results == [True, True]
+    assert session.notebook.get("c01").execution_count == 2

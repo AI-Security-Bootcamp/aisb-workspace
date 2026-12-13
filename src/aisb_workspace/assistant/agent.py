@@ -75,11 +75,12 @@ class Assistant:
             self._worker = asyncio.create_task(self._converse())
 
     async def interrupt(self) -> None:
-        """Stop the current turn, including a cell the assistant is running."""
+        """Stop the current turn, and the cell the assistant is running, if it is running one."""
         if self._client and self.running:
             self._relay.stopped_by_participant()
             await self._client.interrupt()
-            await self._session.interrupt()
+            # Only the assistant's own run: the participant's cell is theirs to stop.
+            await self._session.interrupt(only="assistant")
 
     async def reset(self) -> None:
         """Forget the conversation; the next message starts a fresh one."""
@@ -90,9 +91,14 @@ class Assistant:
         self._remember_chat()
 
     async def close(self) -> None:
+        """End the conversation with Claude Code. Messages still waiting are dropped, not answered."""
+        while not self._prompts.empty():
+            self._prompts.get_nowait()
         if self._worker and not self._worker.done():
             self._prompts.put_nowait(None)
             await self._worker
+        self._tools.close()
+        self._tools = NotebookTools(self._session)
         self._set_running(False)
 
     # ---- the conversation ----
@@ -107,6 +113,7 @@ class Assistant:
             async with ClaudeSDKClient(self._options()) as client:
                 self._client = client
                 while (prompt := await self._prompts.get()) is not None:
+                    self._relay.begin_turn()
                     await client.query(prompt)
                     async for message in client.receive_response():
                         self._relay.handle(message)
@@ -114,6 +121,7 @@ class Assistant:
                     if self._prompts.empty():
                         self._set_running(False)
         except Exception as error:  # show SDK and CLI failures where the participant is looking
+            self._relay.abandon_turn()
             self._transcript.add(kind="error", text=_explain(error))
         finally:
             self._client = None
@@ -160,7 +168,11 @@ class Assistant:
 
         The assistant itself starts afresh, so a notice marks where its memory begins.
         """
-        earlier: list[dict[str, Any]] = self._session.files.read_state("chat") or []
+        earlier = self._session.files.read_state("chat")
+        if not (
+            isinstance(earlier, list) and all(isinstance(item, dict) and "kind" in item for item in earlier)
+        ):
+            return []  # nothing saved, or not a chat we understand
         if earlier and earlier[-1]["kind"] != "notice":
             notice = "Workspace was restarted. The assistant does not remember the conversation above."
             earlier.append({"id": f"m{len(earlier) + 1}", "kind": "notice", "text": notice})

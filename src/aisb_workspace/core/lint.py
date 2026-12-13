@@ -6,6 +6,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any
 
+from ..labfile.magics import without_magics
 from .document import Cell
 
 # One finding: zero-based positions within the cell, a message, and a severity.
@@ -31,9 +32,8 @@ async def lint(cells: Sequence[Cell]) -> Diagnostics:
     for cell in cells:
         if cell.cell_type != "code":
             continue
-        for number, line in enumerate(cell.source.split("\n")):
-            # IPython magics and shell escapes are not Python.
-            lines.append("pass" if line.lstrip().startswith(("%", "!")) else line)
+        for number, line in enumerate(without_magics(cell.source).split("\n")):
+            lines.append(line)
             owners.append((cell.id, number))
         lines.append("")
         owners.append((cell.id, -1))

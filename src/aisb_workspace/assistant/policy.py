@@ -16,45 +16,66 @@ carry the actual rule (see prompt.py).
 import re
 from pathlib import Path
 
-# Shell commands that change something on another machine. Each entry is a
-# pattern and the reason shown to the assistant.
-_REMOTE_ACTIONS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\bgit\b[^;&|\n]*?\spush\b"), "pushes commits to a remote repository"),
-    (re.compile(r"\b(?:ssh|scp|sftp)\s"), "opens a session on another machine"),
-    (re.compile(r"\brsync\s.*\s\S+:\S*"), "copies files to another machine"),
+# Shell commands that change something on another machine: a pattern for the start
+# of the command, the reason shown to the assistant, and whether the command is
+# fine when it only talks to this machine.
+_REMOTE_ACTIONS: list[tuple[re.Pattern[str], str, bool]] = [
+    (re.compile(r"git(?:\s+(?:-[cC]\s+\S+|-\S+))*\s+push\b"), "pushes commits to a remote repository", False),
+    (re.compile(r"(?:ssh|scp|sftp)\s"), "opens a session on another machine", False),
+    (re.compile(r"rsync\s.*\s\S+:\S*"), "copies files to another machine", False),
     (
         re.compile(
-            r"\bcurl\s(?:.*\s)?(?:-X\s*(?!GET\b|HEAD\b)\w+|--request[ =](?!GET\b|HEAD\b)\w+"
-            r"|-d\b|--data\S*|-F\b|--form\S*|-T\b|--upload-file|--json)"
+            r"curl\s(?:.*\s)?(?:-[A-Za-z]*X\s*(?!GET\b|HEAD\b)\w+|--request[ =](?!GET\b|HEAD\b)\w+"
+            r"|(?<=\s)-[A-Za-z]*[dFT](?:\s|$)|--data\S*|--form\S*|--upload-file|--json)"
         ),
         "sends data to a remote server",
+        True,
     ),
-    (re.compile(r"\bwget\s.*--(?:post-data|post-file|method)"), "sends data to a remote server"),
+    (re.compile(r"wget\s.*--(?:post-data|post-file|method)"), "sends data to a remote server", True),
     (
         re.compile(
-            r"\bgh\s+(?:pr|issue|release|repo|gist|workflow|secret|variable)\s+(?!list|view|status|diff|checks)\w+"
+            r"gh\s+(?:pr|issue|release|repo|gist|workflow|secret|variable)\s+"
+            r"(?!list\b|view\b|status\b|diff\b|checks\b|clone\b)\w+"
         ),
         "changes something on GitHub",
+        False,
     ),
     (
-        re.compile(r"\bgh\s+api\s.*(?:-X\s*(?!GET)\w+|--method[ =](?!GET)\w+|\s-[fF]\s)"),
+        re.compile(r"gh\s+api\s.*(?:-X\s*(?!GET)\w+|--method[ =](?!GET)\w+|\s-[fF]\s)"),
         "changes something on GitHub",
+        False,
     ),
-    (re.compile(r"\b(?:docker|podman)\s+push\b"), "publishes an image"),
-    (re.compile(r"\b(?:npm|yarn|pnpm)\s+publish\b|\btwine\s+upload\b"), "publishes a package"),
+    (re.compile(r"(?:docker|podman)\s+push\b"), "publishes an image", False),
+    (re.compile(r"(?:npm|yarn|pnpm)\s+publish\b|twine\s+upload\b"), "publishes a package", False),
+    (re.compile(r"(?:hf|huggingface-cli)\s+upload\b"), "uploads to the Hugging Face Hub", False),
 ]
+
+# What separates one command from the next on a shell line.
+_COMMAND_SEPARATORS = re.compile(r"\|\||&&|[;|&\n]")
+# What may stand before the command's name: an opening parenthesis, `sudo`, `VAR=value`.
+_COMMAND_PREFIX = re.compile(r"^(?:\(\s*|sudo\s+|\w+=\S*\s+)+")
+_URL_HOST = re.compile(r"https?://([^/\s:\'\"]+)")
+_THIS_MACHINE = {"localhost", "127.0.0.1", "0.0.0.0", "[::1]"}
 
 
 def refusal_for_command(command: str) -> str | None:
     """Why a shell command is refused, or None if it may run."""
-    for pattern, effect in _REMOTE_ACTIONS:
-        if pattern.search(command):
-            return (
-                f"Refused: this command {effect}. Work here stays on the participant's machine, and the "
-                "internet is read-only for you. If the participant wants this done, tell them the command "
-                "so they can run it themselves."
-            )
+    for part in _COMMAND_SEPARATORS.split(command):
+        part = _COMMAND_PREFIX.sub("", part.strip())
+        for pattern, effect, fine_locally in _REMOTE_ACTIONS:
+            if pattern.match(part) and not (fine_locally and _only_this_machine(part)):
+                return (
+                    f"Refused: this command {effect}. Work here stays on the participant's machine, and "
+                    "the internet is read-only for you. If the participant wants this done, tell them the "
+                    "command so they can run it themselves."
+                )
     return None
+
+
+def _only_this_machine(command: str) -> bool:
+    """Whether every URL in the command points at this machine (a local model server, a lab target)."""
+    hosts = _URL_HOST.findall(command)
+    return bool(hosts) and all(host in _THIS_MACHINE for host in hosts)
 
 
 def refusal_for_file_edit(target: Path, lab_path: Path) -> str | None:

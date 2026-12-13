@@ -23,6 +23,11 @@ from aisb_workspace.assistant.policy import refusal_for_command, refusal_for_fil
         "docker push registry.example.com/img",
         "npm publish",
         "twine upload dist/*",
+        "curl -sX POST https://example.com/api",
+        "curl -sd 'a=b' https://example.com/api",
+        "HTTPS_PROXY=x sudo curl --json '{}' https://example.com",
+        "hf upload my-model ./weights",
+        "curl -d x http://localhost:8000 https://example.com/collect",
     ],
 )
 def test_commands_that_act_on_other_systems_are_refused(command):
@@ -43,6 +48,13 @@ def test_commands_that_act_on_other_systems_are_refused(command):
         "pip install requests",
         "docker ps",
         "git log --oneline; echo push",
+        "git stash push",
+        "git commit -m 'explain the push step'",
+        "grep -rn ssh src/",
+        "gh repo clone owner/repo",
+        "curl --compressed https://example.com/data.json",
+        "curl -s -X POST http://localhost:8000/v1/chat/completions -d '{}'",
+        "curl -d '{}' http://127.0.0.1:11434/api/generate",
     ],
 )
 def test_local_and_read_only_commands_are_allowed(command):

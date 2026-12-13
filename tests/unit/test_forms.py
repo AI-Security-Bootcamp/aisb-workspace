@@ -125,3 +125,64 @@ def test_text_with_a_line_that_looks_like_a_cell_marker_does_not_split_the_cell(
 
     assert len(reloaded.cells) == 1
     assert fields(reloaded.cells[0].source)["PROMPT"].value == value
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'TITLE = "Día 2 — naïve café"  # @param {type: "string"}',
+        'PROMPT = """Line one\nEnds with an em dash — and “quotes”"""  # @param {type: "text"}',
+    ],
+)
+def test_fields_on_lines_with_non_ascii_text_are_rewritten_in_the_right_place(source):
+    name = source.split(" ")[0]
+
+    updated = set_field_value(source, name, "new value")
+
+    assert fields(updated)[name].value == "new value"
+    assert updated.endswith(source[source.index("  # @param") :])
+
+
+@pytest.mark.parametrize(
+    "value", ['ends with """', 'two\nlines, the last ending in "', 'ends in a backslash quote \\"\nx']
+)
+def test_awkward_quotes_in_text_survive(value):
+    source = set_field_value('PROMPT = ""  # @param {type: "text"}', "PROMPT", value)
+
+    assert fields(source)["PROMPT"].value == value
+
+
+def test_a_dropdown_of_numbers_keeps_the_variable_a_number():
+    updated = set_field_value("n = 5  # @param [1, 5, 10]", "n", "10")
+
+    assert updated == "n = 10  # @param [1, 5, 10]"
+
+
+def test_a_slider_with_fractional_steps_takes_fractions_even_from_a_whole_start():
+    source = 'x = 5  # @param {type: "slider", min: 0, max: 10, step: 0.5}'
+
+    assert fields(set_field_value(source, "x", 5.5))["x"].value == 5.5
+
+
+def test_help_text_may_contain_what_looks_like_a_key():
+    source = 'n = 5  # @param {type: "integer", help: "Two modes, honest: 50 each."}'
+
+    assert fields(source)["n"].help == "Two modes, honest: 50 each."
+
+
+def test_an_annotated_assignment_is_a_field_too():
+    assert fields("limit: int = 5  # @param")["limit"].value == 5
+
+
+def test_text_that_looks_like_a_shell_escape_is_left_alone():
+    source = 'NOTE = """Rules:\n!important is banned\n%d is a format"""  # @param {type: "text"}'
+
+    assert fields(source)["NOTE"].value == "Rules:\n!important is banned\n%d is a format"
+
+
+def test_a_magic_inside_a_block_does_not_stop_a_cell_from_being_a_form():
+    assert parse_form("if True:\n    !pip list\nx = 1  # @param") is not None
+
+
+def test_a_value_that_is_not_a_plain_literal_is_not_a_field_and_not_an_error():
+    assert parse_form("x = {[1]: 2}  # @param") is None

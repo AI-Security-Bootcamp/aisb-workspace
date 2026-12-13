@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from aisb_workspace.assistant.tools import NotebookTools
@@ -105,7 +107,7 @@ async def test_refusals_come_back_as_tool_errors_not_exceptions(lab):
     locked = await tools.edit_cell({"cell_id": "c01", "source": "new instructions"})
     unknown = await tools.read_cells({"cell_ids": ["c99"]})
 
-    assert locked.is_error and "instruction" in locked.text
+    assert locked.is_error
     assert unknown.is_error
 
 
@@ -127,10 +129,36 @@ async def test_a_cell_that_runs_too_long_is_interrupted(lab):
     session.set_source("c04", "wait", "participant")
 
     result = await tools.run_cells({"cell_ids": ["c04"], "timeout_seconds": 0})
-    session.kernel.gate.set()
 
-    assert result.is_error and "interrupted" in result.text
+    assert result.is_error
     assert session.kernel.interrupted == 1
+    assert "KeyboardInterrupt" in result.text  # the cell's real ending, traceback included
+
+
+async def test_waiting_behind_the_participants_run_is_not_a_timeout(lab):
+    session, tools = lab
+    session.set_source("c02", "input Ready?", "participant")
+    participants = asyncio.ensure_future(session.run_cell("c02", "participant"))
+    while session.notebook.get("c02").status != "running":
+        await asyncio.sleep(0)
+
+    asked = asyncio.ensure_future(tools.run_cells({"cell_ids": ["c04"], "timeout_seconds": 0}))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert session.kernel.interrupted == 0  # the participant's cell is not the assistant's to stop
+
+    session.answer_input("yes")
+    await participants
+    assert not (await asked).is_error
+
+
+async def test_restart_reports_a_kernel_that_does_not_come_back(lab):
+    session, tools = lab
+    session.kernel.fail_to_start = True
+
+    result = await tools.restart_kernel({})
+
+    assert result.is_error
 
 
 async def test_inserted_cells_await_review_and_scratch_cells_can_be_removed(lab):

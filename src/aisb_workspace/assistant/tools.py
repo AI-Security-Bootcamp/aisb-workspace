@@ -8,7 +8,6 @@ The tools are plain async methods that return a `ToolResult`; `agent.py` wraps
 them for the Claude Agent SDK. That keeps them testable without a model.
 """
 
-import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -282,10 +281,10 @@ class NotebookTools:
     # ---- running ----
 
     async def run_cells(self, arguments: dict[str, Any]) -> ToolResult:
-        timeout = float(arguments.get("timeout_seconds", DEFAULT_RUN_TIMEOUT))
+        time_limit = float(arguments.get("timeout_seconds", DEFAULT_RUN_TIMEOUT))
         reports: list[str] = []
         images: list[dict[str, str]] = []
-        failed = False
+        all_ok = True
         for cell_id in arguments["cell_ids"]:
             try:
                 cell = self._session.notebook.get(cell_id)
@@ -293,24 +292,39 @@ class NotebookTools:
                 return _error(error)
             if cell.cell_type != "code":
                 continue
-            try:
-                ok = await asyncio.wait_for(self._session.run_cells([cell_id], "assistant"), timeout)
-                status = "ok" if ok else "failed"
-            except TimeoutError:
-                await self._session.interrupt()
-                status = f"still running after {timeout:g}s, so it was interrupted"
-            reports.append(f"### {cell_id}: {status}\n{outputs.as_text(cell.outputs) or '(no output)'}")
+            # The limit counts from when the cell starts, so waiting behind the
+            # participant's own long run is not mistaken for a hang.
+            result = await self._session.run_cell(cell_id, "assistant", time_limit)
+            outcome = _RUN_RESULTS[result].format(limit=time_limit)
+            reports.append(f"### {cell_id}: {outcome}\n{self._output_of(cell, result)}")
             images.extend(outputs.images(cell.outputs))
-            if status != "ok":
-                failed = True
+            if result != "ok":
+                all_ok = False
                 break
         return ToolResult(
-            "\n\n".join(reports) or "No code cells to run.", images[:MAX_IMAGES], is_error=failed
+            "\n\n".join(reports) or "No code cells to run.", images[:MAX_IMAGES], is_error=not all_ok
         )
+
+    @staticmethod
+    def _output_of(cell: Cell, result: str) -> str:
+        if result == "cancelled":
+            return "(it did not run)"
+        return outputs.as_text(cell.outputs) or "(no output)"
 
     async def restart_kernel(self, arguments: dict[str, Any]) -> ToolResult:
         await self._session.restart_kernel()
+        if self._session.kernel_status == "failed":
+            return ToolResult(f"The kernel did not come back: {self._session.kernel_message}", is_error=True)
         return ToolResult("Kernel restarted. No cell has run in the new kernel.")
+
+
+# How each outcome of a run is reported to the assistant.
+_RUN_RESULTS = {
+    "ok": "ok",
+    "failed": "failed",
+    "timed_out": "still running after {limit:g}s, so it was interrupted",
+    "cancelled": "not run (the participant interrupted, or the kernel is not available)",
+}
 
 
 def _error(error: Exception) -> ToolResult:

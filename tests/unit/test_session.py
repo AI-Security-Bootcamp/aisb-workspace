@@ -51,9 +51,8 @@ class Lab:
             return {}
 
         options.setdefault("linter", no_findings)
-        self.session = LabSession.open(
-            LabFiles(path), self.kernel, clock=self.clock, delays=Delays(save=0, lint=0, output=0), **options
-        )
+        options.setdefault("delays", Delays(save=0, lint=0, output=0, remember_outputs=0))
+        self.session = LabSession.open(LabFiles(path), self.kernel, clock=self.clock, **options)
         self.events = []
 
     async def start(self):
@@ -71,6 +70,12 @@ class Lab:
 @pytest.fixture
 async def lab(tmp_path):
     return await Lab(tmp_path).start()
+
+
+async def running(lab, cell_id):
+    """Let the event loop turn until the cell has started running."""
+    while lab.cell(cell_id).status != "running":
+        await asyncio.sleep(0)
 
 
 # ---- editing ----
@@ -220,8 +225,8 @@ async def test_a_failing_cell_stops_the_cells_queued_behind_it(lab):
 
 
 async def test_output_bursts_are_sent_as_one_change(tmp_path):
-    lab = await Lab(tmp_path, text="# %%\nprint a\nprint b\nprint c\n").start()
-    lab.session._output_soon._delay = 60  # nothing is sent until the run ends
+    hold_output = Delays(save=0, lint=0, output=60)  # nothing is sent until the run ends
+    lab = await Lab(tmp_path, text="# %%\nprint a\nprint b\nprint c\n", delays=hold_output).start()
 
     await lab.session.run_cells(["c01"], "participant")
 
@@ -262,8 +267,8 @@ async def test_cells_wait_their_turn_as_queued(tmp_path):
     lab = await Lab(tmp_path, text="# %%\nwait\n\n# %%\nprint after\n").start()
 
     run = asyncio.ensure_future(lab.session.run_cells(["c01", "c02"], "participant"))
-    await asyncio.sleep(0)
-    assert (lab.cell("c01").status, lab.cell("c02").status) == ("running", "queued")
+    await running(lab, "c01")
+    assert lab.cell("c02").status == "queued"
 
     lab.kernel.gate.set()
     await run
@@ -426,18 +431,22 @@ async def test_runs_fail_fast_when_the_kernel_could_not_start(tmp_path):
     assert lab.cell("c04").status == "idle"
 
 
-async def test_an_abandoned_run_is_reported_as_finished_and_failed(tmp_path):
-    """The assistant's Stop cancels the task that is running a cell."""
+async def test_a_started_run_outlives_whoever_asked_for_it(tmp_path):
+    """The assistant's Stop cancels its tool call; the cell runs on until the kernel says otherwise."""
     lab = await Lab(tmp_path, text="# %%\nwait\n").start()
-    run = asyncio.ensure_future(lab.session.run_cells(["c01"], "assistant"))
-    await asyncio.sleep(0)
+    asked = asyncio.ensure_future(lab.session.run_cell("c01", "assistant"))
+    await running(lab, "c01")
+
+    asked.cancel()
+    await asyncio.gather(asked, return_exceptions=True)
     assert lab.cell("c01").status == "running"
 
-    run.cancel()
-    await asyncio.gather(run, return_exceptions=True)
-
+    await lab.session.interrupt(only="assistant")
+    while lab.cell("c01").status == "running":
+        await asyncio.sleep(0)
     last = lab.of_type("cell_run")[-1]
     assert (last["status"], last["run_ok"]) == ("idle", False)
+    assert lab.cell("c01").outputs[0]["ename"] == "KeyboardInterrupt"
     assert lab.of_type("kernel")[-1]["status"] == "idle"
 
 
@@ -468,7 +477,7 @@ async def test_locate_asks_the_kernel_about_the_name_under_the_cursor(lab, tmp_p
     lab.kernel.evaluation = {"path": repr(str(helper)), "line": "1"}
 
     code = "result = utils.score(x)"
-    found = await lab.session.locate(code, code.index("score") + 2)
+    found = await lab.session.editor.locate(code, code.index("score") + 2)
 
     assert found == {"path": str(helper), "line": 1}
     assert "utils.score" in lab.kernel.evaluated["path"]
@@ -486,4 +495,181 @@ async def test_locate_asks_the_kernel_about_the_name_under_the_cursor(lab, tmp_p
 async def test_locate_gives_nothing_when_there_is_no_file_to_open(lab, code, cursor, evaluation):
     lab.kernel.evaluation = evaluation
 
-    assert await lab.session.locate(code, cursor) == {}
+    assert await lab.session.editor.locate(code, cursor) == {}
+
+
+# ---- whose turn it is ----
+
+
+async def test_a_run_that_has_not_started_is_dropped_with_whoever_asked_for_it(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nwait\n\n# %%\nprint later\n").start()
+    first = asyncio.ensure_future(lab.session.run_cell("c01", "participant"))
+    await running(lab, "c01")
+    asked = asyncio.ensure_future(lab.session.run_cell("c02", "assistant"))
+    await asyncio.sleep(0)
+
+    asked.cancel()
+    await asyncio.gather(asked, return_exceptions=True)
+    lab.kernel.gate.set()
+    await first
+
+    assert lab.kernel.executed == ["wait"]
+    assert lab.cell("c02").status == "idle"
+
+
+async def test_asking_again_for_a_running_cell_does_not_break_the_batch_it_is_in(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nwait\n\n# %%\nprint two\n").start()
+    batch = asyncio.ensure_future(lab.session.run_cells(["c01", "c02"], "participant"))
+    await running(lab, "c01")
+
+    again = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    await asyncio.sleep(0)
+    assert lab.cell("c01").status == "running"  # not shown as queued while it runs
+
+    lab.kernel.gate.set()
+    assert await batch and await again
+    assert lab.cell("c02").run_ok is True
+
+
+async def test_interrupt_also_drops_the_runs_waiting_their_turn(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nwait\n\n# %%\nprint two\n").start()
+    first = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    await running(lab, "c01")
+    second = asyncio.ensure_future(lab.session.run_cells(["c02"], "participant"))
+    await asyncio.sleep(0)
+
+    await lab.session.interrupt()
+
+    assert not await first and not await second
+    assert lab.kernel.executed == ["wait"]
+    assert (lab.cell("c02").status, lab.cell("c02").run_ok) == ("idle", None)
+
+
+async def test_the_assistants_interrupt_leaves_the_participants_run_alone(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nwait\n").start()
+    run = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    await running(lab, "c01")
+
+    await lab.session.interrupt(only="assistant")
+
+    assert lab.kernel.interrupted == 0 and lab.cell("c01").status == "running"
+    lab.kernel.gate.set()
+    assert await run
+
+
+async def test_a_time_limit_counts_from_the_start_of_the_run_and_interrupts_it(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\ninput Name?\n\n# %%\nwait\n").start()
+    participants = asyncio.ensure_future(lab.session.run_cell("c01", "participant"))
+    await running(lab, "c01")
+    assistants = asyncio.ensure_future(lab.session.run_cell("c02", "assistant", time_limit=0))
+    for _ in range(20):  # however long the assistant's cell waits its turn, nothing is interrupted
+        await asyncio.sleep(0)
+    assert lab.kernel.interrupted == 0 and not assistants.done()
+
+    lab.session.answer_input("Ada")
+    assert await participants == "ok"
+
+    assert await assistants == "timed_out"
+    assert lab.kernel.interrupted == 1
+    assert lab.cell("c02").outputs[0]["ename"] == "KeyboardInterrupt"
+
+
+# ---- the kernel going away ----
+
+
+async def test_a_kernel_that_dies_is_reported_and_ends_the_running_cell(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nwait\n").start()
+    run = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    await running(lab, "c01")
+
+    lab.kernel.on_death()  # what the real kernel does when its process ends
+    await lab.kernel.restart()  # ... and its pending requests are abandoned
+
+    assert not await run
+    assert lab.session.kernel_status == "failed" and "Restart" in lab.session.kernel_message
+    assert not await lab.session.run_cells(["c01"], "participant")
+
+
+async def test_restart_drops_queued_runs_and_a_second_restart_is_ignored(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nwait\n\n# %%\nprint two\n").start()
+    first = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    await running(lab, "c01")
+    second = asyncio.ensure_future(lab.session.run_cells(["c02"], "participant"))
+    await asyncio.sleep(0)
+
+    await asyncio.gather(lab.session.restart_kernel(), lab.session.restart_kernel())
+
+    assert not await first and not await second
+    assert lab.kernel.started == 2  # the first start, and one restart
+    assert lab.kernel.executed == ["wait"]
+    assert [e["status"] for e in lab.of_type("kernel")][-2:] == ["restarting", "idle"]
+
+
+async def test_editor_help_answers_nothing_at_once_while_a_cell_runs(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nwait\n").start()
+    run = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    await running(lab, "c01")
+
+    assert (await lab.session.editor.complete("pri", 3))["matches"] == []
+    assert await lab.session.editor.inspect("print", 2) == {"found": False}
+
+    lab.kernel.gate.set()
+    await run
+    assert (await lab.session.editor.complete("pri", 3))["matches"] == ["print"]
+
+
+# ---- text cells and reviews ----
+
+
+async def test_a_text_cell_the_participant_adds_stays_theirs_when_the_lab_is_reopened(tmp_path):
+    lab = await Lab(tmp_path).start()
+    lab.session.insert_cell("My notes", "markdown", after=None, actor="participant")
+    await lab.session.settle()
+
+    reopened = await Lab(tmp_path, text=lab.path.read_text()).start()
+
+    assert reopened.session.notebook.cells[-1].locked is False
+
+
+async def test_reverting_the_assistants_edit_to_an_empty_cell_empties_it_again(tmp_path):
+    text = '# %% [markdown] editable=true placeholder="Your answer"\n\n# %%\nprint x\n'
+    lab = await Lab(tmp_path, text=text).start()
+    lab.session.set_source("c01", "An answer the assistant wrote", "assistant")
+    assert lab.session.snapshot()["cells"][0]["added_by_assistant"] is False
+
+    lab.session.resolve_review("c01", keep=False)
+
+    assert [cell.id for cell in lab.session.notebook.cells] == ["c01", "c02"]
+    assert lab.cell("c01").source == ""
+
+
+# ---- saving ----
+
+
+async def test_a_lab_file_changed_by_another_program_is_not_overwritten(lab):
+    lab.path.write_text(lab.path.read_text() + "\n# %%\nprint('added in an editor')\n")
+
+    lab.session.set_source("c04", "print two", "participant")
+    await lab.session.settle()
+
+    assert "added in an editor" in lab.path.read_text() and "print two" not in lab.path.read_text()
+    assert lab.of_type("save_failed") and lab.session.snapshot()["save_problem"]
+    assert not lab.of_type("saved")
+
+
+async def test_a_failed_save_is_reported_and_the_next_one_can_succeed(lab, monkeypatch):
+    def disk_full(text):
+        raise OSError("No space left on device")
+
+    real_write = lab.session.files.write_lab
+    monkeypatch.setattr(lab.session.files, "write_lab", disk_full)
+    lab.session.set_source("c04", "print two", "participant")
+    await lab.session.settle()
+    assert "No space left" in lab.of_type("save_failed")[0]["message"]
+
+    monkeypatch.setattr(lab.session.files, "write_lab", real_write)
+    lab.session.set_source("c04", "print three", "participant")
+    await lab.session.settle()
+
+    assert "print three" in lab.path.read_text()
+    assert lab.session.snapshot()["save_problem"] == ""

@@ -1,5 +1,7 @@
 """What Workspace remembers when it is stopped and started again."""
 
+import pytest
+
 from aisb_workspace.assistant.agent import Assistant
 from aisb_workspace.core.files import LabFiles
 from aisb_workspace.core.session import Delays, LabSession
@@ -62,7 +64,7 @@ async def test_a_widget_view_is_not_restored(tmp_path):
             "metadata": {},
         },
     ]
-    LabFiles(path).write_state("outputs", [{"position": 1, "source": "print one", "outputs": outputs}])
+    LabFiles(path).write_state("outputs", [{"source": "print one", "outputs": outputs}])
 
     session = await open_lab(path)
 
@@ -89,15 +91,45 @@ async def test_an_exercise_can_be_reset_to_how_it_was_handed_out(tmp_path):
     assert "x * 3" in second.notebook.get("c01").source
 
 
-async def test_unreadable_state_is_ignored(tmp_path):
+async def test_outputs_find_their_cells_after_cells_were_added_above(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    first = await open_lab(path)
+    await first.run_cells(["c02", "c03"], "participant")
+    first.insert_cell("print zero", "code", after="", actor="participant")
+    await first.close()
+
+    second = await open_lab(path)
+
+    shown = {cell.source: cell.outputs for cell in second.notebook.cells if cell.outputs}
+    assert {source: outputs[0]["text"] for source, outputs in shown.items()} == {
+        "print one": "one\n",
+        "print two": "two\n",
+    }
+
+
+@pytest.mark.parametrize("state", ["{not json", '{"a": 1}', "[1, 2]", '[{"source": "print one"}]'])
+async def test_state_that_cannot_be_understood_is_ignored(tmp_path, state):
     path = tmp_path / "day1_answers.py"
     path.write_text(LAB)
     files = LabFiles(path)
     files.write_state("outputs", [])
-    (tmp_path / ".aisb-workspace" / "day1_answers.py.outputs.json").write_text("{not json")
+    (tmp_path / ".aisb-workspace" / "day1_answers.py.outputs.json").write_text(state)
+    (tmp_path / ".aisb-workspace" / "day1_answers.py.chat.json").write_text(state)
 
-    assert files.read_state("outputs") is None
-    assert (await open_lab(path)).notebook.get("c02").outputs == []
+    session = await open_lab(path)
+
+    assert session.notebook.get("c02").outputs == []
+    assert Assistant(session).snapshot()["chat"] == []
+
+
+def test_the_state_folder_tells_git_to_ignore_it(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+
+    LabFiles(path).write_state("outputs", [])
+
+    assert (tmp_path / ".aisb-workspace" / ".gitignore").read_text() == "*\n"
 
 
 async def test_the_earlier_chat_is_shown_with_a_notice_that_it_is_not_remembered(tmp_path):

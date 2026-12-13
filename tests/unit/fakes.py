@@ -28,7 +28,7 @@ class FakeKernel:
         show <id> <text>  display <text> under display id <id>
         update <id> <text>  update the display with id <id>
         input <prompt>    ask for input, then print the answer
-        wait              block until the test sets `kernel.gate`
+        wait              block until the test sets `kernel.gate`, or until an interrupt
         redraw            clear the output, but only once the next output arrives
         capture <comm>    an Output widget with comm id <comm> starts capturing this run
         fail              raise an error
@@ -37,6 +37,7 @@ class FakeKernel:
     def __init__(self, fail_to_start: bool = False) -> None:
         self.on_comm: MessageHandler | None = None
         self.on_stray_output: MessageHandler | None = None
+        self.on_death: Callable[[], None] | None = None
         self.comms_sent: list[tuple[str, dict[str, Any]]] = []
         # What `evaluate` answers, and what it was last asked.
         self.evaluation: dict[str, str | None] = {}
@@ -46,7 +47,8 @@ class FakeKernel:
         self.interrupted = 0
         self.executed: list[str] = []
         self.gate = asyncio.Event()
-        self._turn = asyncio.Lock()
+        self._interrupted = asyncio.Event()
+        self._restarted = asyncio.Event()
         self._input: asyncio.Future[str] | None = None
         self._count = 0
 
@@ -60,48 +62,70 @@ class FakeKernel:
 
     async def restart(self) -> None:
         self._count = 0
+        self._restarted.set()  # whatever is running is abandoned, as with a real kernel
+        self._restarted = asyncio.Event()
+        await asyncio.sleep(0)  # a real restart takes a while; at least let others run
         await self.start()
 
     async def interrupt(self) -> None:
         self.interrupted += 1
+        self._interrupted.set()
 
-    async def execute(self, code: str, on_message: MessageHandler, on_start: Callable[[], None]) -> Message:
-        async with self._turn:
-            on_start()
-            self.executed.append(code)
-            self._count += 1
-            # Like the real kernel, stamp each message with the request that caused it.
-            emit, request = on_message, {"msg_id": f"run{self._count}"}
+    async def execute(self, code: str, on_message: MessageHandler) -> Message:
+        self.executed.append(code)
+        self._count += 1
+        self._interrupted.clear()
+        # Like the real kernel, stamp each message with the request that caused it.
+        request = {"msg_id": f"run{self._count}"}
 
-            def on_message(message: Message) -> None:
-                emit({**message, "parent_header": request})
+        def emit(message: Message) -> None:
+            on_message({**message, "parent_header": request})
 
-            on_message(_message("execute_input", execution_count=self._count, code=code))
-            for line in code.split("\n"):
-                directive, _, argument = line.partition(" ")
-                if directive == "print":
-                    on_message(_message("stream", name="stdout", text=argument + "\n"))
-                elif directive in ("show", "update"):
-                    display_id, _, text = argument.partition(" ")
-                    kind = "display_data" if directive == "show" else "update_display_data"
-                    on_message(
-                        _message(kind, data={"text/plain": text}, transient={"display_id": display_id})
+        emit(_message("execute_input", execution_count=self._count, code=code))
+        for line in code.split("\n"):
+            directive, _, argument = line.partition(" ")
+            if directive == "print":
+                emit(_message("stream", name="stdout", text=argument + "\n"))
+            elif directive in ("show", "update"):
+                display_id, _, text = argument.partition(" ")
+                kind = "display_data" if directive == "show" else "update_display_data"
+                emit(_message(kind, data={"text/plain": text}, transient={"display_id": display_id}))
+            elif directive == "input":
+                self._input = asyncio.get_running_loop().create_future()
+                emit(_message("input_request", prompt=argument, password=False))
+                emit(_message("stream", name="stdout", text=await self._input + "\n"))
+            elif directive == "wait":
+                stopped = await self._wait_for_gate()
+                if stopped == "restart":
+                    return {"status": "aborted"}
+                if stopped == "interrupt":
+                    emit(
+                        _message(
+                            "error", ename="KeyboardInterrupt", evalue="", traceback=["KeyboardInterrupt"]
+                        )
                     )
-                elif directive == "input":
-                    self._input = asyncio.get_running_loop().create_future()
-                    on_message(_message("input_request", prompt=argument, password=False))
-                    on_message(_message("stream", name="stdout", text=await self._input + "\n"))
-                elif directive == "wait":
-                    await self.gate.wait()
-                elif directive == "redraw":
-                    on_message(_message("clear_output", wait=True))
-                elif directive == "capture" and self.on_comm:
-                    state = {"msg_id": f"run{self._count}", "outputs": []}
-                    self.on_comm(_message("comm_open", comm_id=argument, data={"state": state}))
-                elif directive == "fail":
-                    on_message(_message("error", ename="Boom", evalue="failed", traceback=["Boom: failed"]))
                     return {"status": "error"}
-            return {"status": "ok"}
+            elif directive == "redraw":
+                emit(_message("clear_output", wait=True))
+            elif directive == "capture" and self.on_comm:
+                state = {"msg_id": request["msg_id"], "outputs": []}
+                self.on_comm(_message("comm_open", comm_id=argument, data={"state": state}))
+            elif directive == "fail":
+                emit(_message("error", ename="Boom", evalue="failed", traceback=["Boom: failed"]))
+                return {"status": "error"}
+        return {"status": "ok"}
+
+    async def _wait_for_gate(self) -> str:
+        """Block until the test opens the gate ("gate"), or an interrupt or a restart ends the wait."""
+        waits = {
+            asyncio.ensure_future(self.gate.wait()): "gate",
+            asyncio.ensure_future(self._interrupted.wait()): "interrupt",
+            asyncio.ensure_future(self._restarted.wait()): "restart",
+        }
+        done, pending = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        for wait in pending:
+            wait.cancel()
+        return waits[next(iter(done))]
 
     def send_input(self, value: str) -> None:
         assert self._input is not None
@@ -117,5 +141,5 @@ class FakeKernel:
     async def complete(self, code: str, cursor: int) -> Message:
         return {"matches": ["print"], "cursor_start": 0, "cursor_end": cursor, "metadata": {}}
 
-    async def inspect(self, code: str, cursor: int, detail_level: int = 0) -> Message:
+    async def inspect(self, code: str, cursor: int) -> Message:
         return {"found": True, "data": {"text/plain": "docs"}}
