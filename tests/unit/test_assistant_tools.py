@@ -1,0 +1,144 @@
+import pytest
+
+from aisb_workspace.assistant.tools import NotebookTools
+from aisb_workspace.core.files import LabFiles
+from aisb_workspace.core.session import Delays, LabSession
+
+from .fakes import FakeKernel
+
+LAB = """\
+# %% [markdown]
+# Instructions
+
+# %% Settings
+LIMIT = 5  # @param
+
+# %% exercise="double"
+def double(x):
+    pass
+
+
+# %%
+print one
+"""
+
+
+@pytest.fixture
+async def lab(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+
+    async def findings_for_broken_code(cells):
+        return {
+            c.id: [{"line": 0, "message": "undefined name", "code": "F821"}]
+            for c in cells
+            if "oops" in c.source
+        }
+
+    session = LabSession.open(
+        LabFiles(path), FakeKernel(), delays=Delays(save=0, lint=0, output=0), linter=findings_for_broken_code
+    )
+    await session.start()
+    return session, NotebookTools(session)
+
+
+async def test_list_cells_gives_an_overview(lab):
+    session, tools = lab
+    await session.run_cells(["c04"], "participant")
+
+    listing = (await tools.list_cells({})).text.split("\n")
+
+    assert "c01 [markdown, instructions]" in listing[0]
+    assert 'c02 [code, "Settings", not run]' in listing[1]
+    assert "exercise=double" in listing[2]
+    assert "c04 [code, ran]" in listing[3]
+
+
+async def test_read_cells_shows_source_form_fields_and_output(lab):
+    session, tools = lab
+    await session.run_cells(["c04"], "participant")
+
+    text = (await tools.read_cells({"cell_ids": ["c02", "c04"]})).text
+
+    assert "LIMIT = 5  # @param" in text
+    assert "form with the fields: LIMIT (integer)" in text
+    assert "Output:\n```\none\n```" in text
+
+
+async def test_participant_edits_are_flagged_until_read(lab):
+    session, tools = lab
+    session.set_source("c04", "print two", "participant")
+
+    assert "changed by the participant" in (await tools.list_cells({})).text
+    await tools.read_cells({"cell_ids": ["c04"]})
+    assert "changed by the participant" not in (await tools.list_cells({})).text
+
+
+async def test_edits_go_to_review_and_report_lint_findings(lab):
+    session, tools = lab
+
+    result = await tools.replace_in_cell({"cell_id": "c03", "old_text": "pass", "new_text": "return oops"})
+
+    assert session.notebook.get("c03").review_baseline == "def double(x):\n    pass"
+    assert "line 1: undefined name (F821)" in result.text
+
+
+async def test_replace_needs_exactly_one_match(lab):
+    _, tools = lab
+
+    result = await tools.replace_in_cell({"cell_id": "c04", "old_text": "missing", "new_text": "x"})
+
+    assert result.is_error and "0 times" in result.text
+
+
+async def test_form_fields_can_be_set_by_name(lab):
+    session, tools = lab
+
+    assert not (await tools.set_form_field({"cell_id": "c02", "name": "LIMIT", "value": 8})).is_error
+    assert session.notebook.get("c02").source == "LIMIT = 8  # @param"
+    assert (await tools.set_form_field({"cell_id": "c02", "name": "LIMIT", "value": "lots"})).is_error
+
+
+async def test_refusals_come_back_as_tool_errors_not_exceptions(lab):
+    _, tools = lab
+
+    locked = await tools.edit_cell({"cell_id": "c01", "source": "new instructions"})
+    unknown = await tools.read_cells({"cell_ids": ["c99"]})
+
+    assert locked.is_error and "instruction" in locked.text
+    assert unknown.is_error
+
+
+async def test_run_cells_reports_each_cell_and_stops_at_a_failure(lab):
+    session, tools = lab
+    session.set_source("c02", "fail", "participant")
+
+    result = await tools.run_cells({"cell_ids": ["c04", "c02", "c03"]})
+
+    assert result.is_error
+    assert "### c04: ok\none" in result.text
+    assert "### c02: failed\nBoom: failed" in result.text
+    assert "c03" not in result.text
+    assert session.notebook.get("c04").run_by == "assistant"
+
+
+async def test_a_cell_that_runs_too_long_is_interrupted(lab):
+    session, tools = lab
+    session.set_source("c04", "wait", "participant")
+
+    result = await tools.run_cells({"cell_ids": ["c04"], "timeout_seconds": 0})
+    session.kernel.gate.set()
+
+    assert result.is_error and "interrupted" in result.text
+    assert session.kernel.interrupted == 1
+
+
+async def test_inserted_cells_await_review_and_scratch_cells_can_be_removed(lab):
+    session, tools = lab
+
+    inserted = await tools.insert_cell({"source": "print scratch", "after_cell_id": "c02"})
+    cell_id = inserted.text.split()[1].rstrip(".")
+    assert session.notebook.get(cell_id).review_baseline == ""
+
+    await tools.delete_cell({"cell_id": cell_id})
+    assert cell_id not in [cell.id for cell in session.notebook.cells]

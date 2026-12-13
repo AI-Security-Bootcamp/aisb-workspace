@@ -19,9 +19,16 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from ..assistant.agent import Assistant
 from ..core.session import LabSession
 from .auth import TokenAuth
-from .operations import Operation, OperationError, as_operation_error, session_operations
+from .operations import (
+    Operation,
+    OperationError,
+    as_operation_error,
+    assistant_operations,
+    session_operations,
+)
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +41,9 @@ _NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>AISB Workspace<
 <p>Run <code>npm install && npm run build</code> in the <code>ui/</code> folder, then reload.</p>"""
 
 
-def create_app(session: LabSession, token: str, static_dir: Path = STATIC_DIR) -> FastAPI:
+def create_app(
+    session: LabSession, token: str, assistant: Assistant | None = None, static_dir: Path = STATIC_DIR
+) -> FastAPI:
     background: set[asyncio.Task[Any]] = set()
     tab_numbers = itertools.count(1)
 
@@ -46,12 +55,16 @@ def create_app(session: LabSession, token: str, static_dir: Path = STATIC_DIR) -
         task.add_done_callback(background.discard)
 
     operations: dict[str, Operation] = session_operations(session, spawn)
+    if assistant:
+        operations |= assistant_operations(assistant, spawn)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # The page should load at once; the kernel takes a few seconds to start.
         spawn(session.start())
         yield
+        if assistant:
+            await assistant.close()
         await session.close()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -70,7 +83,9 @@ def create_app(session: LabSession, token: str, static_dir: Path = STATIC_DIR) -
                 await socket.send_json(await outbox.get())
 
         sender = asyncio.create_task(send_events())
-        outbox.put_nowait({"type": "init", "tab": tab, **session.snapshot()})
+        # `assistant` is null when Workspace runs without one.
+        assistant_state = assistant.snapshot() if assistant else None
+        outbox.put_nowait({"type": "init", "tab": tab, **session.snapshot(), "assistant": assistant_state})
         try:
             while True:
                 message = await socket.receive_json()

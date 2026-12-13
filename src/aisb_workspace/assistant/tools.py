@@ -1,0 +1,317 @@
+"""The notebook tools: how the assistant sees and changes the live lab.
+
+Each tool acts on the `LabSession` as the "assistant" actor, so what the
+assistant does appears in the participant's browser as it happens, marked as
+the assistant's and open to review and undo.
+
+The tools are plain async methods that return a `ToolResult`; `agent.py` wraps
+them for the Claude Agent SDK. That keeps them testable without a model.
+"""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..core import outputs
+from ..core.document import Cell, UnknownCell
+from ..core.session import CellLocked, LabSession
+from ..labfile import FormError, parse_form
+
+DEFAULT_RUN_TIMEOUT = 120.0
+MAX_IMAGES = 4
+
+
+@dataclass
+class ToolResult:
+    text: str
+    # Plots the assistant should look at, as {"data": <base64>, "mime_type": ...}.
+    images: list[dict[str, str]] = field(default_factory=list)
+    is_error: bool = False
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    # JSON Schema of the arguments.
+    parameters: dict[str, Any]
+    handler: Callable[[dict[str, Any]], Awaitable[ToolResult]]
+
+
+def _schema(required: list[str], **properties: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": required}
+
+
+_CELL_ID = {"type": "string", "description": "A cell id, e.g. 'c03'."}
+
+
+class NotebookTools:
+    def __init__(self, session: LabSession):
+        self._session = session
+        # Cells the participant edited since the assistant last read them, so
+        # it re-reads instead of overwriting work it has not seen.
+        self.changed_by_participant: set[str] = set()
+        session.subscribe(self._watch)
+
+    def close(self) -> None:
+        self._session.unsubscribe(self._watch)
+
+    def _watch(self, event: dict[str, Any]) -> None:
+        if event["type"] == "cell_source" and event["actor"] == "participant":
+            self.changed_by_participant.add(event["id"])
+
+    def specs(self) -> list[ToolSpec]:
+        return [
+            ToolSpec(
+                "list_cells",
+                "List every cell of the lab in order: id, type, title or exercise name, whether it has run "
+                "and how that went, and its first line. Start here to get your bearings.",
+                _schema([]),
+                self.list_cells,
+            ),
+            ToolSpec(
+                "read_cells",
+                "Read the full source of cells, and the outputs of code cells that have run (plots come as "
+                "images). Omit cell_ids to read the whole lab.",
+                _schema(
+                    [],
+                    cell_ids={"type": "array", "items": _CELL_ID},
+                    include_outputs={"type": "boolean", "description": "Default true."},
+                ),
+                self.read_cells,
+            ),
+            ToolSpec(
+                "edit_cell",
+                "Replace the entire source of a cell. For a small change to a long cell, prefer "
+                "replace_in_cell.",
+                _schema(["cell_id", "source"], cell_id=_CELL_ID, source={"type": "string"}),
+                self.edit_cell,
+            ),
+            ToolSpec(
+                "replace_in_cell",
+                "Replace one exact occurrence of old_text with new_text in a cell. old_text must occur "
+                "exactly once; include enough surrounding text to make it unique.",
+                _schema(
+                    ["cell_id", "old_text", "new_text"],
+                    cell_id=_CELL_ID,
+                    old_text={"type": "string"},
+                    new_text={"type": "string"},
+                ),
+                self.replace_in_cell,
+            ),
+            ToolSpec(
+                "set_form_field",
+                "Set one input of a form cell (a cell whose inputs are shown as form fields, listed by "
+                "read_cells). Use it for prompts and settings instead of editing the cell's code.",
+                _schema(
+                    ["cell_id", "name", "value"],
+                    cell_id=_CELL_ID,
+                    name={"type": "string", "description": "The field's variable name."},
+                    value={"description": "The new value: text, a number or a boolean, matching the field."},
+                ),
+                self.set_form_field,
+            ),
+            ToolSpec(
+                "insert_cell",
+                "Insert a new cell after after_cell_id, or at the end of the lab if that is omitted. "
+                "Returns the new cell's id.",
+                _schema(
+                    ["source"],
+                    source={"type": "string"},
+                    cell_type={
+                        "type": "string",
+                        "enum": ["code", "markdown"],
+                        "description": "Default code.",
+                    },
+                    after_cell_id=_CELL_ID,
+                ),
+                self.insert_cell,
+            ),
+            ToolSpec(
+                "delete_cell",
+                "Delete a cell. Instruction cells cannot be deleted.",
+                _schema(["cell_id"], cell_id=_CELL_ID),
+                self.delete_cell,
+            ),
+            ToolSpec(
+                "run_cells",
+                "Run code cells in the lab's kernel, in the order given, and return their outputs (text, "
+                "tracebacks, plots as images). Stops at the first cell that fails. Kernel state persists "
+                "between runs: re-run a cell after editing it, before the cells that use it. Some lab cells "
+                "take minutes (model calls, evaluations); raise timeout_seconds for those.",
+                _schema(
+                    ["cell_ids"],
+                    cell_ids={"type": "array", "items": _CELL_ID},
+                    timeout_seconds={
+                        "type": "number",
+                        "description": f"Per cell. Default {DEFAULT_RUN_TIMEOUT:g}.",
+                    },
+                ),
+                self.run_cells,
+            ),
+            ToolSpec(
+                "restart_kernel",
+                "Restart the Python kernel, discarding all variables and outputs. Use it to check that the "
+                "lab runs from a clean state, or to recover a stuck kernel.",
+                _schema([]),
+                self.restart_kernel,
+            ),
+        ]
+
+    # ---- looking ----
+
+    async def list_cells(self, arguments: dict[str, Any]) -> ToolResult:
+        rows = []
+        for position, cell in enumerate(self._session.notebook.cells, start=1):
+            first_line = next((line for line in cell.source.split("\n") if line.strip()), "")
+            line_count = cell.source.count("\n") + 1
+            tags = ", ".join(self._tags(cell))
+            rows.append(f"{position:>2}. {cell.id} [{tags}] ({line_count} lines) {first_line[:80]}")
+        return ToolResult("\n".join(rows) or "The lab has no cells.")
+
+    async def read_cells(self, arguments: dict[str, Any]) -> ToolResult:
+        ids = arguments.get("cell_ids") or [cell.id for cell in self._session.notebook.cells]
+        include_outputs = arguments.get("include_outputs", True)
+        try:
+            cells = [self._session.notebook.get(cell_id) for cell_id in ids]
+        except UnknownCell as error:
+            return _error(error)
+        self.changed_by_participant.difference_update(ids)  # seen now
+        images = (
+            [image for cell in cells for image in outputs.images(cell.outputs)] if include_outputs else []
+        )
+        return ToolResult(
+            "\n\n".join(self._describe(cell, include_outputs) for cell in cells), images[:MAX_IMAGES]
+        )
+
+    def _tags(self, cell: Cell) -> list[str]:
+        tags: list[str] = [cell.cell_type]
+        if cell.title:
+            tags.append(f'"{cell.title}"')
+        if cell.exercise:
+            tags.append(f"exercise={cell.exercise}")
+        if cell.locked:
+            tags.append("instructions")
+        if cell.cell_type == "code":
+            if cell.run_ok is None and cell.status == "idle":
+                tags.append("not run")
+            elif cell.status != "idle":
+                tags.append(cell.status)
+            elif not cell.run_ok:
+                tags.append("FAILED")
+            else:
+                tags.append("ran" if cell.is_up_to_date else "edited since it ran")
+        if cell.id in self.changed_by_participant:
+            tags.append("changed by the participant since you last read it")
+        return tags
+
+    def _describe(self, cell: Cell, include_outputs: bool) -> str:
+        """One cell as Markdown: a heading, the source, its form fields and its outputs."""
+        fence = "python" if cell.cell_type == "code" else "markdown"
+        block = f"### {cell.id} [{', '.join(self._tags(cell))}]\n```{fence}\n{cell.source}\n```"
+        form = parse_form(cell.source) if cell.cell_type == "code" else None
+        if form:
+            fields = ", ".join(f"{f.name} ({f.type})" for f in form.fields)
+            block += f"\nShown to the participant as a form with the fields: {fields}"
+        if include_outputs and cell.outputs:
+            block += f"\nOutput:\n```\n{outputs.as_text(cell.outputs)}\n```"
+        return block
+
+    # ---- changing ----
+
+    async def edit_cell(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            cell = self._session.set_source(arguments["cell_id"], arguments["source"], "assistant")
+        except (UnknownCell, CellLocked) as error:
+            return _error(error)
+        return ToolResult(f"Updated {cell.id}." + await self._lint_report(cell.id))
+
+    async def replace_in_cell(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            cell = self._session.notebook.get(arguments["cell_id"])
+            occurrences = cell.source.count(arguments["old_text"])
+            if occurrences != 1:
+                return ToolResult(
+                    f"old_text occurs {occurrences} times in {cell.id}; it must occur once.", is_error=True
+                )
+            updated = cell.source.replace(arguments["old_text"], arguments["new_text"])
+            self._session.set_source(cell.id, updated, "assistant")
+        except (UnknownCell, CellLocked) as error:
+            return _error(error)
+        return ToolResult(f"Updated {cell.id}." + await self._lint_report(cell.id))
+
+    async def set_form_field(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            cell = self._session.set_form_field(
+                arguments["cell_id"], arguments["name"], arguments["value"], "assistant"
+            )
+        except (UnknownCell, CellLocked, FormError) as error:
+            return _error(error)
+        return ToolResult(f"Set {arguments['name']} in {cell.id}.")
+
+    async def insert_cell(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            cell = self._session.insert_cell(
+                arguments["source"],
+                arguments.get("cell_type", "code"),
+                arguments.get("after_cell_id") or None,
+                "assistant",
+            )
+        except UnknownCell as error:
+            return _error(error)
+        return ToolResult(f"Inserted {cell.id}." + await self._lint_report(cell.id))
+
+    async def delete_cell(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            self._session.delete_cell(arguments["cell_id"])
+        except (UnknownCell, CellLocked) as error:
+            return _error(error)
+        return ToolResult(f"Deleted {arguments['cell_id']}.")
+
+    async def _lint_report(self, cell_id: str) -> str:
+        """Tell the assistant about typos right after an edit, before it runs anything."""
+        findings = (await self._session.lint_now()).get(cell_id, [])
+        if not findings:
+            return ""
+        lines = [
+            f"  line {finding['line'] + 1}: {finding['message']} ({finding['code']})" for finding in findings
+        ]
+        return "\nLinter findings in this cell:\n" + "\n".join(lines)
+
+    # ---- running ----
+
+    async def run_cells(self, arguments: dict[str, Any]) -> ToolResult:
+        timeout = float(arguments.get("timeout_seconds", DEFAULT_RUN_TIMEOUT))
+        reports: list[str] = []
+        images: list[dict[str, str]] = []
+        failed = False
+        for cell_id in arguments["cell_ids"]:
+            try:
+                cell = self._session.notebook.get(cell_id)
+            except UnknownCell as error:
+                return _error(error)
+            if cell.cell_type != "code":
+                continue
+            try:
+                ok = await asyncio.wait_for(self._session.run_cells([cell_id], "assistant"), timeout)
+                status = "ok" if ok else "failed"
+            except TimeoutError:
+                await self._session.interrupt()
+                status = f"still running after {timeout:g}s, so it was interrupted"
+            reports.append(f"### {cell_id}: {status}\n{outputs.as_text(cell.outputs) or '(no output)'}")
+            images.extend(outputs.images(cell.outputs))
+            if status != "ok":
+                failed = True
+                break
+        return ToolResult(
+            "\n\n".join(reports) or "No code cells to run.", images[:MAX_IMAGES], is_error=failed
+        )
+
+    async def restart_kernel(self, arguments: dict[str, Any]) -> ToolResult:
+        await self._session.restart_kernel()
+        return ToolResult("Kernel restarted. No cell has run in the new kernel.")
+
+
+def _error(error: Exception) -> ToolResult:
+    return ToolResult(str(error), is_error=True)

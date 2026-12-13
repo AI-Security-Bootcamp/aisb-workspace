@@ -43,6 +43,9 @@ edit), so a tab that has its reply has also seen those events.
 | `complete` | `code`, `cursor` | `matches`, `types`, `start`, `end` |
 | `inspect` | `code`, `cursor` | `found`, `text` |
 | `read_file` | `path` (relative to the lab's folder, or absolute) | `name`, `text` |
+| `chat` | `text`, `focused` (the cell the participant is looking at, optional) | |
+| `assistant_interrupt` | | |
+| `assistant_reset` | | |
 
 Runs, restarts and interrupts return at once; their progress arrives as events.
 
@@ -55,7 +58,7 @@ Every event has a `type`.
 
 | Type | Fields | Sent when |
 |---|---|---|
-| `init` | `tab`, and everything in `notebook` below | A tab connects. `tab` identifies it. |
+| `init` | `tab`, `assistant`, and everything in `notebook` below | A tab connects. `tab` identifies it. `assistant` is `{chat, running, model}`, or `null` when Workspace runs without an assistant. |
 | `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_cell` | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
 | `cell_source` | `id`, `source`, `review_baseline`, `form`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
 | `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by` | A cell was queued, started or finished. |
@@ -65,6 +68,10 @@ Every event has a `type`.
 | `diagnostics` | `diagnostics`: cell id → findings | Lint findings changed. |
 | `saved` | | The lab file was written. |
 | `reply` | `req`, reply fields or `error` | An operation with `req` finished. |
+| `chat_item` | `item` | A chat item was added or changed; replace the item with the same `id`. |
+| `chat_delta` | `id`, `text` | More text for the assistant message being written. |
+| `assistant_state` | `running` | The assistant started or finished working. |
+| `chat_reset` | | The conversation was cleared. |
 
 ### Cells
 
@@ -84,6 +91,21 @@ A cell in `cells`:
 | `execution_count`, `run_by` | Of the last run. |
 | `executed_source` | The source that last ran in this kernel; `null` if the cell has not run. Differs from `source` once the cell is edited. |
 | `run_ok` | Whether that run finished without error; `null` while running or if not run. |
+
+### Chat items
+
+Every item has an `id` and a `kind`:
+
+| Kind | Fields |
+|---|---|
+| `user` | `text`, `cell` (the focused cell, or null) |
+| `assistant` | `text`, `streaming` (true while it is being written) |
+| `tool` | `name`, `input`, `status` (`running`, `ok`, `error`, `cancelled`), `result` (text, once finished) |
+| `error` | `text` |
+| `turn_end` | `duration_ms`, `cost_usd`, `interrupted` |
+
+Notebook tools appear with their short names (`run_cells`, `edit_cell`, …);
+Claude Code's own tools keep theirs (`Read`, `Bash`, `WebFetch`, …).
 
 ### Output changes
 
