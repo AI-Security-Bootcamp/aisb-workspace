@@ -13,17 +13,19 @@ import {
   closeCompletion,
   completionKeymap,
 } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, simplifySelection } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
-import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state";
-import { drawSelection, EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
+import { Annotation, EditorState, type Extension, Prec, Transaction } from "@codemirror/state";
+import { highlightSelectionMatches, selectNextOccurrence } from "@codemirror/search";
+import { drawSelection, EditorView, keymap, lineNumbers, placeholder, rectangularSelection } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import type { Diagnostic } from "../protocol";
 import { showDiagnostics } from "./diagnostics";
 import { type KernelHelp, kernelCompletion, kernelHoverDocs } from "./kernelHelp";
+import { signatureHelp } from "./signatureHelp";
 import { changedRange } from "./textChange";
 import { viewSourceOnClick } from "./viewSource";
 
@@ -48,6 +50,23 @@ interface CodeEditorProps {
 const fromOutside = Annotation.define<boolean>();
 
 const NO_DIAGNOSTICS: readonly Diagnostic[] = [];
+
+/**
+ * Several cursors at once, with VS Code's gestures: Alt+click adds a cursor,
+ * Alt+Shift+drag selects a column, Ctrl/Cmd+D adds the next occurrence of the
+ * selection, and Escape goes back to one cursor. (Ctrl/Cmd+click, CodeMirror's
+ * own gesture, opens a name's definition instead: see viewSource.ts.)
+ */
+const multipleCursors: Extension = [
+  EditorState.allowMultipleSelections.of(true),
+  EditorView.clickAddsSelectionRange.of((event) => event.altKey && !event.shiftKey),
+  rectangularSelection({ eventFilter: (event) => event.altKey && event.shiftKey }),
+  keymap.of([{ key: "Mod-d", run: selectNextOccurrence, preventDefault: true }]),
+  // Before the cell's own Escape (leave the editor): first back to one cursor.
+  Prec.highest(
+    keymap.of([{ key: "Escape", run: (view) => view.state.selection.ranges.length > 1 && simplifySelection(view) }]),
+  ),
+];
 
 export function CodeEditor(props: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
@@ -88,7 +107,10 @@ export function CodeEditor(props: CodeEditorProps) {
             python(),
             autocompletion({ override: [kernelCompletion(getKernelHelp)] }),
             kernelHoverDocs(getKernelHelp),
+            signatureHelp(() => latest.current.kernelHelp?.signature),
             viewSourceOnClick(() => latest.current.kernelHelp?.viewSource),
+            // Like VS Code: other uses of the name under the cursor are marked too.
+            highlightSelectionMatches({ highlightWordAroundCursor: true, minSelectionLength: 2 }),
           ]
         : [markdown(), EditorView.lineWrapping];
 
@@ -97,6 +119,7 @@ export function CodeEditor(props: CodeEditorProps) {
       state: EditorState.create({
         doc: initial.value,
         extensions: [
+          multipleCursors,
           cellKeys,
           history(),
           drawSelection(),

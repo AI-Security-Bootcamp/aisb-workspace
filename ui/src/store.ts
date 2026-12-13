@@ -357,7 +357,6 @@ function inputRequest(event: InputRequestEvent): InputRequest {
   return { cellId: event.id, prompt: event.prompt, password: event.password };
 }
 
-/** Replace the notebook with the server's snapshot (which arrived at `at`), keeping what is local to this tab. */
 /** Whether `path` is a different lab from the one this tab shows (none counts as different). */
 export function isAnotherLab(state: WorkspaceState, path: string): boolean {
   return !state.labOpen || state.path !== path;
@@ -371,6 +370,7 @@ function freshState(state: WorkspaceState): WorkspaceState {
   return { ...initialState, connection: state.connection, clockSkew: state.clockSkew };
 }
 
+/** Replace the notebook with the server's snapshot (which arrived at `at`), keeping what is local to this tab. */
 function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: number): WorkspaceState {
   const previous = new Map(state.cells.map((cell) => [cell.id, cell]));
   let nextOutputKey = state.nextOutputKey;

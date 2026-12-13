@@ -35,6 +35,7 @@ from .history import History
 from .kernel import Kernel, KernelError
 from .lint import Diagnostics, lint
 from .runner import CellRunner, KernelState, RunResult
+from .static_help import StaticHelp
 from .widgets import WidgetRelay
 
 log = logging.getLogger(__name__)
@@ -78,6 +79,7 @@ class LabSession:
         delays: Delays | None = None,
         linter: Linter = lint,
         authoring: bool = False,
+        static_help: StaticHelp | None = None,
     ):
         self.notebook = notebook
         self.kernel = kernel
@@ -102,7 +104,7 @@ class LabSession:
 
         self.kernel_state = KernelState(self.broadcast)
         self.widgets = WidgetRelay(kernel, self.broadcast)
-        self.editor = EditorHelp(kernel, self.kernel_state)
+        self.editor = EditorHelp(kernel, self.kernel_state, static_help, self._code_cells_above)
         self._runner = CellRunner(
             notebook,
             kernel,
@@ -165,6 +167,7 @@ class LabSession:
 
     async def close(self) -> None:
         await self.settle()
+        self.editor.close()
         await self.kernel.shutdown()
 
     async def settle(self) -> None:
@@ -183,6 +186,16 @@ class LabSession:
     @property
     def kernel_message(self) -> str:
         return self.kernel_state.message
+
+    def _code_cells_above(self, cell_id: str | None) -> list[str]:
+        """The code cells above `cell_id` (all of them if it is not a cell), for the editor's static help."""
+        sources = []
+        for cell in self.notebook.cells:
+            if cell.id == cell_id:
+                break
+            if cell.cell_type == "code":
+                sources.append(cell.source)
+        return sources
 
     # ---- observers ----
 

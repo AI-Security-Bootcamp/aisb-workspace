@@ -415,6 +415,20 @@ export interface LabEntry {
   title: string | null;
 }
 
+export interface SignatureReply {
+  /** The signatures of the call the cursor is in (several for an overloaded function); empty outside a call. */
+  signatures: {
+    /** The whole signature, e.g. `tool(x: int, flag: bool=False) -> int`. */
+    label: string;
+    /** Each parameter as it appears in `label`. */
+    params: string[];
+    /** The parameter the cursor is at; null past the last one. */
+    active: number | null;
+    /** The first paragraph of the function's documentation. */
+    doc: string;
+  }[];
+}
+
 /** Each operation's fields and the fields of its reply. */
 export interface Operations {
   set_source: { fields: { id: string; source: string }; reply: NoReply };
@@ -438,9 +452,11 @@ export interface Operations {
   interrupt: { fields: NoFields; reply: NoReply };
   restart: { fields: NoFields; reply: NoReply };
   input_reply: { fields: { value: string }; reply: NoReply };
-  complete: { fields: { code: string; cursor: number }; reply: CompletionReply };
-  inspect: { fields: { code: string; cursor: number }; reply: InspectReply };
-  locate: { fields: { code: string; cursor: number }; reply: LocateReply };
+  /** `id`: the cell being edited, whose cells above help answer from the code while Python cannot. */
+  complete: { fields: { code: string; cursor: number; id?: string }; reply: CompletionReply };
+  inspect: { fields: { code: string; cursor: number; id?: string }; reply: InspectReply };
+  locate: { fields: { code: string; cursor: number; id?: string }; reply: LocateReply };
+  signature: { fields: { code: string; cursor: number; id?: string }; reply: SignatureReply };
   /** A comm message for the kernel; `buffers` are base64. */
   comm: {
     fields: { msg_type: CommEvent["msg_type"]; content: CommEvent["content"]; buffers: string[] };

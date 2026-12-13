@@ -41,9 +41,10 @@ edit), so a tab that has its reply has also seen those events.
 | `interrupt` | | |
 | `restart` | | |
 | `input_reply` | `value` | |
-| `complete` | `code`, `cursor` | `matches`, `types`, `start`, `end` |
-| `inspect` | `code`, `cursor` | `found`, `text` |
-| `locate` | `code`, `cursor` | `path`, `line` of the definition of the name under the cursor; empty if it is not in a file |
+| `complete` | `code`, `cursor`, `id` (optional) | `matches`, `types`, `start`, `end` |
+| `inspect` | `code`, `cursor`, `id` (optional) | `found`, `text` |
+| `locate` | `code`, `cursor`, `id` (optional) | `path`, `line` of the definition of the name under the cursor; empty if it is not in a file |
+| `signature` | `code`, `cursor`, `id` (optional) | `signatures`: `{label, params, active, doc}` for the call the cursor is in (`active`: the parameter it is at, or null past the last); empty outside a call |
 | `comm` | `msg_type` (`comm_open`, `comm_msg` or `comm_close`), `content`, `buffers` (base64 strings) | |
 | `open_widgets` | | `widgets`: a `comm_open` event for every open widget, carrying its current state |
 | `read_file` | `path` (relative to the lab's folder, or absolute) | `name`, `text` |
@@ -60,7 +61,10 @@ that is already open changes nothing.
 
 Runs, restarts and interrupts return at once; their progress arrives as events.
 `interrupt` stops the running cell and drops every run that is still waiting its turn.
-`complete`, `inspect` and `locate` answer "nothing" immediately while the kernel is busy.
+`complete`, `inspect` and `locate` are answered by the live kernel when it is idle and
+knows the name. Otherwise they, and always `signature`, are answered by reading the code
+(jedi, in the lab's Python environment), so they work while a cell runs and for code that
+has not been run. `id` names the cell being edited: the code cells above it are read too.
 
 Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
 `kernel_unavailable`, `lab_not_found` (not a lab file inside the repository),

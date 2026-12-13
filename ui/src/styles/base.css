@@ -429,3 +429,38 @@ button:disabled {
 .lab-picker .lab:hover {
   background: var(--sunken);
 }
+
+/* ---- signature help: the parameters of the call being typed ---- */
+
+.signature-help {
+  max-width: min(560px, 80vw);
+  padding: 6px 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.signature-label {
+  font-family: var(--mono);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.signature-label strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.signature-doc {
+  margin-top: 3px;
+  color: var(--muted);
+}
+
+/* Other uses of the name under the cursor, in the editor being typed in only: in
+   the others the cursor is wherever it was left, and marks there would be noise. */
+.cm-editor .cm-selectionMatch {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.cm-editor:not(.cm-focused) .cm-selectionMatch {
+  background: none;
+}
