@@ -20,6 +20,9 @@ export const JupyterOutput = memo(function JupyterOutput({ output }: { output: S
       })
       .catch((error: unknown) => {
         console.error("Could not draw an output", error);
+        // Start afresh next time: a renderer that failed may be in no state to draw the next version.
+        renderer.current?.dispose();
+        renderer.current = null;
         if (host.current) host.current.textContent = "This output could not be drawn.";
       });
   }, [output]);

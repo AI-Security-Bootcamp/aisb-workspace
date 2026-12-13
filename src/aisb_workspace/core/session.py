@@ -15,7 +15,15 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ..labfile import CellType, FieldValue, parse_form, parse_lab, serialize_lab, set_field_value
+from ..labfile import (
+    CellType,
+    FieldValue,
+    is_broken_form,
+    parse_form,
+    parse_lab,
+    serialize_lab,
+    set_field_value,
+)
 from ..labfile.solutions import replace_definition
 from . import outputs
 from .clock import Clock, SystemClock
@@ -544,6 +552,7 @@ class LabSession:
                 "source": cell.source,
                 "review_baseline": cell.review_baseline,
                 "form": form.to_json() if form else None,
+                "form_broken": cell.cell_type == "code" and is_broken_form(cell.source),
                 "actor": actor,
                 "origin": origin,
                 "can_undo": self._history.can_undo,

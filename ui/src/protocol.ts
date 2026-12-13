@@ -95,6 +95,8 @@ export interface Cell {
   /** The assistant created this cell and it awaits review: reverting removes the cell. */
   added_by_assistant: boolean;
   form: Form | null;
+  /** The cell has form fields but its code does not parse just now, which is why `form` is null. */
+  form_broken: boolean;
   has_solution: boolean;
   /** The cell can be reset to how it was handed out (`reset_cell`). */
   has_original: boolean;
@@ -240,6 +242,7 @@ export interface CellSourceEvent {
   source: string;
   review_baseline: string | null;
   form: Form | null;
+  form_broken: boolean;
   actor: Actor;
   /** The tab that made the edit, if a tab did. */
   origin: string | null;

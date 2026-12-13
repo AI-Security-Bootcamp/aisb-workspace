@@ -2,12 +2,14 @@
 // participant can do to it.
 //
 // `Workspace` joins the connection to the store. Typing is shown at once and
-// sent a moment later, so a burst of keystrokes is one message; every other
-// operation first sends whatever typing is still waiting, so the server always
-// acts on what is on screen.
+// sent a moment later, so a burst of keystrokes is one message (editSync.ts
+// holds those rules); every other operation first sends whatever typing is
+// still waiting, so the server always acts on what is on screen.
 
 import { clockSkew } from "./clock";
-import { Connection, OperationError, serverUrl } from "./connection";
+import { Connection, serverUrl } from "./connection";
+import { EditSync, type EditTarget } from "./editSync";
+import { toCharacterOffset, toUnitOffset } from "./editor/offsets";
 import type {
   CellType,
   CompletionReply,
@@ -26,22 +28,12 @@ import { connectWidgets, widgetManager } from "./widgets/lazy";
 /** How long to wait after the last keystroke before sending an edit. */
 const TYPING_DELAY_MS = 250;
 
-/** An edit waiting to be sent: a cell's source (`field: null`) or one of its form fields. */
-interface PendingEdit {
-  id: string;
-  field: string | null;
-  timer: number;
-}
-
-const editKey = (id: string, field: string | null) => (field === null ? id : `${id}\n${field}`);
-
 export class Workspace {
   private state = initialState;
   private readonly listeners = new Set<() => void>();
   private readonly connection: Connection;
-  private readonly pendingEdits = new Map<string, PendingEdit>();
-  /** Edits sent and not yet answered, counted per source or field. */
-  private readonly unanswered = new Map<string, number>();
+  /** Sends what is typed, a moment after it was typed. */
+  private readonly edits: EditSync;
   /** Counts connections, so an answer that belongs to an earlier one can be told apart. */
   private connectionNumber = 0;
 
@@ -53,6 +45,23 @@ export class Workspace {
       (event) => this.receive(event),
       (status) => this.dispatch({ type: "connection", status }),
     );
+    this.edits = new EditSync({
+      isConnected: () => this.connection.isOpen,
+      unconfirmedValue: (id, field) => {
+        const cell = this.cell(id);
+        if (cell === undefined) return undefined;
+        if (field === null) return cell.unconfirmedSource ? cell.source : undefined;
+        return cell.unconfirmedFields[field];
+      },
+      send: (id, field, value) => {
+        if (field !== null) return this.connection.request("set_form_field", { id, name: field, value });
+        const source = String(value);
+        this.dispatch({ type: "source_sent", id, source });
+        return this.connection.request("set_source", { id, source });
+      },
+      confirmed: (id, field) => this.dispatch({ type: "confirmed", id, field }),
+      failed: (error) => this.report(error),
+    });
     this.comms = new CommHub(
       (msgType, content, buffers) => void this.connection.send("comm", { msg_type: msgType, content, buffers }),
       () => void widgetManager(),
@@ -73,21 +82,21 @@ export class Workspace {
 
   editSource(id: string, source: string): void {
     // A form field changed just before must reach the server first: both rewrite the source.
-    this.flushWhere((edit) => edit.id === id && edit.field !== null);
+    this.edits.flush((edit) => edit.id === id && edit.field !== null);
     this.dispatch({ type: "local_source", id, source });
-    this.schedule(id, null, TYPING_DELAY_MS);
+    this.edits.schedule(id, null, TYPING_DELAY_MS);
   }
 
   /** Change a form field. Text is sent after a pause in typing; choices are sent at once. */
   setFormField(id: string, name: string, value: FieldValue, timing: "typing" | "now" = "now"): void {
-    this.flushWhere((edit) => edit.id === id && edit.field === null);
+    this.edits.flush((edit) => edit.id === id && edit.field === null);
     this.dispatch({ type: "local_field", id, name, value });
-    this.schedule(id, name, timing === "typing" ? TYPING_DELAY_MS : 0);
+    this.edits.schedule(id, name, timing === "typing" ? TYPING_DELAY_MS : 0);
   }
 
   /** Send every edit that is still waiting for a pause in typing. */
   flushEdits(): void {
-    this.flushWhere(() => true);
+    this.edits.flush();
   }
 
   /** Add a cell below `after`, or at the top if `after` is null. Resolves to the new cell's id. */
@@ -137,16 +146,25 @@ export class Workspace {
     void this.perform("restart", {});
   }
 
-  answerInput(value: string): void {
-    this.dispatch({ type: "input_answered" });
-    void this.perform("input_reply", { value });
+  /**
+   * Answer the `input()` call that is waiting. Resolves to whether the answer
+   * got through: only then is the question closed (the server also tells every tab).
+   */
+  async answerInput(value: string): Promise<boolean> {
+    const sent = (await this.perform("input_reply", { value })) !== null;
+    if (sent) this.dispatch({ type: "input_answered" });
+    return sent;
   }
 
   // ---- the assistant ----
 
-  /** Send a message to the assistant. `focused` is the cell the participant is asking about, if any. */
-  chat(text: string, focused: string | null): void {
-    void this.perform("chat", focused === null ? { text } : { text, focused });
+  /**
+   * Send a message to the assistant. `focused` is the cell the participant is
+   * asking about, if any. Resolves to whether the server took the message, so
+   * that the box it was written in knows whether to keep it.
+   */
+  async chat(text: string, focused: string | null): Promise<boolean> {
+    return (await this.perform("chat", focused === null ? { text } : { text, focused })) !== null;
   }
 
   /** Stop the assistant's current turn. */
@@ -186,18 +204,30 @@ export class Workspace {
 
   // ---- editor help and files ----
 
+  // The editor counts positions in UTF-16 units and the kernel in characters
+  // (see editor/offsets.ts): these three convert on the way out and back.
+
   /** Completions from the live kernel; null if it cannot answer now. */
-  complete(code: string, cursor: number): Promise<CompletionReply | null> {
-    return this.connection.request("complete", { code, cursor }).catch(() => null);
+  async complete(code: string, cursor: number): Promise<CompletionReply | null> {
+    const fields = { code, cursor: toCharacterOffset(code, cursor) };
+    const reply = await this.connection.request("complete", fields).catch(() => null);
+    if (reply === null) return null;
+    return {
+      ...reply,
+      start: reply.start === undefined ? undefined : toUnitOffset(code, reply.start),
+      end: reply.end === undefined ? undefined : toUnitOffset(code, reply.end),
+    };
   }
 
   inspect(code: string, cursor: number): Promise<InspectReply | null> {
-    return this.connection.request("inspect", { code, cursor }).catch(() => null);
+    const fields = { code, cursor: toCharacterOffset(code, cursor) };
+    return this.connection.request("inspect", fields).catch(() => null);
   }
 
   /** Where the name under the cursor is defined; `{}` if that is not in a file, null if the server cannot say now. */
   locate(code: string, cursor: number): Promise<LocateReply | null> {
-    return this.connection.request("locate", { code, cursor }).catch(() => null);
+    const fields = { code, cursor: toCharacterOffset(code, cursor) };
+    return this.connection.request("locate", fields).catch(() => null);
   }
 
   /** Rejects with the server's explanation if the file cannot be shown. */
@@ -278,73 +308,14 @@ export class Workspace {
     this.dispatch({ type: "notice", notice: { kind: "error", message } });
   }
 
-  private flushWhere(matches: (edit: PendingEdit) => boolean): void {
-    for (const [key, edit] of [...this.pendingEdits]) {
-      if (!matches(edit)) continue;
-      window.clearTimeout(edit.timer);
-      this.pendingEdits.delete(key);
-      this.transmit(edit.id, edit.field);
-    }
-  }
-
-  private schedule(id: string, field: string | null, delay: number): void {
-    const key = editKey(id, field);
-    window.clearTimeout(this.pendingEdits.get(key)?.timer);
-    if (delay === 0) {
-      this.pendingEdits.delete(key);
-      this.transmit(id, field);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      this.pendingEdits.delete(key);
-      this.transmit(id, field);
-    }, delay);
-    this.pendingEdits.set(key, { id, field, timer });
-  }
-
-  /** Send the current value of an unconfirmed edit, and mark it confirmed once the server has answered. */
-  private transmit(id: string, field: string | null): void {
-    const cell = this.cell(id);
-    // Without a connection the edit stays unconfirmed, and is sent when the connection is back.
-    if (cell === undefined || !this.connection.isOpen) return;
-
-    let request: Promise<unknown>;
-    if (field === null) {
-      if (!cell.unconfirmedSource) return; // someone else's edit replaced it
-      request = this.connection.request("set_source", { id, source: cell.source });
-    } else {
-      if (!(field in cell.unconfirmedFields)) return;
-      request = this.connection.request("set_form_field", { id, name: field, value: cell.unconfirmedFields[field] });
-    }
-
-    const key = editKey(id, field);
-    const sentOn = this.connectionNumber;
-    this.unanswered.set(key, (this.unanswered.get(key) ?? 0) + 1);
-    const answered = () => {
-      if (sentOn !== this.connectionNumber) return; // the connection dropped; the edit was sent again
-      const left = (this.unanswered.get(key) ?? 1) - 1;
-      this.unanswered.set(key, left);
-      // The server's echoes of an edit arrive before its answer, so from here on
-      // what the server sends for this cell is at least as new as what was typed.
-      if (left === 0 && !this.pendingEdits.has(key)) this.dispatch({ type: "confirmed", id, field });
-    };
-    request.then(answered, (error: unknown) => {
-      // Not answered if the connection dropped: the edit stays unconfirmed and is sent again.
-      if (error instanceof OperationError && error.code === "disconnected") return;
-      this.report(error);
-      answered();
-    });
-  }
-
   /** After a reconnect: edits that never got through are sent again (the store kept only those still valid). */
   private resendUnconfirmedEdits(): void {
-    for (const edit of this.pendingEdits.values()) window.clearTimeout(edit.timer);
-    this.pendingEdits.clear();
-    this.unanswered.clear();
     this.connectionNumber += 1;
+    const unconfirmed: EditTarget[] = [];
     for (const cell of this.state.cells) {
-      if (cell.unconfirmedSource) this.transmit(cell.id, null);
-      for (const name of Object.keys(cell.unconfirmedFields)) this.transmit(cell.id, name);
+      if (cell.unconfirmedSource) unconfirmed.push({ id: cell.id, field: null });
+      for (const field of Object.keys(cell.unconfirmedFields)) unconfirmed.push({ id: cell.id, field });
     }
+    this.edits.reconnected(unconfirmed);
   }
 }

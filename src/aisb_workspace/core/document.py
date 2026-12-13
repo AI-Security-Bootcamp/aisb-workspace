@@ -8,7 +8,7 @@ are waiting for review. `LabSession` is the only code that changes it.
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from ..labfile import CellType, LabCell, LabFile, LabSettings, parse_form
+from ..labfile import CellType, LabCell, LabFile, LabSettings, is_broken_form, parse_form
 
 Actor = Literal["participant", "assistant"]
 RunStatus = Literal["idle", "queued", "running"]
@@ -76,6 +76,7 @@ class Cell:
             "review_baseline": self.review_baseline,
             "added_by_assistant": self.added_by_assistant,
             "form": form.to_json() if form else None,
+            "form_broken": self.cell_type == "code" and is_broken_form(self.source),
             "status": self.status,
             "outputs": self.outputs,
             "outputs_are_old": self.outputs_are_old,

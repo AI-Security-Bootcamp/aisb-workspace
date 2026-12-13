@@ -76,7 +76,7 @@ export function App() {
     return (cellId, question) => {
       setFocusedCell(cellId);
       showChat();
-      if (question) workspace.chat(question, cellId);
+      if (question) void workspace.chat(question, cellId);
       else setComposerFocus((count) => count + 1);
     };
   }, [hasAssistant, showChat, workspace]);
@@ -123,6 +123,7 @@ export function App() {
       content: (
         <ChatPanel
           assistant={state.assistant}
+          connected={state.connection === "open"}
           focusedCell={focusedCellStillThere}
           onClearFocusedCell={() => setFocusedCell(null)}
           focusRequest={composerFocus}

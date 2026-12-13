@@ -1,8 +1,8 @@
-import { type MouseEvent, useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { useWorkspace } from "../context";
 import { CodeEditor } from "../editor/CodeEditor";
 import { Markdown } from "../markdown/Markdown";
-import type { CellState } from "../store";
+import { awaitsReview, type CellState } from "../store";
 
 interface MarkdownCellProps {
   cell: CellState;
@@ -22,10 +22,18 @@ const DEFAULT_PLACEHOLDER = "Write here. Markdown formatting works.";
 export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
   const workspace = useWorkspace();
   const [editing, setEditing] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // Set when editing ended from the keyboard: the box then takes the focus the editor had.
+  const focusBox = useRef(false);
 
   useEffect(() => {
     if (focusRequest && !cell.locked) setEditing(true);
   }, [focusRequest, cell.locked]);
+
+  useEffect(() => {
+    if (!editing && focusBox.current) box.current?.focus();
+    focusBox.current = false;
+  }, [editing]);
 
   if (cell.locked) return <Markdown source={cell.source} />;
 
@@ -38,23 +46,33 @@ export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
       workspace.flushEdits();
       setEditing(false);
     };
+    const finishFromKeyboard = () => {
+      focusBox.current = true;
+      finish();
+    };
     return (
       <div
         className="answer-box editing"
         onBlur={(event) => {
+          const wrapper = event.currentTarget;
           // Focus moving within the editor (its own widgets) is not leaving it.
-          if (!event.currentTarget.contains(event.relatedTarget)) finish();
+          if (wrapper.contains(event.relatedTarget)) return;
+          // Nor is the editor being rebuilt, which takes focus away for an instant (React's
+          // StrictMode does that in development): see where focus is once things have settled.
+          window.setTimeout(() => {
+            if (wrapper.isConnected && !wrapper.contains(document.activeElement)) finish();
+          });
         }}
       >
         <CodeEditor
           value={cell.source}
           language="markdown"
-          label="Text cell (Markdown)"
+          label={`${caption} (Markdown)`}
           placeholder={placeholder}
           autoFocus
           onChange={(source) => workspace.editSource(cell.id, source)}
-          onRun={finish}
-          onEscape={finish}
+          onRun={finishFromKeyboard}
+          onEscape={finishFromKeyboard}
         />
         <div className="answer-hint">Markdown. Click outside or press Escape when done.</div>
       </div>
@@ -71,7 +89,10 @@ export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
   const empty = cell.source.trim() === "";
   return (
     <div
+      ref={box}
       className="answer-box"
+      // A group, so that a screen reader announces the box and still reads the text inside it.
+      role="group"
       tabIndex={0}
       title="Click to edit"
       aria-label={`${caption}. Press Enter to edit.`}
@@ -88,7 +109,8 @@ export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
       ) : (
         <>
           <div className="answer-caption">{caption}</div>
-          <Markdown source={cell.source} />
+          {/* Text the assistant wrote is not trusted with HTML until the participant has kept it. */}
+          <Markdown source={cell.source} untrusted={awaitsReview(cell)} />
         </>
       )}
     </div>

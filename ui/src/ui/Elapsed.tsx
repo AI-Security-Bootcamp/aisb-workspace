@@ -10,7 +10,8 @@ export function Elapsed({ since }: { since: number }) {
   return <>{formatDuration(Math.max(0, Math.round((now - since) / 1000)))}</>;
 }
 
-function formatDuration(seconds: number): string {
+/** A number of seconds as "12s" or "3m 05s". */
+export function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
 }

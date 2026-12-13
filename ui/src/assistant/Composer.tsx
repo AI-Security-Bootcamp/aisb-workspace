@@ -7,18 +7,21 @@ import { CellChip } from "./CellChip";
 interface ComposerProps {
   /** The assistant is working: it can be stopped, and a message sent now waits its turn. */
   running: boolean;
+  /** Whether a message can be sent right now: not while the connection is down. */
+  connected: boolean;
   /** The cell the next message will be about, if any. */
   focusedCell: string | null;
   onClearFocusedCell(): void;
   /** Move the cursor into the message box whenever this number changes (and is not 0). */
   focusRequest: number;
-  onSend(text: string): void;
+  /** Resolves to whether the message was sent. */
+  onSend(text: string): Promise<boolean>;
   onStop(): void;
 }
 
 /** Where the participant writes to the assistant. Enter sends; Shift+Enter starts a new line. */
 export function Composer(props: ComposerProps) {
-  const { running, focusedCell } = props;
+  const { running, connected, focusedCell } = props;
   const [draft, setDraft] = useState("");
   const box = useRef<HTMLDivElement>(null);
 
@@ -26,18 +29,21 @@ export function Composer(props: ComposerProps) {
     if (props.focusRequest) box.current?.querySelector("textarea")?.focus();
   }, [props.focusRequest]);
 
-  const send = () => {
+  const send = async () => {
     const text = draft.trim();
-    if (text === "") return;
-    props.onSend(text);
+    // Without a connection the message stays in the box, to be sent when the connection is back.
+    if (text === "" || !connected) return;
     setDraft("");
+    const sent = await props.onSend(text);
+    // It did not get through after all: give the text back, unless something new was typed meanwhile.
+    if (!sent) setDraft((current) => (current === "" ? text : current));
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
     // While an input method is composing a character, Enter belongs to it.
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      send();
+      void send();
     }
   };
 
@@ -73,10 +79,10 @@ export function Composer(props: ComposerProps) {
           <IconButton
             className="composer-button send"
             icon="send"
-            label="Send (Enter)"
+            label={connected ? "Send (Enter)" : "Not connected: your message is kept here"}
             size={15}
-            disabled={draft.trim() === ""}
-            onClick={send}
+            disabled={draft.trim() === "" || !connected}
+            onClick={() => void send()}
           />
         )}
       </div>

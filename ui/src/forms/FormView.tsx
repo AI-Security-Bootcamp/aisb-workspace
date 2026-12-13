@@ -1,7 +1,7 @@
 import { useWorkspace } from "../context";
 import { Markdown } from "../markdown/Markdown";
 import type { Form } from "../protocol";
-import { type CellState, fieldValue } from "../store";
+import { awaitsReview, type CellState, fieldValue } from "../store";
 import { FieldControl } from "./FieldControl";
 
 interface FormViewProps {
@@ -19,7 +19,9 @@ export function FormView({ cell, form, disabled }: FormViewProps) {
   const workspace = useWorkspace();
   return (
     <div className="form">
-      {form.description && <Markdown source={form.description} className="form-description" />}
+      {form.description && (
+        <Markdown source={form.description} className="form-description" untrusted={awaitsReview(cell)} />
+      )}
       {disabled && (
         <p className="form-problem">
           The code of this cell has a syntax error, so the form cannot change it. Show the code to correct it.

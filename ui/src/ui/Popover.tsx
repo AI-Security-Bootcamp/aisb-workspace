@@ -9,10 +9,21 @@ interface PopoverProps {
   className?: string;
 }
 
-/** A small panel that drops down from a button and closes on Escape or a click elsewhere. */
+/**
+ * A small panel that drops down from a button and closes on Escape or a click
+ * elsewhere. If the keyboard was inside it when it closes, focus goes back to
+ * the button, so it is never left on nothing.
+ */
 export function Popover({ trigger, children, align = "right", className = "" }: PopoverProps) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
+
+  const close = () => {
+    const panel = anchor.current?.querySelector(".popover");
+    // The trigger is the first button inside the anchor.
+    if (panel?.contains(document.activeElement)) anchor.current?.querySelector("button")?.focus();
+    setOpen(false);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -20,7 +31,7 @@ export function Popover({ trigger, children, align = "right", className = "" }: 
       if (!anchor.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") close();
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -33,7 +44,7 @@ export function Popover({ trigger, children, align = "right", className = "" }: 
   return (
     <span className="popover-anchor" ref={anchor}>
       {trigger(open, () => setOpen(!open))}
-      {open && <div className={`popover ${align} ${className}`}>{children(() => setOpen(false))}</div>}
+      {open && <div className={`popover ${align} ${className}`}>{children(close)}</div>}
     </span>
   );
 }

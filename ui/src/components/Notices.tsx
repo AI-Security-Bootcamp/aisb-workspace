@@ -19,7 +19,8 @@ export function NoticeToast({ notice }: { notice: Notice | null }) {
 
   if (notice === null) return null;
   return (
-    <div className={`toast ${notice.kind}`} role="status">
+    // Why something was refused must not be missed; "Cell deleted" is a mere confirmation.
+    <div className={`toast ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>
       {notice.kind === "cell_deleted" ? (
         <>
           Cell deleted

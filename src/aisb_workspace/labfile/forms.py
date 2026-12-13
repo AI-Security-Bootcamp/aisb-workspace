@@ -92,6 +92,21 @@ def parse_form(source: str) -> Form | None:
     return Form(fields=fields, title=title, description=description)
 
 
+def is_broken_form(source: str) -> bool:
+    """Whether a cell has form fields that cannot be shown because its code does not parse.
+
+    The interface then keeps showing the form it had, disabled, rather than
+    dropping it while the participant is in the middle of fixing a typo.
+    """
+    if "@param" not in source:
+        return False
+    try:
+        ast.parse(without_magics(source))
+    except SyntaxError:
+        return True
+    return False
+
+
 def set_field_value(source: str, name: str, value: FieldValue) -> str:
     """Return `source` with the literal of field `name` replaced by `value`."""
     form = parse_form(source)

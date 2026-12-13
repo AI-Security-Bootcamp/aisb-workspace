@@ -17,7 +17,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
-import { Annotation, EditorState, Prec } from "@codemirror/state";
+import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state";
 import { drawSelection, EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
@@ -133,7 +133,12 @@ export function CodeEditor(props: CodeEditorProps) {
     if (!editor) return;
     const current = editor.state.doc.toString();
     if (props.value === current) return;
-    editor.dispatch({ changes: changedRange(current, props.value), annotations: fromOutside.of(true) });
+    editor.dispatch({
+      changes: changedRange(current, props.value),
+      // Not part of what Ctrl+Z in this editor undoes: that covers the participant's own typing
+      // only. (Someone else's change is undone with the lab's Undo, outside the editor.)
+      annotations: [fromOutside.of(true), Transaction.addToHistory.of(false)],
+    });
   }, [props.value]);
 
   const diagnostics = props.diagnostics ?? NO_DIAGNOSTICS;

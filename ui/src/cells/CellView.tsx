@@ -2,7 +2,7 @@ import { memo, useState } from "react";
 import { useAskAssistant } from "../context";
 import type { Diagnostic } from "../protocol";
 import { ReviewBar } from "../review/ReviewBar";
-import type { CellState, InputRequest } from "../store";
+import { awaitsReview, type CellState, type InputRequest } from "../store";
 import { CellToolbar } from "./CellToolbar";
 import { CodeCell } from "./CodeCell";
 import { MarkdownCell } from "./MarkdownCell";
@@ -32,7 +32,7 @@ export const CellView = memo(function CellView(props: CellViewProps) {
 
   // Cell ids are how the participant and the assistant refer to cells, so they only matter with an assistant.
   const showId = useAskAssistant() !== null;
-  const underReview = cell.review_baseline !== null;
+  const underReview = awaitsReview(cell);
 
   const classes = ["cell", cell.cell_type];
   if (runState) classes.push(`run-${runState}`);

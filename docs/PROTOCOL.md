@@ -66,7 +66,7 @@ Every event has a `type`.
 |---|---|---|
 | `init` | `tab`, `assistant`, and everything in `notebook` below | A tab connects. `tab` identifies it. `assistant` is `{chat, running, model}`, or `null` when Workspace runs without an assistant. |
 | `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_request` (the `input_request` event that is still unanswered, or null), `save_problem` (why the lab is not being saved, or `""`) | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
-| `cell_source` | `id`, `source`, `review_baseline`, `form`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
+| `cell_source` | `id`, `source`, `review_baseline`, `form`, `form_broken`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
 | `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by`, `run_started_at` | A cell was queued, started or finished. |
 | `cell_output` | `id`, `changes` | A cell's outputs changed. |
 | `input_request` | `id`, `prompt`, `password` | Running code called `input()`. Answer with `input_reply`. |
@@ -95,6 +95,7 @@ A cell in `cells`:
 | `review_baseline` | The source before the assistant's unreviewed edits; `null` if nothing awaits review. |
 | `added_by_assistant` | The assistant created this cell and it awaits review; reverting removes the cell. |
 | `form` | `null`, or `{title, description, fields}` for a form cell. |
+| `form_broken` | The cell has form fields but its code does not parse just now, which is why `form` is `null`. The interface keeps showing the last form, disabled. |
 | `has_solution` | A reference solution can be shown. |
 | `has_original` | The cell can be reset to how it was handed out (`reset_cell`). |
 | `status` | `idle`, `queued` or `running`. |

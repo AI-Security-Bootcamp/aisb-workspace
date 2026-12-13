@@ -36,6 +36,7 @@ function cell(id: string, fields: Partial<Cell> = {}): Cell {
     review_baseline: null,
     added_by_assistant: false,
     form: null,
+    form_broken: false,
     has_solution: false,
     has_original: false,
     status: "idle",
@@ -74,6 +75,7 @@ const LOCAL_ACTIONS = new Set([
   "connection",
   "local_source",
   "local_field",
+  "source_sent",
   "confirmed",
   "input_answered",
   "clock",
@@ -102,6 +104,7 @@ function sourceEvent(id: string, source: string, fields: Partial<CellSourceEvent
     source,
     review_baseline: null,
     form: null,
+    form_broken: false,
     actor: "participant",
     origin: TAB,
     can_undo: true,
@@ -738,5 +741,62 @@ describe("output from a cell that is no longer running", () => {
     const state = after(finished, late);
     expect(state.cells[0].outputs.map((item) => item.output)).toEqual([text("stdout", "printed by a thread\n")]);
     expect(state.cells[0].status).toBe("idle");
+  });
+});
+
+// ---- typing done while the connection was down ----
+
+describe("typing that outlives a dropped connection", () => {
+  const typed = (source: string): Action => ({ type: "local_source", id: "c01", source });
+  const sent = (source: string): Action => ({ type: "source_sent", id: "c01", source });
+  const reconnectedWith = (source: string) => init([cell("c01", { source })]);
+
+  it("is kept when the server still has the text it was typed on", () => {
+    const offline = after(opened(cell("c01", { source: "ab" })), typed("abc"));
+
+    const state = after(offline, reconnectedWith("ab"));
+    expect(state.cells[0]).toMatchObject({ source: "abc", serverSource: "ab", unconfirmedSource: true });
+  });
+
+  it("is kept when the server took this tab's last edit but its answer was lost on the way", () => {
+    // "abc" was sent; the connection dropped before the echo and the answer; "abcd" was typed offline.
+    const offline = after(opened(cell("c01", { source: "ab" })), typed("abc"), sent("abc"), typed("abcd"));
+
+    const state = after(offline, reconnectedWith("abc"));
+    expect(state.cells[0]).toMatchObject({ source: "abcd", serverSource: "abc", unconfirmedSource: true });
+  });
+
+  it("gives way when the server has something else: another tab or the assistant changed the cell", () => {
+    const offline = after(opened(cell("c01", { source: "ab" })), typed("abc"), sent("abc"), typed("abcd"));
+
+    const state = after(offline, reconnectedWith("something else"));
+    expect(state.cells[0]).toMatchObject({ source: "something else", unconfirmedSource: false, sentSource: null });
+  });
+
+  it("does not go by an edit the server has long answered", () => {
+    // "abc" was sent and confirmed; later the cell became "xyz" elsewhere, "xyz1" was typed here offline,
+    // and the server went back to "abc" (an undo in another tab).
+    const confirmed = after(opened(cell("c01", { source: "ab" })), typed("abc"), sent("abc"), {
+      type: "confirmed",
+      id: "c01",
+      field: null,
+    });
+    const elsewhere = sourceEvent("c01", "xyz", { origin: "another tab" });
+    const offline = after(confirmed, elsewhere, typed("xyz1"));
+
+    const state = after(offline, reconnectedWith("abc"));
+    expect(state.cells[0]).toMatchObject({ source: "abc", unconfirmedSource: false });
+  });
+});
+
+// ---- a form whose code does not parse ----
+
+describe("form_broken", () => {
+  it("follows the server: set while the form's code has a syntax error, cleared when the cell is no form any more", () => {
+    const broken = after(opened(cell("c01")), sourceEvent("c01", "n = (5  # @param", { form_broken: true }));
+    expect(broken.cells[0]).toMatchObject({ form: null, form_broken: true });
+
+    const plain = after(broken, sourceEvent("c01", "n = 5"));
+    expect(plain.cells[0]).toMatchObject({ form: null, form_broken: false });
   });
 });

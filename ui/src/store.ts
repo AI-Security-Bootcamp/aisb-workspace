@@ -35,6 +35,11 @@ export interface CellState extends Omit<Cell, "outputs"> {
   /** The source the server has. `source` is ahead of it while `unconfirmedSource` is set. */
   serverSource: string;
   /**
+   * The source this tab last sent and has had no answer to; null once answered.
+   * If the connection drops before the answer, the server may or may not have it.
+   */
+  sentSource: string | null;
+  /**
    * Typing in this tab that the server has not confirmed yet. Until it has,
    * the local text wins over what the server sends for this cell, so an echo of
    * an earlier keystroke cannot overwrite what was typed after it.
@@ -55,7 +60,7 @@ export interface InputRequest {
 export type Notice = { kind: "cell_deleted" } | { kind: "error"; message: string };
 
 /** Each cell's id and source, in order: enough to tell whether the lab file is up to date. */
-type FileContent = readonly (readonly [id: string, source: string])[];
+type SavedContent = readonly (readonly [id: string, source: string])[];
 
 export interface WorkspaceState {
   connection: ConnectionStatus;
@@ -79,7 +84,7 @@ export interface WorkspaceState {
   assistant: AssistantSnapshot | null;
   notice: Notice | null;
   /** What the lab file held when the server last wrote it. */
-  savedContent: FileContent;
+  savedContent: SavedContent;
   /** Why the lab is not being saved, in the server's words; "" while saving works. */
   saveProblem: string;
   nextOutputKey: number;
@@ -91,6 +96,8 @@ export type Action =
   | { type: "connection"; status: ConnectionStatus }
   | { type: "local_source"; id: string; source: string }
   | { type: "local_field"; id: string; name: string; value: FieldValue }
+  /** This tab sent `source` as the cell's source; the server's answer is still to come. */
+  | { type: "source_sent"; id: string; source: string }
   /** The server has dealt with every edit this tab sent for a cell's source (`field: null`) or form field. */
   | { type: "confirmed"; id: string; field: string | null }
   | { type: "input_answered" }
@@ -138,9 +145,11 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
         })),
         notice: withoutUndoOffer(state.notice),
       };
+    case "source_sent":
+      return updateCell(state, action.id, () => ({ sentSource: action.source }));
     case "confirmed":
       return updateCell(state, action.id, (cell) => {
-        if (action.field === null) return { unconfirmedSource: false };
+        if (action.field === null) return { unconfirmedSource: false, sentSource: null };
         const unconfirmedFields = { ...cell.unconfirmedFields };
         delete unconfirmedFields[action.field];
         return { unconfirmedFields };
@@ -167,6 +176,11 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
 /** Whether anything is running or waiting to run. */
 export function isRunning(state: WorkspaceState): boolean {
   return state.kernel.status === "busy" || state.cells.some((cell) => cell.status !== "idle");
+}
+
+/** Whether the assistant changed or added this cell and the participant has not kept or reverted that yet. */
+export function awaitsReview(cell: Pick<Cell, "review_baseline" | "added_by_assistant">): boolean {
+  return cell.review_baseline !== null || cell.added_by_assistant;
 }
 
 /** Whether the lab differs from what the server last wrote to the lab file. */
@@ -326,6 +340,7 @@ function withServerSource(cell: CellState, event: CellSourceEvent, fromThisTab: 
     serverSource: event.source,
     review_baseline: event.review_baseline,
     form: event.form,
+    form_broken: event.form_broken,
     unconfirmedSource: keepLocal,
     // Someone else's edit replaces whatever this tab had not got through yet.
     unconfirmedFields: fromThisTab ? cell.unconfirmedFields : {},
@@ -343,8 +358,11 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
 
   const cells = snapshot.cells.map((cell): CellState => {
     const before = previous.get(cell.id);
-    // Unconfirmed edits survive only if the server still has the text they were made on.
-    const keepLocal = before !== undefined && before.serverSource === cell.source;
+    // Unconfirmed edits survive only if the server still has the text they were made on:
+    // the text it had, or the one this tab sent last (which it may have taken just
+    // before the connection dropped, with the answer lost on the way back).
+    const sentIt = before?.unconfirmedSource === true && before.sentSource === cell.source;
+    const keepLocal = before !== undefined && (before.serverSource === cell.source || sentIt);
     const outputs = cell.outputs.map((output, index): OutputItem => {
       const known = before?.outputs[index];
       if (known === undefined || known.output.output_type !== output.output_type) {
@@ -357,6 +375,7 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
       ...cell,
       source: keepLocal && before.unconfirmedSource ? before.source : cell.source,
       serverSource: cell.source,
+      sentSource: keepLocal && before.unconfirmedSource ? before.sentSource : null,
       unconfirmedSource: keepLocal && before.unconfirmedSource,
       unconfirmedFields: keepLocal ? before.unconfirmedFields : {},
       outputs,

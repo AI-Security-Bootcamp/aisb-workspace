@@ -38,6 +38,14 @@ export function TopBar({ state, chatOpen, onToggleChat }: TopBarProps) {
       <h1 className="title" title={state.path}>
         {state.title}
       </h1>
+      {state.authoring && (
+        <span
+          className="authoring"
+          title="Workspace was started with --authoring: instruction cells can be edited too."
+        >
+          Authoring
+        </span>
+      )}
       <SavedState state={state} />
       <IconButton
         icon="undo"

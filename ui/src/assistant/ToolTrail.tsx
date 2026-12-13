@@ -10,33 +10,36 @@ import type { ToolBlock } from "./transcript";
 
 /**
  * A run of tool calls. While it is the latest thing in the conversation every
- * call is listed as it happens; once the turn has moved on, it folds into one
- * line that can be opened again.
+ * call is listed as it happens; once the turn has moved on, a run of several
+ * folds into one line that can be opened again.
  */
 export function ToolTrail({ block }: { block: ToolBlock }) {
   // null: follow the conversation (open while latest); otherwise what the participant chose.
   const [choice, setChoice] = useState<boolean | null>(null);
   const { calls } = block;
-  if (calls.length === 1) return <ToolLine item={calls[0]} />;
-
-  const open = choice ?? !block.settled;
+  // A single call is its own line, with nothing to fold. It is drawn in the same place as
+  // the calls of a longer run, so that it keeps its state (details opened) when a second arrives.
+  const several = calls.length > 1;
+  const open = !several || (choice ?? !block.settled);
   return (
     <div className="tool-trail">
-      <div className="tool-trail-summary">
-        <button type="button" className="tool-trail-toggle" aria-expanded={open} onClick={() => setChoice(!open)}>
-          <Icon name={open ? "chevronDown" : "chevronRight"} size={13} /> {calls.length} steps
-        </button>
-        {!open && (
-          <span className="tool-trail-labels">
-            {calls.map((call, index) => (
-              <Fragment key={call.id}>
-                {index > 0 && " · "}
-                <ToolLabel item={call} />
-              </Fragment>
-            ))}
-          </span>
-        )}
-      </div>
+      {several && (
+        <div className="tool-trail-summary">
+          <button type="button" className="tool-trail-toggle" aria-expanded={open} onClick={() => setChoice(!open)}>
+            <Icon name={open ? "chevronDown" : "chevronRight"} size={13} /> {calls.length} steps
+          </button>
+          {!open && (
+            <span className="tool-trail-labels">
+              {calls.map((call, index) => (
+                <Fragment key={call.id}>
+                  {index > 0 && " · "}
+                  <ToolLabel item={call} />
+                </Fragment>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
       {open && calls.map((call) => <ToolLine key={call.id} item={call} />)}
     </div>
   );

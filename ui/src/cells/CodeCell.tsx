@@ -38,10 +38,11 @@ export function CodeCell(props: CodeCellProps) {
   const openFile = useOpenFile();
   const frame = useRef<HTMLDivElement>(null);
 
-  // While the code has a syntax error the server reports no form. Keep showing
-  // the last one (disabled) rather than have the fields vanish mid-edit.
+  // While a form's code has a syntax error the server reports no form, and says
+  // so (`form_broken`). Keep showing the last one (disabled) rather than have the
+  // fields vanish mid-edit. A cell whose fields were removed is no form any more.
   const lastForm = useRef(cell.form);
-  if (cell.form !== null) lastForm.current = cell.form;
+  if (cell.form !== null || !cell.form_broken) lastForm.current = cell.form;
   const form = cell.form ?? lastForm.current;
 
   const hasHeader = form !== null || cell.options.hide_code === true;

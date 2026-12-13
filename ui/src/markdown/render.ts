@@ -2,12 +2,18 @@
 // assistant's messages.
 //
 // GitHub-flavoured Markdown (marked), with Python code blocks highlighted
-// and given a copy button, headings given ids (for the outline and `#anchor` links), LaTeX kept intact
-// for MathJax, and the result sanitised (DOMPurify). Paths relative to the lab's
-// folder are pointed at the server's `/files/` route.
+// and given a copy button, headings given ids (for the outline and `#anchor`
+// links), LaTeX kept intact for MathJax, and the result sanitised (DOMPurify).
+// Paths relative to the lab's folder are pointed at the server's `/files/` route.
+//
+// Two levels of trust. The lab's own text may use HTML (hints in `<details>`,
+// sized images). Text the assistant wrote may not: it can repeat whatever a
+// web page or a file told it to, so its HTML is shown as text and it cannot
+// make the page fetch anything from another site (which would be a way to
+// send data out).
 
 import { replaceMath } from "@jupyterlab/rendermime/lib/latex";
-import DOMPurify from "dompurify";
+import DOMPurify, { type Config } from "dompurify";
 import { Marked, type MarkedExtension } from "marked";
 import { CELL_MENTION_AT_START, nextMentionIndex } from "../assistant/mentions";
 import { serverUrl } from "../connection";
@@ -50,19 +56,38 @@ const labRenderer: MarkedExtension["renderer"] = {
   },
 };
 
-const labMarkdown = new Marked({ gfm: true, renderer: labRenderer });
-
-/** Markdown that a cell displays as output: drawn by Jupyter's renderer, which has no use for the button. */
-const outputMarkdown = new Marked({ gfm: true, renderer });
+/** What the assistant wrote: Markdown only. */
+const untrustedRenderer: MarkedExtension["renderer"] = {
+  ...labRenderer,
+  // HTML is shown as the text it is, not acted on.
+  html({ text, block }) {
+    return block ? `<p>${escapeHtml(text)}</p>\n` : escapeHtml(text);
+  },
+  // A picture from another site would be fetched the moment the message is drawn; show a link to it instead.
+  image({ href, text }) {
+    if (isRelativePath(href)) return false; // a file next to the lab: drawn as usual
+    return `<a href="${escapeHtml(href)}">${escapeHtml(text || href)}</a>`;
+  },
+  // No ids: they would share the page with the application's own.
+  heading(token) {
+    return `<h${token.depth}>${this.parser.parseInline(token.tokens)}</h${token.depth}>\n`;
+  },
+};
 
 /** A cell as the chat shows it: a chip that leads to the cell (see the Markdown component). */
 const cellChip = (id: string) => `<button type="button" class="cell-ref" data-cell="${id}">${id}</button>`;
 
-/** The assistant's Markdown: as the lab's, plus `cell:c07` (with or without backticks) drawn as a chip. */
+/** The lab's own Markdown: instructions and the participant's notes. */
+const labMarkdown = new Marked({ gfm: true, renderer: labRenderer });
+
+/** A cell the assistant wrote, until the participant has kept it. */
+const untrustedMarkdown = new Marked({ gfm: true, renderer: untrustedRenderer });
+
+/** The assistant's messages: as above, plus `cell:c07` (with or without backticks) drawn as a chip. */
 const chatMarkdown = new Marked({
   gfm: true,
   renderer: {
-    ...labRenderer,
+    ...untrustedRenderer,
     codespan({ text }) {
       const mention = CELL_MENTION_AT_START.exec(text);
       return mention && mention[0] === text ? cellChip(mention[1]) : false;
@@ -82,6 +107,12 @@ const chatMarkdown = new Marked({
   ],
 });
 
+/**
+ * Markdown that a cell displays as output (`display(Markdown(...))`): drawn by
+ * Jupyter's renderer, which has no use for the copy button.
+ */
+const outputMarkdown = new Marked({ gfm: true, renderer });
+
 export interface RenderedMarkdown {
   html: string;
   /** The HTML holds LaTeX (`$...$`) that still has to be typeset. */
@@ -89,50 +120,102 @@ export interface RenderedMarkdown {
 }
 
 export interface MarkdownOptions {
-  /** Draw mentions of cells (`cell:c07`) as chips: for the assistant's messages. */
+  /**
+   * The assistant wrote this (a cell it added or edited that has not been kept
+   * yet): Markdown only, and nothing is loaded from other sites.
+   */
+  untrusted?: boolean;
+  /** One of the assistant's messages: untrusted, and mentions of cells (`cell:c07`) are drawn as chips. */
   cellMentions?: boolean;
 }
 
 export function renderMarkdown(source: string, options: MarkdownOptions = {}): RenderedMarkdown {
-  const dialect = options.cellMentions ? chatMarkdown : labMarkdown;
+  const untrusted = options.untrusted || options.cellMentions;
+  const dialect = options.cellMentions ? chatMarkdown : untrusted ? untrustedMarkdown : labMarkdown;
   const { tokens, math } = parseMarkdown(source, dialect);
   const html = replaceMath(dialect.parser(tokens), math);
-  return { html: sanitizer.sanitize(html, { ADD_ATTR: ["target"] }), hasMath: math.length > 0 };
+  const sanitizer = untrusted ? untrustedSanitizer : labSanitizer;
+  return { html: sanitizer.sanitize(html, SANITIZE), hasMath: math.length > 0 };
 }
 
 /**
- * Markdown as HTML that has NOT been sanitised: only for a caller that
- * sanitises the result itself (Jupyter's Markdown output renderer does).
+ * Markdown as HTML that has NOT been sanitised, for Jupyter's Markdown output
+ * renderer. Nothing sanitises it afterwards either: outputs are drawn as
+ * trusted (see outputs/jupyter.ts), because they come from code that ran in
+ * the participant's own kernel, which can already do more than a page can.
  */
 export function markdownToUnsafeHtml(source: string): string {
   return outputMarkdown.parse(source, { async: false });
 }
 
-// A sanitiser of our own, so its hooks apply to this module's output only.
-const sanitizer = DOMPurify(window);
+// ---- sanitising ----
 
-sanitizer.addHook("afterSanitizeAttributes", (node) => {
-  if (node instanceof HTMLImageElement) {
+/**
+ * HTML elements only (no SVG or MathML: LaTeX is typeset after sanitising),
+ * and none that could restyle the page or imitate its controls. Buttons are
+ * dealt with in `keepOwnButtons`; `target` on links is set by `tightenLinks`.
+ */
+const SANITIZE: Config = {
+  USE_PROFILES: { html: true },
+  FORBID_TAGS: ["style", "form", "input", "textarea", "select"],
+  FORBID_ATTR: ["style"],
+};
+
+/** The buttons this module itself writes; any other button is removed. */
+const OWN_BUTTONS = ["copy-code", "cell-ref"];
+
+/** The classes this module itself writes: the only ones untrusted text may carry. */
+const OWN_CLASS = /^(code-block|code-block-frame|copy-code|cell-ref|ratings|rating|rating-value|tok-[\w-]+)$/;
+
+// Sanitisers of our own, so their hooks apply to this module's output only.
+const labSanitizer = newSanitizer();
+const untrustedSanitizer = newSanitizer();
+
+// Whatever gets past the renderer, untrusted text cannot pose as part of the application.
+untrustedSanitizer.addHook("afterSanitizeAttributes", (node) => {
+  node.removeAttribute("id");
+  const classes = (node.getAttribute("class") ?? "").split(/\s+/).filter((name) => OWN_CLASS.test(name));
+  if (classes.length > 0) node.setAttribute("class", classes.join(" "));
+  else node.removeAttribute("class");
+});
+
+function newSanitizer() {
+  const sanitizer = DOMPurify(window);
+  sanitizer.addHook("uponSanitizeElement", keepOwnButtons);
+  sanitizer.addHook("afterSanitizeAttributes", tightenLinks);
+  return sanitizer;
+}
+
+function keepOwnButtons(node: Node): void {
+  if (node.nodeName !== "BUTTON") return;
+  const button = node as Element;
+  if (!OWN_BUTTONS.some((name) => button.classList.contains(name))) button.remove();
+}
+
+/** Point relative paths at the lab's files, and make every other link open safely in a new tab. */
+function tightenLinks(node: Element): void {
+  if (node.nodeName === "IMG") {
     const source = node.getAttribute("src") ?? "";
     if (isRelativePath(source)) node.setAttribute("src", fileUrl(source));
     return;
   }
-  if (!(node instanceof HTMLAnchorElement) || !node.hasAttribute("href")) return;
+  if ((node.nodeName !== "A" && node.nodeName !== "AREA") || !node.hasAttribute("href")) return;
 
   const href = node.getAttribute("href")!;
   const target = classifyLink(href);
   if (target.kind === "anchor") return;
-  if (target.kind === "file") {
+  if (target.kind === "file" && node.nodeName === "A") {
     // The Markdown component opens these in the file viewer. The href stays as
     // a fallback for "open in new tab".
-    node.dataset.filePath = target.path;
-    if (target.line !== null) node.dataset.fileLine = String(target.line);
-    if (target.endLine !== null) node.dataset.fileEndLine = String(target.endLine);
+    const link = node as HTMLElement;
+    link.dataset.filePath = target.path;
+    if (target.line !== null) link.dataset.fileLine = String(target.line);
+    if (target.endLine !== null) link.dataset.fileEndLine = String(target.endLine);
   }
   if (target.kind !== "external" && isRelativePath(href)) node.setAttribute("href", fileUrl(href));
   node.setAttribute("target", "_blank");
   node.setAttribute("rel", "noopener noreferrer");
-});
+}
 
 /** Where the server serves a file from the lab's folder. */
 function fileUrl(relativePath: string): string {

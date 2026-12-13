@@ -29,7 +29,7 @@ export const latexTypesetter = new MathJaxTypesetter();
 const registry = new RenderMimeRegistry({
   initialFactories: [...standardRendererFactories, jsonRendererFactory],
   latexTypesetter,
-  // The renderer sanitises what the parser returns.
+  // Nothing sanitises what the parser returns: outputs are drawn as trusted (see `render` below).
   markdownParser: { render: async (source) => markdownToUnsafeHtml(source) },
 });
 
