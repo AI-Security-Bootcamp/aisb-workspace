@@ -23,6 +23,7 @@ from claude_agent_sdk import (
 )
 
 from ..core.session import LabSession
+from ..core.terminal import Terminal
 from .policy import refusal_for_command, refusal_for_file_edit
 from .prompt import system_prompt
 from .tools import NotebookTools, ToolResult, ToolSpec
@@ -51,10 +52,14 @@ class AssistantSettings:
 class Assistant:
     """One ongoing conversation with Claude Code about the lab."""
 
-    def __init__(self, session: LabSession, settings: AssistantSettings | None = None):
+    def __init__(
+        self, session: LabSession, settings: AssistantSettings | None = None, terminal: Terminal | None = None
+    ):
         self._session = session
         self._settings = settings or AssistantSettings()
-        self._tools = NotebookTools(session)
+        # The participant's terminal, which the assistant can read (not type into).
+        self._terminal = terminal
+        self._tools = NotebookTools(session, terminal)
         self._transcript = Transcript(session.broadcast, self._earlier_chat())
         self._relay = Relay(self._transcript, TOOL_PREFIX)
         self._prompts: asyncio.Queue[str | None] = asyncio.Queue()
@@ -98,7 +103,7 @@ class Assistant:
             self._prompts.put_nowait(None)
             await self._worker
         self._tools.close()
-        self._tools = NotebookTools(self._session)
+        self._tools = NotebookTools(self._session, self._terminal)
         self._set_running(False)
 
     # ---- the conversation ----
@@ -130,7 +135,11 @@ class Assistant:
     def _options(self) -> ClaudeAgentOptions:
         specs = self._tools.specs()
         return ClaudeAgentOptions(
-            system_prompt={"type": "preset", "preset": "claude_code", "append": system_prompt(self._session)},
+            system_prompt={
+                "type": "preset",
+                "preset": "claude_code",
+                "append": system_prompt(self._session, self._terminal),
+            },
             mcp_servers={
                 MCP_SERVER: create_sdk_mcp_server(MCP_SERVER, tools=[_sdk_tool(spec) for spec in specs])
             },

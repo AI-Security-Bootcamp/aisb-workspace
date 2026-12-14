@@ -14,6 +14,7 @@ from .core.files import LabFiles, repository_root
 from .core.kernel import JupyterKernel
 from .core.session import LabSession
 from .core.static_help import StaticHelp
+from .core.terminal import Terminal
 from .labfile import LabFileError, parse_lab
 from .server.access import LOOPBACK
 from .server.app import create_app
@@ -34,6 +35,11 @@ def main() -> None:
     except ConfigError as error:
         sys.exit(str(error))
 
+    # Labs can be opened from the page too, but only from the repository Workspace starts in.
+    root = repository_root(arguments.lab.parent if arguments.lab else Path.cwd())
+    # The participant's terminal: the page shows it, and the assistant can read it.
+    terminal = Terminal(root)
+
     def open_lab(lab_path: Path) -> OpenLab:
         files = LabFiles(lab_path)
         # Like --port, a Python chosen on the command line wins over the config file.
@@ -41,11 +47,10 @@ def main() -> None:
         session = _open_session(files, python, arguments.authoring)
         assistant = None
         if not arguments.no_assistant:
-            assistant = Assistant(session, AssistantSettings(model=arguments.model, effort=arguments.effort))
+            settings = AssistantSettings(model=arguments.model, effort=arguments.effort)
+            assistant = Assistant(session, settings, terminal)
         return OpenLab(session, assistant)
 
-    # Labs can be opened from the page too, but only from the repository Workspace starts in.
-    root = repository_root(arguments.lab.parent if arguments.lab else Path.cwd())
     initial = None
     if arguments.lab:
         try:
@@ -53,7 +58,9 @@ def main() -> None:
         except LabFileError as error:
             sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
     port = _choose_port(arguments.port or config.port)
-    workspace = Workspace(root, open_lab, initial, fixed_port=bool(arguments.port or config.port))
+    workspace = Workspace(
+        root, open_lab, initial, fixed_port=bool(arguments.port or config.port), terminal=terminal
+    )
     opened = (
         initial.session.files.display_path(initial.session.files.lab_path) if initial else "no lab open yet"
     )
