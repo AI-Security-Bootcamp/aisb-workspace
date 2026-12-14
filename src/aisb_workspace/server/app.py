@@ -19,6 +19,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from ..core.terminal import TerminalUnavailable
 from .access import LocalOnly
 from .operations import Operation, OperationError, as_operation_error
 from .workspace import Workspace
@@ -71,6 +72,41 @@ def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
         finally:
             workspace.detach(tab)
             sender.cancel()
+
+    @app.websocket("/terminal")
+    async def terminal(socket: WebSocket) -> None:
+        """The terminal panel: output of the tmux client out, typing and resizes in (core/terminal.py)."""
+        await socket.accept()
+        cols, rows = int(socket.query_params.get("cols", 80)), int(socket.query_params.get("rows", 24))
+        output: asyncio.Queue[bytes | None] = asyncio.Queue()
+        try:
+            client = workspace.terminal.attach(cols, rows, output.put_nowait, lambda: output.put_nowait(None))
+        except TerminalUnavailable as error:
+            await socket.send_json({"type": "unavailable", "message": str(error)})
+            await socket.close()
+            return
+        await socket.send_json({"type": "ready", "session": workspace.terminal.session})
+
+        async def send_output() -> None:
+            while (data := await output.get()) is not None:
+                await socket.send_bytes(data)
+            # The session ended ("End session", or `exit` in its last shell).
+            await socket.send_json({"type": "ended"})
+            await socket.close()
+
+        sender = asyncio.create_task(send_output())
+        try:
+            while True:
+                message = await socket.receive_json()
+                if message.get("type") == "input":
+                    client.write(str(message.get("data", "")).encode())
+                elif message.get("type") == "resize":
+                    client.resize(int(message.get("cols", cols)), int(message.get("rows", rows)))
+        except (WebSocketDisconnect, RuntimeError):
+            pass  # RuntimeError: the session ended and the socket was closed from this side
+        finally:
+            sender.cancel()
+            client.close()  # detaches this client; the session goes on
 
     app.mount("/files", workspace.serve_file, name="files")
 

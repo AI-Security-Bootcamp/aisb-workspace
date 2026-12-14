@@ -54,3 +54,13 @@ export const AskAssistantContext = createContext<AskAssistant | null>(null);
 export function useAskAssistant(): AskAssistant | null {
   return useContext(AskAssistantContext);
 }
+
+/** Puts code into the terminal (and runs it, with `execute`), opening the terminal if need be. */
+export type RunInTerminal = (code: string, execute: boolean) => void;
+
+export const RunInTerminalContext = createContext<RunInTerminal | null>(null);
+
+/** Null where there is no terminal to run code in. */
+export function useRunInTerminal(): RunInTerminal | null {
+  return useContext(RunInTerminalContext);
+}

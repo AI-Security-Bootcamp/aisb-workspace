@@ -99,19 +99,31 @@
   position: relative;
 }
 
-.copy-code {
+/* A code block's buttons, top right: Copy (and Paste) on hover, Run in the terminal always. */
+.code-actions {
   position: absolute;
   top: 6px;
   right: 6px;
+  display: flex;
+  gap: 4px;
+}
+
+.copy-code,
+.run-code,
+.paste-code {
   padding: 2px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
   color: var(--muted);
   font-size: 11.5px;
-  opacity: 0;
   cursor: pointer;
   transition: opacity 0.12s;
+}
+
+.copy-code,
+.paste-code {
+  opacity: 0;
 }
 
 .copy-code::before {
@@ -126,15 +138,35 @@
   content: "Selected: press Ctrl+C";
 }
 
+.run-code::before {
+  content: "▶ Run";
+}
+
+.paste-code::before {
+  content: "Paste";
+}
+
 .code-block-frame:hover .copy-code,
+.code-block-frame:hover .paste-code,
 .copy-code:focus-visible,
+.paste-code:focus-visible,
 .copy-code[data-outcome] {
   opacity: 1;
 }
 
-.copy-code:hover {
+.copy-code:hover,
+.paste-code:hover {
   border-color: var(--border-strong);
   color: var(--text);
+}
+
+.run-code {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  color: var(--accent);
+}
+
+.run-code:hover {
+  background: var(--accent-soft);
 }
 
 .prose blockquote {

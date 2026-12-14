@@ -54,6 +54,8 @@ edit), so a tab that has its reply has also seen those events.
 | `list_labs` | | `labs`: `{path, title}` for every lab Workspace can open, sorted by path. `path` is relative to the repository Workspace started in; `title` is null if the lab names none or cannot be read. |
 | `open_lab` | `path`, as `list_labs` gives it | |
 | `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a second Workspace, `port_fixed` (this Workspace has a fixed port, so a second one needs `--port`) |
+| `terminal_run` | `code`, `execute` (default true) | Pastes `code` into the terminal's tmux session, starting it if need be, and presses Enter if `execute`. |
+| `terminal_end` | | Ends the session; the next terminal opened starts a new one. |
 | `set_name` | `name` (`""` for none) | |
 | `set_focus` | `cell` (an id, or null) | |
 
@@ -74,7 +76,7 @@ knows the name. Otherwise they, and always `signature`, are answered by reading 
 has not been run. `id` names the cell being edited: the code cells above it are read too.
 
 Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
-`kernel_unavailable`, `lab_not_found` (not a lab file inside the repository), `lab_exists` (a copy's file is already there),
+`kernel_unavailable`, `lab_not_found` (not a lab file inside the repository), `lab_exists` (a copy's file is already there), `terminal_unavailable` (tmux is not installed),
 `invalid_lab` (the file cannot be read as a lab), `bad_request`, `unknown_operation`,
 `internal_error`.
 
@@ -185,4 +187,5 @@ capturing ends. Such output does not appear in `cell_output`.
 | Route | Serves |
 |---|---|
 | `/` | The interface. |
+| `/terminal?cols=&rows=` (WebSocket) | The terminal panel, attached to the repository's tmux session. The server first sends `{"type": "ready", "session"}` (or `{"type": "unavailable", "message"}` without tmux), then the session's output as binary frames, and `{"type": "ended"}` if the session ends. The browser sends `{"type": "input", "data"}` and `{"type": "resize", "cols", "rows"}`. Closing it detaches; the session keeps running. |
 | `/files/<path>` | Files in the open lab's folder, for images in instructions; 404 while no lab is open. |

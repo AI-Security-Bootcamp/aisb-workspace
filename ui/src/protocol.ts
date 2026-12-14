@@ -532,6 +532,10 @@ export interface Operations {
   open_lab: { fields: { path: string }; reply: NoReply };
   /** Copy the open lab, as on screen, to `<lab>_<owner>_answers.py` next to it, to work on alone. */
   copy_lab: { fields: { owner: string }; reply: CopiedLab };
+  /** Paste code into the terminal's tmux session, and press Enter if `execute` (the default). */
+  terminal_run: { fields: { code: string; execute: boolean }; reply: NoReply };
+  /** End the terminal's tmux session and what runs in it; the next one opened is new. */
+  terminal_end: { fields: NoFields; reply: NoReply };
   /** The name the others see for this tab; "" goes back to "Guest 2". */
   set_name: { fields: { name: string }; reply: NoReply };
   /** The cell this tab is working in, shown to the others; null for none. */

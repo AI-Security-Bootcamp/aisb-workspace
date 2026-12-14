@@ -25,6 +25,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ..assistant.agent import Assistant
 from ..core.session import LabSession
+from ..core.terminal import Terminal, TerminalUnavailable
 from ..labfile import LabFileError, parse_lab
 from .operations import (
     Message,
@@ -69,6 +70,8 @@ class Workspace:
         self.lab = initial
         self._tabs: dict[str, Outbox] = {}
         self.presence = Presence()
+        # The participant's terminal: one tmux session for this repository (see core/terminal.py).
+        self.terminal = Terminal(self.root)
         self._background: set[asyncio.Task[Any]] = set()
         self._switching = asyncio.Lock()
         self.operations: dict[str, Operation] = {}
@@ -199,6 +202,19 @@ class Workspace:
         async def copy_lab(message: Message, tab: str) -> Reply:
             return self.copy(field(message, "owner", str))
 
+        async def terminal_run(message: Message, tab: str) -> Reply:
+            # `execute`: press Enter after pasting; without it the code waits there to be edited.
+            code, execute = field(message, "code", str), field(message, "execute", bool, True)
+            try:
+                await asyncio.to_thread(self.terminal.paste, code, execute)
+            except TerminalUnavailable as error:
+                raise OperationError("terminal_unavailable", str(error)) from error
+            return None
+
+        async def terminal_end(message: Message, tab: str) -> Reply:
+            await asyncio.to_thread(self.terminal.end)
+            return None
+
         async def set_name(message: Message, tab: str) -> Reply:
             self.presence.name(tab, field(message, "name", str))
             self._broadcast_presence()
@@ -214,6 +230,8 @@ class Workspace:
             "list_labs": list_labs,
             "open_lab": open_lab,
             "copy_lab": copy_lab,
+            "terminal_run": terminal_run,
+            "terminal_end": terminal_end,
             "set_name": set_name,
             "set_focus": set_focus,
         }

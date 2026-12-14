@@ -1,0 +1,112 @@
+"""The terminal, with real tmux (core/terminal.py)."""
+
+import asyncio
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from aisb_workspace.core.terminal import Terminal, session_name
+
+pytestmark = pytest.mark.skipif(shutil.which("tmux") is None, reason="needs tmux")
+
+
+@pytest.fixture
+def terminal(tmp_path, monkeypatch):
+    """A terminal in a tmux server of its own, so no real session is touched."""
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path))
+    monkeypatch.setenv("PS1", "$ ")
+    root = tmp_path / "repo"
+    root.mkdir()
+    yield Terminal(root)
+    subprocess.run(["tmux", "kill-server"], capture_output=True)
+
+
+async def shows(terminal: Terminal, text: str, timeout: float = 5) -> str:
+    """What the session shows, once it shows `text`."""
+    async with asyncio.timeout(timeout):
+        while text not in (shown := terminal.capture(200)):
+            await asyncio.sleep(0.05)
+    return shown
+
+
+async def test_code_run_in_the_terminal_is_executed_in_the_repository(terminal):
+    terminal.paste("echo result-$((40 + 2))\npwd", execute=True)
+
+    shown = await shows(terminal, "result-42")
+    assert str(terminal.root) in shown
+
+
+async def test_pasted_code_waits_to_be_edited(terminal):
+    terminal.paste("echo not-yet-$((1 + 1))", execute=False)
+
+    shown = await shows(terminal, "echo not-yet-")
+    await asyncio.sleep(0.3)
+    assert "not-yet-2" not in terminal.capture(200)
+    assert shown
+
+
+async def test_a_browser_attaches_types_and_detaches_without_ending_the_session(terminal):
+    received: list[bytes] = []
+    exited = asyncio.Event()
+    client = terminal.attach(80, 24, received.append, exited.set)
+
+    client.write(b"echo typed-$((2 * 3))\r")
+    await shows(terminal, "typed-6")
+    async with asyncio.timeout(5):
+        while b"typed-6" not in b"".join(received):
+            await asyncio.sleep(0.05)
+
+    client.close()
+    terminal.paste("echo still-here", execute=True)
+    await shows(terminal, "still-here")  # the session outlived the client
+
+
+async def test_ending_the_session_ends_attached_clients(terminal):
+    exited = asyncio.Event()
+    terminal.attach(80, 24, lambda data: None, exited.set)
+
+    terminal.end()
+
+    await asyncio.wait_for(exited.wait(), 5)
+    assert terminal.capture(200) == ""
+
+
+def test_each_repository_has_its_own_session():
+    home = Path.home()
+    assert session_name(home / "aisb") == "workspace-aisb"
+    assert session_name(home / "user3" / "aisb") == "workspace-user3-aisb"
+    assert session_name(Path("/srv/labs.v2")) == "workspace-labs-v2"
+
+
+# ---- through the server ----
+
+
+def test_the_page_runs_code_and_watches_it_in_the_terminal(terminal):
+    from starlette.testclient import TestClient
+
+    from aisb_workspace.server.app import create_app
+    from aisb_workspace.server.workspace import Workspace
+
+    def no_labs(path):
+        raise AssertionError("no lab is opened here")
+
+    workspace = Workspace(terminal.root, no_labs)
+    workspace.terminal = terminal
+    with (
+        TestClient(
+            create_app(workspace, static_dir=terminal.root), base_url="http://localhost:8765"
+        ) as client,
+        client.websocket_connect("ws://localhost:8765/terminal?cols=100&rows=30") as panel,
+    ):
+        assert panel.receive_json() == {"type": "ready", "session": terminal.session}
+        with client.websocket_connect("ws://localhost:8765/ws") as page:
+            page.send_json({"op": "terminal_run", "code": "echo from-the-page-$((5 * 5))", "req": 1})
+            while page.receive_json()["type"] != "reply":
+                pass
+        panel.send_json({"type": "input", "data": "echo typed-in-the-panel\r"})
+        seen = b""
+        while b"from-the-page-25" not in seen or b"typed-in-the-panel" not in seen:
+            message = panel.receive()
+            seen += message.get("bytes") or b""

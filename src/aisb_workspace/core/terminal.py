@@ -1,0 +1,176 @@
+"""The participant's terminal: one tmux session, shown at the bottom of the page.
+
+Labs need a terminal too (git, `inspect view`, installing a package). Workspace
+keeps one named tmux session per repository. The browser's terminal panel
+attaches to it; closing the panel only detaches, so what runs there keeps
+running, and the same session comes back next time, even after Workspace is
+restarted. Only "End session" ends it. Two people in one Workspace see the
+same session, as two tmux clients do.
+
+Code from the page (a lab's shell snippet, a command the assistant proposed)
+is pasted into the session with tmux's bracketed paste, so a multi-line
+snippet arrives as one piece; with `execute`, Enter follows.
+
+The assistant can read what the session shows (`capture`), to answer
+questions about it. It does not type into it: it proposes commands, and the
+participant runs them.
+"""
+
+import asyncio
+import fcntl
+import os
+import pty
+import re
+import shutil
+import struct
+import subprocess
+import termios
+from collections.abc import Callable
+from pathlib import Path
+
+# What the terminal emulator in the browser (xterm.js) understands.
+_TERM = "xterm-256color"
+
+
+class TerminalUnavailable(RuntimeError):
+    """tmux is not installed; the message says how to get it."""
+
+
+class Terminal:
+    def __init__(self, root: Path):
+        self.root = root
+        self.session = session_name(root)
+
+    @property
+    def available(self) -> bool:
+        return shutil.which("tmux") is not None
+
+    def ensure(self) -> None:
+        """Start the session (in the repository's folder) unless it is running already."""
+        if not self.available:
+            raise TerminalUnavailable(
+                "The terminal needs tmux, which is not installed on this machine. "
+                "Install it (on Ubuntu: apt-get install tmux) and open the terminal again."
+            )
+        if self._tmux("has-session", "-t", self._target).returncode == 0:
+            return
+        self._tmux("new-session", "-d", "-s", self.session, "-c", str(self.root), check=True)
+        # Sized by the browser that typed last, not shrunk to the smallest of several browsers.
+        self._tmux("set-option", "-t", self.session, "window-size", "latest")
+        # The panel's header names the session; tmux's own status line would repeat it.
+        self._tmux("set-option", "-t", self.session, "status", "off")
+
+    def attach(
+        self, cols: int, rows: int, on_output: Callable[[bytes], None], on_exit: Callable[[], None]
+    ) -> "Pty":
+        """A tmux client on the session, for one browser tab. Closing it detaches; the session stays."""
+        self.ensure()
+        return Pty(["tmux", "attach-session", "-t", self._target], self.root, cols, rows, on_output, on_exit)
+
+    def paste(self, code: str, execute: bool) -> None:
+        """Put `code` into the session as if pasted, and press Enter if `execute`."""
+        self.ensure()
+        code = code.rstrip("\n")
+        self._tmux("load-buffer", "-b", "aisb-workspace", "-", input=code, check=True)
+        # -p: bracketed paste, so a shell takes several lines as one input; -d: delete the buffer after.
+        self._tmux("paste-buffer", "-p", "-d", "-b", "aisb-workspace", "-t", self._pane, check=True)
+        if execute:
+            self._tmux("send-keys", "-t", self._pane, "Enter", check=True)
+
+    def capture(self, lines: int) -> str:
+        """The last `lines` lines the session shows (scrollback included); "" if it is not running."""
+        if not self.available or self._tmux("has-session", "-t", self._target).returncode != 0:
+            return ""
+        # -J joins lines that were wrapped only because the terminal was narrow.
+        shown = self._tmux("capture-pane", "-p", "-J", "-t", self._pane, "-S", f"-{lines}")
+        return shown.stdout.rstrip("\n") + "\n" if shown.stdout.strip() else ""
+
+    def end(self) -> None:
+        """End the session, and with it what runs in it. The next attach starts a new one."""
+        if self.available:
+            self._tmux("kill-session", "-t", self._target)
+
+    @property
+    def _target(self) -> str:
+        # "=" asks for exactly this session, not one whose name merely starts the same.
+        return f"={self.session}"
+
+    @property
+    def _pane(self) -> str:
+        """The session's current pane, for commands that act on a pane."""
+        return f"{self._target}:"
+
+    def _tmux(
+        self, *arguments: str, input: str | None = None, check: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["tmux", *arguments], input=input, capture_output=True, text=True, check=check)
+
+
+def session_name(root: Path) -> str:
+    """`workspace-aisb` for ~/aisb: one session per repository, so pairs sharing an account on
+    one machine (a checkout each, as in ~/user3/aisb) do not share a terminal."""
+    try:
+        where = root.resolve().relative_to(Path.home().resolve())
+    except ValueError:
+        where = Path(root.name)
+    return "workspace-" + (re.sub(r"[^A-Za-z0-9_-]+", "-", where.as_posix()).strip("-") or "home")
+
+
+class Pty:
+    """A program on a pseudo-terminal: its output goes to `on_output`, `write` types into it."""
+
+    def __init__(
+        self,
+        command: list[str],
+        cwd: Path,
+        cols: int,
+        rows: int,
+        on_output: Callable[[bytes], None],
+        on_exit: Callable[[], None],
+    ):
+        self._master, follower = pty.openpty()
+        self.resize(cols, rows)
+        self._process = subprocess.Popen(
+            command,
+            stdin=follower,
+            stdout=follower,
+            stderr=follower,
+            cwd=cwd,
+            env={**os.environ, "TERM": _TERM},
+            start_new_session=True,  # its own session, so the terminal is its controlling terminal
+        )
+        os.close(follower)
+        self._on_output, self._on_exit = on_output, on_exit
+        self._loop = asyncio.get_running_loop()
+        self._loop.add_reader(self._master, self._read)
+        self._closed = False
+
+    def write(self, data: bytes) -> None:
+        if not self._closed:
+            os.write(self._master, data)
+
+    def resize(self, cols: int, rows: int) -> None:
+        size = struct.pack("HHHH", max(rows, 1), max(cols, 1), 0, 0)
+        fcntl.ioctl(self._master, termios.TIOCSWINSZ, size)
+
+    def close(self) -> None:
+        """Stop the program (for tmux: detach this client) and free the terminal."""
+        if self._closed:
+            return
+        self._closed = True
+        self._loop.remove_reader(self._master)
+        if self._process.poll() is None:
+            self._process.terminate()
+        os.close(self._master)
+
+    def _read(self) -> None:
+        try:
+            data = os.read(self._master, 65536)
+        except OSError:
+            data = b""  # the program ended: Linux reports that as an error on the terminal
+        if data:
+            self._on_output(data)
+            return
+        self.close()
+        self._process.wait()
+        self._on_exit()
