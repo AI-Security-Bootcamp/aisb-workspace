@@ -627,6 +627,24 @@ async def test_editor_help_answers_nothing_at_once_while_a_cell_runs(tmp_path):
     assert (await lab.session.editor.complete("pri", 3))["matches"] == ["print"]
 
 
+async def test_nothing_is_completed_with_only_spaces_before_the_cursor(lab):
+    """IPython's completer fails on such a line, printing a traceback; the kernel is not asked."""
+    asked = []
+    complete = lab.kernel.complete
+
+    async def counting(code, cursor):
+        asked.append((code, cursor))
+        return await complete(code, cursor)
+
+    lab.kernel.complete = counting
+    for code in ("", "    ", "def f():\n    ", "x = 1\n\t"):
+        assert (await lab.session.editor.complete(code, len(code)))["matches"] == []
+    assert asked == []
+
+    assert (await lab.session.editor.complete("def f():\n    pri", 16))["matches"] == ["print"]
+    assert asked == [("def f():\n    pri", 16)]
+
+
 # ---- text cells and reviews ----
 
 

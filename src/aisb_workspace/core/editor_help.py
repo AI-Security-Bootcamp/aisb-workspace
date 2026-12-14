@@ -41,6 +41,11 @@ class EditorHelp:
             self._static.close()
 
     async def complete(self, code: str, cursor: int, cell_id: str | None = None) -> dict[str, Any]:
+        # With only spaces before the cursor on its line there is nothing to complete. Not asking
+        # also spares the kernel: IPython 9's completer fails on such a line and prints a
+        # traceback to Workspace's terminal.
+        if not code[:cursor].rsplit("\n", 1)[-1].strip():
+            return {"matches": [], "types": [], "start": cursor, "end": cursor}
         live = await self._live_completions(code, cursor)
         if live["matches"] or self._static is None:
             return live
