@@ -1,4 +1,11 @@
-from aisb_workspace.labfile.solutions import extract_solutions, resolve_markers
+import pytest
+
+from aisb_workspace.labfile.solutions import (
+    NoPlaceForSolution,
+    extract_solutions,
+    replace_definition,
+    resolve_markers,
+)
 
 SOLUTION_FILE = '''\
 """
@@ -68,3 +75,56 @@ def test_file_without_markers_is_unchanged():
 
     assert resolve_markers(source) == source
     assert extract_solutions(source) == {"f": "def f():\n    return 1"}
+
+
+# ---- putting a solution in place of the participant's attempt ----
+
+SOLVED = "def double(x):\n    return x * 2"
+
+
+@pytest.mark.parametrize(
+    ("attempt", "expected"),
+    [
+        # The definition is swapped; what is around it stays.
+        (
+            "import math\n\n\ndef double(x):\n    pass\n\n\ncheck(double)",
+            f"import math\n\n\n{SOLVED}\n\n\ncheck(double)",
+        ),
+        # Decorators belong to the definition.
+        ("@cache\ndef double(x):\n    pass\n\nprint(1)", f"{SOLVED}\n\nprint(1)"),
+        # A docstring whose lines start at the margin is still part of the function.
+        (
+            'def double(x):\n    """Twice x.\n\nMore.\n"""\n    pass\nprint(1)',
+            f"{SOLVED}\nprint(1)",
+        ),
+        # A signature over several lines.
+        ("def double(\n    x,\n) -> int:\n    pass\n\ncheck(double)", f"{SOLVED}\n\ncheck(double)"),
+        # Lines that Python ends with \r\n or a lone \r count as it counts them.
+        ("x = 1\r\ndef double(x):\r\n    pass\r\ncheck(double)", f"x = 1\n{SOLVED}\ncheck(double)"),
+        ("x = 1\rdef double(x):\r    pass\rcheck(double)", f"x = 1\n{SOLVED}\ncheck(double)"),
+    ],
+    ids=["parses", "decorated", "docstring at the margin", "split signature", "CRLF", "CR"],
+)
+def test_a_solution_takes_the_place_of_the_attempt(attempt, expected):
+    assert replace_definition(attempt, "double", SOLVED) == expected
+
+
+@pytest.mark.parametrize(
+    ("attempt", "reason"),
+    [
+        ("def double(x):\n    return x *\n\ncheck(double)", "syntax error on line 2"),
+        ("def triple(x):\n    pass", "no top-level `double`"),
+        ("class Helper:\n    def double(self):\n        pass", "no top-level `double`"),
+        ("def double(x):\n    pass\n\ndef double(x):\n    return x", "defined 2 times"),
+        ("x = 1; double = None\n", "shares a line"),
+    ],
+    ids=["syntax error", "another name", "only a method of that name", "defined twice", "shared line"],
+)
+def test_a_solution_is_put_nowhere_unless_its_place_is_certain(attempt, reason):
+    with pytest.raises(NoPlaceForSolution, match=reason):
+        replace_definition(attempt, "double", SOLVED)
+
+
+def test_a_solution_that_would_break_the_code_is_not_put_in():
+    with pytest.raises(NoPlaceForSolution, match="would not be valid Python"):
+        replace_definition("def double(x):\n    pass", "double", "def double(x)\n    return x * 2")

@@ -34,7 +34,7 @@ from ..labfile import (
     serialize_lab,
     set_field_value,
 )
-from ..labfile.solutions import replace_definition
+from ..labfile.solutions import NoPlaceForSolution, replace_definition
 from . import outputs
 from .clock import Clock, SystemClock
 from .debounce import Debounced
@@ -68,6 +68,10 @@ _KERNEL_DIED = (
 class CellLocked(PermissionError):
     def __init__(self, cell_id: str):
         super().__init__(f"{cell_id} is an instruction cell and cannot be changed.")
+
+
+class SolutionNotPlaced(ValueError):
+    """The cell has no definition for the reference solution to take the place of."""
 
 
 @dataclass(frozen=True)
@@ -447,7 +451,11 @@ class LabSession:
         return solutions.get(cell.exercise)
 
     def apply_solution(self, cell_id: str) -> None:
-        """Put the reference solution into the cell, in place of the participant's attempt."""
+        """Put the reference solution into the cell, in place of the participant's attempt.
+
+        Raises SolutionNotPlaced, changing nothing, unless the parser shows exactly what to
+        replace (see `replace_definition`).
+        """
         cell = self.notebook.get(cell_id)
         solution = self.solution_for(cell_id)
         if solution is None or cell.exercise is None:
@@ -457,10 +465,17 @@ class LabSession:
             form = parse_form(cell.source)
             target = next((f for f in form.fields if f.type in ("text", "string")), None) if form else None
             if target is None:
-                return
+                raise SolutionNotPlaced(
+                    "This cell has no text field for the reference answer. Copy it and put it in yourself."
+                )
             updated = set_field_value(cell.source, target.name, solution)
         else:
-            updated = replace_definition(cell.source, cell.exercise, solution)
+            try:
+                updated = replace_definition(cell.source, cell.exercise, solution)
+            except NoPlaceForSolution as reason:
+                raise SolutionNotPlaced(
+                    f"The solution was not put in the cell: {reason}. Copy it and put it in yourself."
+                ) from reason
         self.set_source(cell_id, updated, "participant", merge_key=("solution", cell_id))
 
     # ---- reset to original ----

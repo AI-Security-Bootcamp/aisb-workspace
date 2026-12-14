@@ -23,6 +23,7 @@ export function SolutionPanel({ cell, onClose }: SolutionPanelProps) {
   // undefined: not asked for yet; null: the server has none.
   const [solution, setSolution] = useState<string | null | undefined>(undefined);
   const panel = useRef<HTMLElement>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const element = panel.current;
@@ -78,17 +79,36 @@ export function SolutionPanel({ cell, onClose }: SolutionPanelProps) {
         <span className="solution-label">Reference solution</span>
         <span className="spacer" />
         {solution !== null && (
-          <button
-            type="button"
-            className="link"
-            title="Replace your answer in this cell with the reference solution. You can undo this."
-            onClick={async () => {
-              // The cell now shows the solution; no need to show it twice.
-              if (await workspace.applySolution(cell.id)) onClose();
-            }}
-          >
-            Copy into cell
-          </button>
+          <>
+            <button
+              type="button"
+              className="link"
+              title="Copy the reference solution, to put it where you want it"
+              onClick={async () => {
+                await navigator.clipboard.writeText(solution);
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 2000);
+              }}
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button
+              type="button"
+              className="link"
+              title={
+                isCode
+                  ? `Replace your \`${cell.options.exercise}\` in this cell with the reference solution; the rest of the cell stays. You can undo this.`
+                  : "Put the reference answer in this cell's text field. You can undo this."
+              }
+              onClick={async () => {
+                // The cell now shows the solution; no need to show it twice. If the cell has nothing
+                // for it to replace, the server says so and the panel stays open, to copy from.
+                if (await workspace.applySolution(cell.id)) onClose();
+              }}
+            >
+              {isCode ? `Replace ${cell.options.exercise ?? "it"} in cell` : "Put in cell"}
+            </button>
+          </>
         )}
         <button type="button" className="link" onClick={onClose}>
           Close

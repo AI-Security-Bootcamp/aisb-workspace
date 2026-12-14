@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from aisb_workspace.core.files import LabFiles
-from aisb_workspace.core.session import CellLocked, Delays, LabSession
+from aisb_workspace.core.session import CellLocked, Delays, LabSession, SolutionNotPlaced
 from aisb_workspace.labfile import FormError
 
 from .fakes import FakeClock, FakeKernel
@@ -359,6 +359,15 @@ async def test_apply_solution_replaces_only_the_definition(tmp_path):
     assert lab.cell("c01").source == "def double(x):\n    return x * 2\n\n\ncheck(double)"
     lab.session.undo()
     assert "pass" in lab.cell("c01").source
+
+
+async def test_a_solution_with_nothing_to_replace_is_refused_and_the_cell_kept(tmp_path):
+    attempt = '# %% exercise="double"\ndef twice(x):\n    return x *\n'
+    lab = await Lab(tmp_path, text=attempt).start()
+
+    with pytest.raises(SolutionNotPlaced, match="not put in the cell: the code has a syntax error"):
+        lab.session.apply_solution("c01")
+    assert lab.cell("c01").source == "def twice(x):\n    return x *"
 
 
 async def test_text_solution_from_a_file_fills_the_text_field(tmp_path):
