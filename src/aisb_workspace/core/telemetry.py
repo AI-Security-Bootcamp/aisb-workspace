@@ -89,14 +89,25 @@ class EventLog:
             with open(self.path, "a", encoding="utf-8") as file:
                 # The lock keeps lines whole and lets one process at a time move a full log aside.
                 fcntl.flock(file, fcntl.LOCK_EX)
-                if file.tell() + len(line) > self._max_bytes and self.path.exists():
-                    self.path.rename(self.path.with_name(f"events-{time.strftime('%Y%m%dT%H%M%S')}.jsonl"))
+                size = file.tell()
+                # A full log is moved aside; an empty one never is, whatever the line's size.
+                if size > 0 and size + len(line) > self._max_bytes and self.path.exists():
+                    self.path.rename(self._aside_path())
                     with open(self.path, "a", encoding="utf-8") as fresh:
                         fresh.write(line)
                 else:
                     file.write(line)
         except OSError as error:  # telemetry must never get in the participant's way
             log.warning("Could not record %s in %s: %s", type, self.path, error)
+
+    def _aside_path(self) -> Path:
+        """A new name for a full log: never one already taken, or that log would be overwritten."""
+        stamp = time.strftime("%Y%m%dT%H%M%S")
+        aside, number = self.path.with_name(f"events-{stamp}.jsonl"), 0
+        while aside.exists():  # moved aside within the same second already
+            number += 1
+            aside = self.path.with_name(f"events-{stamp}-{number}.jsonl")
+        return aside
 
 
 class NoLog(EventLog):
