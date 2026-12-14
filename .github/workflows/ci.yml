@@ -24,7 +24,17 @@ jobs:
         # The oldest Python the package supports, and a current one.
         python: ["3.11", "3.13"]
     steps:
-      - uses: actions/checkout@v5
+      # This repository uses SHA-256 commit ids, and actions/checkout creates a SHA-1
+      # repository, which cannot fetch them. So: a SHA-256 repository, and the one commit.
+      - name: Check out
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       # The terminal's integration tests drive a real tmux.
       - name: Install tmux
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tmux
@@ -41,7 +51,17 @@ jobs:
     name: Lint and types
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      # This repository uses SHA-256 commit ids, and actions/checkout creates a SHA-1
+      # repository, which cannot fetch them. So: a SHA-256 repository, and the one commit.
+      - name: Check out
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
@@ -59,7 +79,17 @@ jobs:
       run:
         working-directory: ui
     steps:
-      - uses: actions/checkout@v5
+      # This repository uses SHA-256 commit ids, and actions/checkout creates a SHA-1
+      # repository, which cannot fetch them. So: a SHA-256 repository, and the one commit.
+      - name: Check out
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            fetch -q --depth=1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v5
         with:
           node-version: 22
