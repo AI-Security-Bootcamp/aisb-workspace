@@ -104,7 +104,8 @@ def _fold_stream(outputs: list[Output], name: str, text: str) -> Change:
     last = outputs[-1] if outputs else None
     if not (last and last["output_type"] == "stream" and last["name"] == name):
         return _append(
-            outputs, {"output_type": "stream", "name": name, "text": _apply_carriage_returns(text)}
+            outputs,
+            {"output_type": "stream", "name": name, "text": _truncate_middle(_apply_carriage_returns(text))},
         )
 
     index = len(outputs) - 1

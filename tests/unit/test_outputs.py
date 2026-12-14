@@ -108,3 +108,12 @@ def test_folder_defers_a_waiting_clear_until_the_next_output():
     changes = folder.apply(stream("frame 2"))
     assert [change["kind"] for change in changes] == ["clear", "append"]
     assert [o["text"] for o in folder.outputs] == ["frame 2"]
+
+
+def test_a_huge_first_chunk_of_output_is_cut_too(monkeypatch):
+    monkeypatch.setattr(outputs, "MAX_STREAM_CHARS", 100)
+    stored: list = []
+
+    outputs.fold(stored, stream("x" * 1000))
+
+    assert len(stored[0]["text"]) < 200 and "output truncated" in stored[0]["text"]

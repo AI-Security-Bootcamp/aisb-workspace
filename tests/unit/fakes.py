@@ -29,6 +29,7 @@ class FakeKernel:
         update <id> <text>  update the display with id <id>
         input <prompt>    ask for input, then print the answer
         wait              block until the test sets `kernel.gate`, or until an interrupt
+        catch             like wait, but an interrupt is caught: the cell then ends normally
         redraw            clear the output, but only once the next output arrives
         capture <comm>    an Output widget with comm id <comm> starts capturing this run
         fail              raise an error
@@ -94,6 +95,9 @@ class FakeKernel:
                 self._input = asyncio.get_running_loop().create_future()
                 emit(_message("input_request", prompt=argument, password=False))
                 emit(_message("stream", name="stdout", text=await self._input + "\n"))
+            elif directive == "catch":
+                if await self._wait_for_gate() == "restart":
+                    return {"status": "aborted"}
             elif directive == "wait":
                 stopped = await self._wait_for_gate()
                 if stopped == "restart":

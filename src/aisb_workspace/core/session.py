@@ -248,6 +248,9 @@ class LabSession:
 
     def snapshot(self) -> dict[str, Any]:
         """Everything a newly connected browser needs to draw the lab."""
+        # Output waiting to be sent is already in the cells: send it first, or a browser
+        # that gets both this snapshot and that output afterwards would show it twice.
+        self._runner.flush_output()
         solutions = self._solutions()
         cells = []
         for cell in self.notebook.cells:

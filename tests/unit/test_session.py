@@ -554,6 +554,55 @@ async def test_interrupt_also_drops_the_runs_waiting_their_turn(tmp_path):
     assert (lab.cell("c02").status, lab.cell("c02").run_ok) == ("idle", None)
 
 
+async def test_stop_drops_the_rest_of_run_all_even_if_the_stopped_cell_catches_it(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\ncatch\n\n# %%\nprint two\n").start()
+    run_all = asyncio.ensure_future(lab.session.run_all("participant"))
+    await running(lab, "c01")
+
+    await lab.session.interrupt()  # the first cell catches KeyboardInterrupt and ends "ok"
+
+    await run_all
+    assert lab.kernel.executed == ["catch"], "the second cell must not run after Stop"
+    assert lab.cell("c02").status == "idle"
+
+
+async def test_output_waiting_to_be_sent_is_not_shown_twice_after_a_snapshot(tmp_path):
+    delays = Delays(save=0, lint=0, output=0.05, remember_outputs=0)  # output is sent 50 ms late
+    lab = await Lab(tmp_path, text="# %%\nprint one\nwait\nprint two\n", delays=delays).start()
+    run = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    await running(lab, "c01")
+    await asyncio.sleep(0)  # "one" is in the cell's outputs, but not sent yet
+
+    lab.session.insert_cell("", "code", None, "participant")  # a partner adds a cell: a snapshot
+    lab.kernel.gate.set()
+    await run
+
+    # What a browser shows: the last snapshot, then the output changes sent after it.
+    last = max(i for i, event in enumerate(lab.events) if event["type"] == "notebook")
+    shown = next(c for c in lab.events[last]["cells"] if c["id"] == "c01")["outputs"]
+    for event in lab.events[last + 1 :]:
+        if event["type"] == "cell_output" and event["id"] == "c01":
+            for change in event["changes"]:
+                assert change["kind"] == "append_text", change
+                shown[change["index"]]["text"] += change["text"]
+    one_and_two = [{"output_type": "stream", "name": "stdout", "text": "one\ntwo\n"}]
+    assert shown == lab.cell("c01").outputs == one_and_two
+
+
+async def test_a_display_redrawn_many_times_between_sends_is_sent_once(tmp_path):
+    delays = Delays(save=0, lint=0, output=0.05, remember_outputs=0)
+    lab = await Lab(tmp_path, text="# %%\nshow d a\nupdate d b\nupdate d c\nwait\n", delays=delays).start()
+    run = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    await running(lab, "c01")
+    await asyncio.sleep(0.08)
+
+    sent = [change for event in lab.of_type("cell_output") for change in event["changes"]]
+    assert [change["kind"] for change in sent] == ["clear", "append", "replace"]
+    assert sent[-1]["output"]["data"] == {"text/plain": "c"}, "only the last drawing is sent"
+    lab.kernel.gate.set()
+    await run
+
+
 async def test_the_assistants_interrupt_leaves_the_participants_run_alone(tmp_path):
     lab = await Lab(tmp_path, text="# %%\nwait\n").start()
     run = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
