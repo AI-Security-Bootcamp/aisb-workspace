@@ -39,6 +39,9 @@ class Cell:
     outputs: list[dict[str, Any]] = field(default_factory=list)
     # The outputs were restored from an earlier run of Workspace: the kernel that made them is gone.
     outputs_are_old: bool = False
+    # With outputs_are_old: the code that made them. The cell may have been edited since, and
+    # the outputs are remembered with this code, never with the edit (not sent to the page).
+    old_outputs_source: str | None = None
     execution_count: int | None = None
     # The source this cell had when it last ran in the current kernel (None: not run).
     executed_source: str | None = None
@@ -72,7 +75,7 @@ class Cell:
     def forget_run(self) -> None:
         """Drop everything a run left behind (used when the kernel restarts)."""
         self.status, self.outputs, self.execution_count = "idle", [], None
-        self.outputs_are_old = False
+        self.outputs_are_old, self.old_outputs_source = False, None
         self.executed_source, self.run_ok, self.run_sequence, self.run_by = None, None, None, None
         self.run_started_at = None
 

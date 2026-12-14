@@ -168,6 +168,21 @@ async def test_runs_edits_and_kernel_trouble_are_recorded(tmp_path, log):
     assert "print" not in json.dumps(events).replace("print edited", ""), "no code is recorded"
 
 
+async def test_a_cancelled_queued_run_is_not_recorded_as_a_run(tmp_path, log):
+    lab = await Lab(tmp_path, text=LAB).start()
+    telemetry = LabTelemetry(log, lab.session, "day2_answers.py")
+    cell = lab.session.notebook.cells[3].id
+    last_run = {"type": "cell_run", "id": cell, "run_ok": True, "run_started_at": None}
+
+    telemetry({**last_run, "status": "queued"})
+    telemetry({**last_run, "status": "idle"})  # taken off the queue: still shows its last run
+    assert not log.path.exists() or of_type(read(log), "cell_run") == []
+
+    telemetry({**last_run, "status": "running"})
+    telemetry({**last_run, "status": "idle"})
+    assert len(of_type(read(log), "cell_run")) == 1
+
+
 async def test_prompts_and_the_assistants_turns_are_recorded(tmp_path, log):
     lab = await Lab(tmp_path, text=LAB).start()
     telemetry = LabTelemetry(log, lab.session, "day2_answers.py")

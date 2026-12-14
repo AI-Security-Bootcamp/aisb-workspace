@@ -33,7 +33,12 @@ class Transcript:
     def __init__(self, broadcast: Broadcast, earlier_items: list[ChatItem] | None = None):
         self.items: list[ChatItem] = list(earlier_items or [])
         self._broadcast = broadcast
-        self._ids = itertools.count(len(self.items) + 1)
+        # New ids follow the largest earlier one: the chat may have been cleared, so the earlier
+        # items can be m6 and m7, and counting them would hand out m6 again.
+        self._ids = itertools.count(max(map(_number, self.items), default=0) + 1)
+        for item in self.items:
+            if "id" not in item:
+                item["id"] = f"m{next(self._ids)}"
 
     def add(self, **item: Any) -> ChatItem:
         item["id"] = f"m{next(self._ids)}"
@@ -51,6 +56,12 @@ class Transcript:
     def clear(self) -> None:
         self.items.clear()
         self._broadcast({"type": "chat_reset"})
+
+
+def _number(item: ChatItem) -> int:
+    """The number in an item's id ("m12" is 12); 0 for an item without one."""
+    number = str(item.get("id", ""))[1:]
+    return int(number) if number.isdigit() else 0
 
 
 class Relay:

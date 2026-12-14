@@ -46,7 +46,8 @@ def resolve_markers(source: str) -> str:
     """Rewrite `if "SOLUTION":` style blocks to the code the reference solution runs."""
     while True:
         lines = source.split("\n")
-        marker = _first_marker(ast.parse(source))
+        tree = ast.parse(source)
+        marker = _first_marker(tree)
         if marker is None:
             return source
         if isinstance(marker, ast.Expr):
@@ -54,6 +55,9 @@ def resolve_markers(source: str) -> str:
             replacement: list[str] = []
         else:
             replacement = _unwrapped_body(marker, lines) if _marker_name(marker) in _KEEP_BODY else []
+        if not replacement and _alone_in_block(tree, marker):
+            # A block cannot be empty: `def f():` with only `if "SKIP":` in it keeps a `pass`.
+            replacement = [lines[marker.lineno - 1][: marker.col_offset] + "pass"]
         assert marker.end_lineno is not None
         source = "\n".join([*lines[: marker.lineno - 1], *replacement, *lines[marker.end_lineno :]])
 
@@ -73,6 +77,17 @@ def _first_marker(tree: ast.Module) -> ast.If | ast.Expr | None:
         if isinstance(node, ast.Expr) and name == "SOLUTION":
             return node
     return None
+
+
+def _alone_in_block(tree: ast.Module, node: ast.stmt) -> bool:
+    """Whether `node` is the only statement of a block inside the module (a body, an else)."""
+    for parent in ast.walk(tree):
+        if parent is tree:
+            continue  # a module may be empty
+        for _, value in ast.iter_fields(parent):
+            if isinstance(value, list) and node in value:
+                return len(value) == 1
+    return False
 
 
 def _unwrapped_body(block: ast.If, lines: list[str]) -> list[str]:

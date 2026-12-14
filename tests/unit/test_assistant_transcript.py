@@ -110,3 +110,17 @@ def test_subagent_chatter_is_not_shown():
     relay.handle(stream({"type": "content_block_start", "content_block": {"type": "text"}}, parent="t9"))
 
     assert transcript.items == []
+
+
+def test_a_restored_chat_keeps_ids_unique():
+    # A chat cleared once and continued: its items are m6 and m7, and the restart notice has no id.
+    earlier = [
+        {"id": "m6", "kind": "user", "text": "hi"},
+        {"id": "m7", "kind": "assistant", "text": "hello"},
+        {"kind": "notice", "text": "Workspace was restarted."},
+    ]
+    transcript = Transcript(lambda event: None, earlier)
+
+    transcript.add(kind="user", text="again")
+
+    assert [item["id"] for item in transcript.items] == ["m6", "m7", "m8", "m9"]

@@ -121,6 +121,8 @@ class LabTelemetry:
         self._lab = lab
         self._last_edit: dict[str, float] = {}
         self._chat_seen: set[str] = set()
+        # Cells seen running: only their next idle event is a finished run.
+        self._running: set[str] = set()
         # The assistant's tool calls since its last turn ended, summed up when it ends.
         self._tools: Counter[str] = Counter()
         self._tool_errors = 0
@@ -144,9 +146,8 @@ class LabTelemetry:
         kind = event.get("type")
         if kind == "cell_source":
             self._edited(event["id"], event.get("actor", "participant"))
-        elif kind == "cell_run" and event.get("status") == "idle" and event.get("run_ok") is not None:
-            # A finished run. (While queued, a cell still shows how its last run went.)
-            self._ran(event)
+        elif kind == "cell_run":
+            self._run_state(event)
         elif kind == "kernel":
             self._kernel(event.get("status", ""), event.get("message", ""))
         elif kind == "save_failed" and event.get("message") != self._save_problem:
@@ -162,6 +163,20 @@ class LabTelemetry:
         if now - self._last_edit.get(cell, -EDIT_INTERVAL) >= EDIT_INTERVAL:
             self._last_edit[cell] = now
             self.record("cell_edited", cell, by=actor)
+
+    def _run_state(self, event: dict[str, Any]) -> None:
+        """Record a run when it finishes: the cell went from running to idle.
+
+        A queued run that is cancelled also goes back to idle, still showing how the
+        cell's last run went; that is not a new run.
+        """
+        cell_id, status = event["id"], event.get("status")
+        if status == "running":
+            self._running.add(cell_id)
+        elif status == "idle" and cell_id in self._running:
+            self._running.discard(cell_id)
+            if event.get("run_ok") is not None:
+                self._ran(event)
 
     def _ran(self, event: dict[str, Any]) -> None:
         cell_id = event["id"]

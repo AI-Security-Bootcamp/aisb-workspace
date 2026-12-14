@@ -70,6 +70,15 @@ def test_resolved_file_is_valid_python_without_markers():
     assert "TODO" not in resolved
 
 
+def test_a_block_left_empty_by_a_dropped_marker_keeps_a_pass():
+    source = 'def only_debugging():\n    if "SKIP":\n        print("debug")\n\n\ndef f():\n    return 1\n'
+
+    resolved = resolve_markers(source)
+
+    assert resolved.startswith("def only_debugging():\n    pass\n")
+    assert extract_solutions(source)["f"] == "def f():\n    return 1"
+
+
 def test_file_without_markers_is_unchanged():
     source = "def f():\n    return 1\n"
 

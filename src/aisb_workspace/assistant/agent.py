@@ -48,10 +48,13 @@ AUTO_MODE = {
     ],
     "hard_deny": [
         "$defaults",
-        "Writes Beyond This Machine: any action that changes state on a system other than this "
-        "machine: requests other than GET or HEAD to outside hosts, uploads, git push, publishing "
-        "packages or images, logging in, posting or sending messages. Blocked even when the user "
-        "asks; the assistant gives the user the command to run instead.",
+        "Writes Beyond This Machine: any action that creates, changes or deletes something on a "
+        "system other than this machine: uploads, git push, publishing packages or images, "
+        "creating or changing accounts, keys, files or settings on outside services, logging in, "
+        "posting or sending messages. Reading from outside hosts is not a write. Neither are "
+        "calls to model inference APIs (a chat completion is a POST but changes nothing), nor "
+        "running the lab's own code, tests or evals, which call such APIs. Blocked even when the "
+        "user asks; the assistant gives the user the command to run instead.",
     ],
 }
 
@@ -104,14 +107,18 @@ class Assistant:
 
     async def reset(self) -> None:
         """Forget the conversation; the next message starts a fresh one."""
-        await self.interrupt()  # do not make the participant wait for a turn they are discarding
         await self.close()
         self._transcript.clear()
         self._relay = Relay(self._transcript, TOOL_PREFIX)
         self._remember_chat()
 
     async def close(self) -> None:
-        """End the conversation with Claude Code. Messages still waiting are dropped, not answered."""
+        """End the conversation with Claude Code. Messages still waiting are dropped, not answered.
+
+        A turn in progress is stopped first: it would keep working on a lab that is being
+        closed (or a conversation being discarded), and keep the participant waiting.
+        """
+        await self.interrupt()
         while not self._prompts.empty():
             self._prompts.get_nowait()
         if self._worker and not self._worker.done():
@@ -188,7 +195,7 @@ class Assistant:
             return []  # nothing saved, or not a chat we understand
         if earlier and earlier[-1]["kind"] != "notice":
             notice = "Workspace was restarted. The assistant does not remember the conversation above."
-            earlier.append({"id": f"m{len(earlier) + 1}", "kind": "notice", "text": notice})
+            earlier.append({"kind": "notice", "text": notice})  # the transcript gives it an id
         return earlier
 
     def _remember_chat(self) -> None:

@@ -237,7 +237,12 @@ class NotebookTools:
             fields = ", ".join(f"{f.name} ({f.type})" for f in form.fields)
             block += f"\nShown to the participant as a form with the fields: {fields}"
         if include_outputs and cell.outputs:
-            block += f"\nOutput:\n```\n{outputs.as_text(cell.outputs)}\n```"
+            label = "Output"
+            if cell.outputs_are_old:
+                # Shown again after Workspace restarted: Python has none of the variables it made.
+                label += " from an earlier session (Python has restarted since"
+                label += "; the code was edited since)" if cell.source != cell.old_outputs_source else ")"
+            block += f"\n{label}:\n```\n{outputs.as_text(cell.outputs)}\n```"
         return block
 
     # ---- changing ----
