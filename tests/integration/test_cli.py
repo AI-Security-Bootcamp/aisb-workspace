@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import socket
 import sys
 
 import httpx
@@ -18,6 +19,7 @@ async def test_started_from_the_command_line_a_lab_can_be_run_in_the_browser(tmp
     environment = {**os.environ, "HOME": str(tmp_path), "PYTHONUNBUFFERED": "1"}
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "aisb_workspace.cli", str(lab), "--python", sys.executable,
+        "--port", str(_free_port()),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=environment,
     )  # fmt: skip
     try:
@@ -43,8 +45,7 @@ async def test_started_from_the_command_line_a_lab_can_be_run_in_the_browser(tmp
         assert event["run_ok"] is True
         assert text == f"ran in {tmp_path.name}\n"
     finally:
-        process.terminate()
-        await process.wait()
+        await _stop(process)
 
 
 async def test_started_without_a_lab_one_can_be_opened_from_the_page(tmp_path):
@@ -54,6 +55,7 @@ async def test_started_without_a_lab_one_can_be_opened_from_the_page(tmp_path):
     environment = {**os.environ, "HOME": str(tmp_path), "PYTHONUNBUFFERED": "1"}
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "aisb_workspace.cli", "--python", sys.executable,
+        "--port", str(_free_port()),
         cwd=tmp_path, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=environment,
     )  # fmt: skip
     try:
@@ -82,7 +84,23 @@ async def test_started_without_a_lab_one_can_be_opened_from_the_page(tmp_path):
         assert event["run_ok"] is True
         assert text == "ran in 1.1-intro\n"
     finally:
-        process.terminate()
+        await _stop(process)
+
+
+def _free_port() -> int:
+    """A port no other test's Workspace takes: they run in parallel, and would all try 8765 first."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+async def _stop(process) -> None:
+    """Stop Workspace; if it has not exited after a while, kill it, so a test never hangs here."""
+    process.terminate()
+    try:
+        await asyncio.wait_for(process.wait(), 10)
+    except TimeoutError:
+        process.kill()
         await process.wait()
 
 
