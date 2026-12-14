@@ -279,7 +279,11 @@ describe("pairing", () => {
     );
 
     expect(state.cells[0].source).toBe("a + theirs");
-    expect(state.notice).toEqual({ kind: "typing_replaced", cellId: "c01", mine: "a + mine", by: { tab: "tab2" } });
+    expect(state.notice).toEqual({
+      kind: "typing_replaced",
+      lost: [{ cellId: "c01", mine: "a + mine" }],
+      by: { tab: "tab2" },
+    });
   });
 
   it("says so when a reload replaced it, and keeps saying so over the reload's announcement", () => {
@@ -290,7 +294,47 @@ describe("pairing", () => {
       { type: "lab_reloaded", changed: ["c01"], added: [], removed: 0, conflicts: [] },
     );
 
-    expect(state.notice).toMatchObject({ kind: "typing_replaced", mine: "a + mine", by: null });
+    expect(state.notice).toMatchObject({ kind: "typing_replaced", lost: [{ mine: "a + mine" }], by: null });
+  });
+
+  it("lists every cell whose typing was replaced, not only the first", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" }), cell("c02", { source: "b" })),
+      { type: "local_source", id: "c01", source: "a + mine" },
+      { type: "local_source", id: "c02", source: "b + mine" },
+      { ...init([cell("c01", { source: "a + theirs" }), cell("c02", { source: "b + theirs" })]), type: "notebook" },
+    );
+
+    expect(state.notice).toMatchObject({
+      kind: "typing_replaced",
+      lost: [
+        { cellId: "c01", mine: "a + mine" },
+        { cellId: "c02", mine: "b + mine" },
+      ],
+    });
+  });
+
+  it("keeps saying typing was lost over notices that come after it", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "a + mine" },
+      sourceEvent("c01", "a + theirs", { origin: "tab2" }),
+      { type: "notice", notice: { kind: "error", message: "Something else went wrong." } },
+    );
+
+    expect(state.notice?.kind).toBe("typing_replaced");
+  });
+
+  it("says what was typed in a lab that a partner closed before it was sent, to copy", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "my answer" },
+      { type: "local_field", id: "c01", name: "LIMIT", value: 7 },
+      init([cell("c01", { source: "another lab's cell" })], { title: "Other lab", path: "other_answers.py" }),
+    );
+
+    expect(state.cells[0].source).toBe("another lab's cell");
+    expect(state.notice).toEqual({ kind: "typing_left_behind", lab: "Lab", texts: ["my answer", "LIMIT = 7"] });
   });
 
   it("carries this tab's unsent typing over onto a partner's edit of another line", () => {
@@ -725,6 +769,17 @@ describe("the assistant's chat", () => {
 // ---- everything else ----
 
 describe("saved state", () => {
+  it("counts a form field as unsaved until the server has it", () => {
+    const changed = after(opened(cell("c01", { source: "LIMIT = 5  # @param" })), {
+      type: "local_field",
+      id: "c01",
+      name: "LIMIT",
+      value: 7,
+    });
+
+    expect(hasUnsavedChanges(changed)).toBe(true);
+  });
+
   it("counts typing as unsaved until the server has written it", () => {
     const typed = after(opened(cell("c01", { source: "a" })), { type: "local_source", id: "c01", source: "ab" });
     expect(hasUnsavedChanges(typed)).toBe(true);

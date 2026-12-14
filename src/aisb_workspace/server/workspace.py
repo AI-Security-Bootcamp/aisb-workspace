@@ -261,7 +261,7 @@ class Workspace:
                 busy = await asyncio.to_thread(self.terminal.paste, code, execute)
             except TerminalUnavailable as error:
                 raise OperationError("terminal_unavailable", str(error)) from error
-            # `busy`: a program in the foreground (`inspect view`, python) kept Enter from being pressed.
+            # `busy`: a program in the foreground (`inspect view`, python) kept anything from being pasted.
             return {"ran": execute and busy is None, "busy": busy}
 
         async def terminal_end(message: Message, tab: str) -> Reply:

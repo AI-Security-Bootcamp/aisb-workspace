@@ -57,6 +57,13 @@ export function isRunnable(info: string | undefined): boolean {
 }
 
 /**
+ * Control characters other than tab and newline. A page does not show them, but a terminal
+ * acts on them: an escape sequence in a command could run lines that were only pasted.
+ */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+/**
  * A code block gets a button that copies it; a shell block also gets buttons
  * that run it in the terminal, or put it there to edit first (the Markdown
  * component makes the buttons work).
@@ -64,7 +71,9 @@ export function isRunnable(info: string | undefined): boolean {
 const labRenderer: MarkedExtension["renderer"] = {
   ...renderer,
   code(token) {
-    const block = renderer.code!.call(this, token) as string;
+    // What is shown is what is copied, pasted and run: without characters nobody can see.
+    const shown = { ...token, text: token.text.replace(CONTROL_CHARACTERS, "") };
+    const block = renderer.code!.call(this, shown) as string;
     const copy = `<button type="button" class="copy-code" title="Copy to the clipboard" aria-label="Copy this code"></button>`;
     const terminal = isRunnable(token.lang)
       ? `<button type="button" class="run-code" title="Run this in the terminal" aria-label="Run this in the terminal"></button>` +

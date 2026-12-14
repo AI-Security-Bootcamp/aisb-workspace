@@ -71,11 +71,23 @@ export type Notice =
   | ({ kind: "undone"; undoable: boolean } & Omit<UndoneEvent, "type">)
   /**
    * Someone else's change (a partner, the assistant, the lab file) replaced text this tab had
-   * typed but not yet got to the server. `mine` is that text; `by` says whose change it was.
+   * typed but not yet got to the server: in each of `lost`, `mine` is that text. `by` says
+   * whose change it was (null when not known, or when several made them).
    */
-  | { kind: "typing_replaced"; cellId: string; mine: string; by: ChangeBy }
+  | { kind: "typing_replaced"; lost: LostTyping[]; by: ChangeBy }
+  /**
+   * Another lab was opened (by a partner, say) while this tab's typing in `lab` was on its
+   * way: it never reached that lab's file. `texts` holds it, for the participant to copy.
+   */
+  | { kind: "typing_left_behind"; lab: string; texts: string[] }
   /** A server started in the terminal is listening, and Workspace forwards its port. */
   | { kind: "port_forwarded"; port: number; label: string };
+
+/** Text typed in a cell that another change replaced before it reached the server. */
+export interface LostTyping {
+  cellId: string;
+  mine: string;
+}
 
 /** Whose change replaced typing: a tab (a partner), the assistant, or something else (the lab file, an undo). */
 export type ChangeBy = { tab: string } | { assistant: true } | null;
@@ -199,6 +211,8 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
         ),
       };
     case "notice":
+      // Typing that was lost must not be missed: other notices wait until it is dismissed.
+      if (action.notice !== null && isLostTyping(state.notice)) return state;
       return { ...state, notice: action.notice };
   }
 }
@@ -215,10 +229,19 @@ export function awaitsReview(cell: Pick<Cell, "review_baseline" | "review_added"
   return cell.review_baseline !== null || cell.review_added;
 }
 
+/** Whether this tab holds edits (code or form fields) that the server has not confirmed yet. */
+export function hasUnsentEdits(state: WorkspaceState): boolean {
+  return state.cells.some(
+    (cell) =>
+      (cell.unconfirmedSource && cell.source !== cell.serverSource) || Object.keys(cell.unconfirmedFields).length > 0,
+  );
+}
+
 /** Whether the lab differs from what the server last wrote to the lab file. */
 export function hasUnsavedChanges(state: WorkspaceState): boolean {
   const saved = state.savedContent;
   return (
+    hasUnsentEdits(state) ||
     state.cells.length !== saved.length ||
     state.cells.some((cell, index) => cell.id !== saved[index][0] || cell.source !== saved[index][1])
   );
@@ -243,9 +266,13 @@ export function fieldValue(cell: CellState, name: string, serverValue: FieldValu
 
 function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): WorkspaceState {
   switch (event.type) {
-    case "init":
+    case "init": {
+      const another = isAnotherLab(state, event.path);
+      const leftBehind = another ? typingLeftBehind(state) : null;
+      const adopted = adoptSnapshot(another ? freshState(state) : state, event, at);
       return {
-        ...adoptSnapshot(isAnotherLab(state, event.path) ? freshState(state) : state, event, at),
+        ...adopted,
+        notice: leftBehind ?? adopted.notice,
         tab: event.tab,
         loaded: true,
         labOpen: true,
@@ -254,8 +281,9 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         // holds what the server has. If a save is still due, a `saved` event follows.
         savedContent: event.cells.map((cell) => [cell.id, cell.source] as const),
       };
+    }
     case "lab_reloaded":
-      if (state.notice?.kind === "typing_replaced") return state; // the cells' bars still show the reload
+      if (isLostTyping(state.notice)) return state; // the cells' bars still show the reload
       return {
         ...state,
         notice: {
@@ -268,7 +296,7 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         },
       };
     case "no_lab":
-      return { ...freshState(state), tab: event.tab, loaded: true };
+      return { ...freshState(state), tab: event.tab, loaded: true, notice: typingLeftBehind(state) };
     case "notebook":
       return adoptSnapshot(state, event, at);
     case "cell_source": {
@@ -295,7 +323,9 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         ...updateCell(state, event.id, (cell) => withServerSource(cell, event, fromThisTab)),
         canUndo: event.can_undo,
         canRedo: event.can_redo,
-        notice: (!fromThisTab && replacedTyping(before, event.source, by)) || withoutUndoOffer(state.notice),
+        notice: fromThisTab
+          ? withoutUndoOffer(state.notice)
+          : withLostTyping(state.notice, replacedTyping(before, event.source), by),
       };
     }
     case "presence":
@@ -303,7 +333,7 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
     case "ports":
       return { ...state, ports: event.forwards, notice: state.notice ?? newlyForwarded(state.ports, event.forwards) };
     case "undone":
-      if (state.notice?.kind === "typing_replaced") return state;
+      if (isLostTyping(state.notice)) return state;
       return {
         ...state,
         notice: {
@@ -468,19 +498,46 @@ function newlyForwarded(before: Forward[] | null, after: Forward[]): Notice | nu
 }
 
 /**
- * The notice for text this tab typed and had not got to the server, which another change
- * replaced (the server's version wins); null if nothing typed here was lost.
+ * Text this tab typed and had not got to the server, which another change replaced (the
+ * server's version wins); null if nothing typed here was lost.
  */
-function replacedTyping(before: CellState | undefined, source: string, by: ChangeBy): Notice | null {
+function replacedTyping(before: CellState | undefined, source: string): LostTyping | null {
   if (before === undefined || !before.unconfirmedSource || before.source === source) return null;
-  return { kind: "typing_replaced", cellId: before.id, mine: before.source, by };
+  return { cellId: before.id, mine: before.source };
+}
+
+/** `notice`, with `lost` typing added to what it already says was lost (if anything was). */
+function withLostTyping(notice: Notice | null, lost: LostTyping | null, by: ChangeBy): Notice | null {
+  if (lost === null) return withoutUndoOffer(notice);
+  if (notice?.kind !== "typing_replaced") return { kind: "typing_replaced", lost: [lost], by };
+  const others = notice.lost.filter((earlier) => earlier.cellId !== lost.cellId);
+  const sameAuthor = JSON.stringify(notice.by) === JSON.stringify(by);
+  return { kind: "typing_replaced", lost: [...others, lost], by: sameAuthor ? by : null };
+}
+
+/** Whether `notice` says typing was lost: it stays until dismissed, whatever else happens. */
+function isLostTyping(notice: Notice | null): boolean {
+  return notice?.kind === "typing_replaced" || notice?.kind === "typing_left_behind";
+}
+
+/**
+ * The notice for typing (and form fields) this tab had not got to the server when another
+ * lab replaced this one; the notice already shown if nothing was on its way.
+ */
+function typingLeftBehind(state: WorkspaceState): Notice | null {
+  const texts = state.cells.flatMap((cell) => [
+    ...(cell.unconfirmedSource ? [cell.source] : []),
+    ...Object.entries(cell.unconfirmedFields).map(([name, value]) => `${name} = ${JSON.stringify(value)}`),
+  ]);
+  if (!state.labOpen || texts.length === 0) return state.notice;
+  return { kind: "typing_left_behind", lab: state.title || state.path, texts };
 }
 
 /** Replace the notebook with the server's snapshot (which arrived at `at`), keeping what is local to this tab. */
 function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: number): WorkspaceState {
   const previous = new Map(state.cells.map((cell) => [cell.id, cell]));
   let nextOutputKey = state.nextOutputKey;
-  let lost: Notice | null = null;
+  let notice = state.notice;
 
   const cells = snapshot.cells.map((cell): CellState => {
     const before = previous.get(cell.id);
@@ -489,7 +546,8 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
     // before the connection dropped, with the answer lost on the way back).
     const sentIt = before?.unconfirmedSource === true && before.sentSource === cell.source;
     const keepLocal = before !== undefined && (before.serverSource === cell.source || sentIt);
-    if (!keepLocal) lost ??= replacedTyping(before, cell.source, null);
+    const lost = keepLocal ? null : replacedTyping(before, cell.source);
+    if (lost !== null) notice = withLostTyping(notice, lost, null);
     const outputs = cell.outputs.map((output, index): OutputItem => {
       const known = before?.outputs[index];
       if (known === undefined || known.output.output_type !== output.output_type) {
@@ -523,7 +581,7 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
     canRedo: snapshot.can_redo,
     input: snapshot.input_request && inputRequest(snapshot.input_request),
     saveProblem: snapshot.save_problem ?? "",
-    notice: lost ?? withoutUndoOffer(state.notice),
+    notice: withoutUndoOffer(notice),
     nextOutputKey,
   };
 }
