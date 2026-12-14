@@ -124,3 +124,14 @@ def test_a_restored_chat_keeps_ids_unique():
     transcript.add(kind="user", text="again")
 
     assert [item["id"] for item in transcript.items] == ["m6", "m7", "m8", "m9"]
+
+
+def test_a_turn_that_ended_with_an_error_after_answering_shows_the_error_not_the_answer():
+    transcript, relay, events = make_relay()
+    message = result(is_error=True, text="Here is my answer.")
+    message.errors = ["Auto mode could not check some actions [auto_mode_unchecked]"]
+
+    relay.handle(message)
+
+    [error] = [item for item in transcript.items if item["kind"] == "error"]
+    assert error["text"] == "Auto mode could not check some actions [auto_mode_unchecked]"

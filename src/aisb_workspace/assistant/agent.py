@@ -36,6 +36,9 @@ BUILT_IN_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebFetch", "
 # What auto mode's classifier is told on top of its built-in rules ("$defaults"):
 # what this machine is for, and the one boundary it must hold even when the
 # participant asks to cross it. The instructions (prompt.py) say the same to the assistant.
+# The largest message from Claude Code the conversation can take.
+MAX_MESSAGE_BYTES = 64 * 1024 * 1024
+
 AUTO_MODE = {
     "environment": [
         "$defaults",
@@ -179,6 +182,9 @@ class Assistant:
             model=self._settings.model,
             effort=self._settings.effort,
             cli_path=os.environ.get("CLAUDE_CLI_PATH") or None,
+            # One message from Claude Code can carry a whole plot or image; the SDK's default of
+            # 1 MiB ended the conversation at the first large one.
+            max_buffer_size=MAX_MESSAGE_BYTES,
         )
 
     # ---- the chat across restarts of Workspace ----

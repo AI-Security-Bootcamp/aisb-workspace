@@ -55,8 +55,8 @@ class NotebookTools:
     def __init__(self, session: LabSession, terminal: Terminal | None = None):
         self._session = session
         self._terminal = terminal
-        # Cells the participant edited since the assistant last read them, so
-        # it re-reads instead of overwriting work it has not seen.
+        # Cells changed by someone else (the participant, an undo, the lab file) since the
+        # assistant last read them: it must read them again before rewriting them.
         self.changed_by_participant: set[str] = set()
         session.subscribe(self._watch)
 
@@ -66,6 +66,8 @@ class NotebookTools:
     def _watch(self, event: dict[str, Any]) -> None:
         if event["type"] == "cell_source" and event["actor"] == "participant":
             self.changed_by_participant.add(event["id"])
+        elif event["type"] in ("undone", "lab_reloaded"):
+            self.changed_by_participant.update(event["changed"])
 
     def specs(self) -> list[ToolSpec]:
         return [
@@ -90,7 +92,7 @@ class NotebookTools:
             ToolSpec(
                 "edit_cell",
                 "Replace the entire source of a cell. For a small change to a long cell, prefer "
-                "replace_in_cell.",
+                "replace_in_cell. Refused for a cell changed by the participant since you last read it.",
                 _schema(["cell_id", "source"], cell_id=_CELL_ID, source={"type": "string"}),
                 self.edit_cell,
             ),
@@ -248,6 +250,13 @@ class NotebookTools:
     # ---- changing ----
 
     async def edit_cell(self, arguments: dict[str, Any]) -> ToolResult:
+        if arguments["cell_id"] in self.changed_by_participant:
+            # Rewriting the whole cell would drop what was typed there since it was read.
+            return ToolResult(
+                f"{arguments['cell_id']} was changed by the participant since you last read it. "
+                "Read it again with read_cells, then edit what is there now.",
+                is_error=True,
+            )
         try:
             cell = self._session.set_source(arguments["cell_id"], arguments["source"], "assistant")
         except (UnknownCell, CellLocked) as error:
