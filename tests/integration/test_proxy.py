@@ -118,6 +118,13 @@ def relayed(port: int) -> str:
     return f"http://{port}.localhost:8765"
 
 
+def test_a_relayed_server_keeps_its_own_framing_rules(workspace, client, lab_port):
+    """Workspace's frame-ancestors header is for its own pages only."""
+    workspace.ports.add(lab_port)
+    headers = client.get(f"{relayed(lab_port)}/").headers
+    assert "x-frame-options" not in headers and "content-security-policy" not in headers
+
+
 def test_a_forwarded_port_is_relayed_as_if_opened_on_the_machine(workspace, client, lab_port):
     workspace.ports.add(lab_port)
     origin = relayed(lab_port)

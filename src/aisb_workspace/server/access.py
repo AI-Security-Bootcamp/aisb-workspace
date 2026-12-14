@@ -20,6 +20,16 @@ browser, which can send requests to `localhost` too. `LocalOnly` closes it:
 
 Everything else is served over GET and changes nothing, and other sites cannot
 read the responses, because browsers keep pages from reading other origins.
+
+Two ways remain for a page to act as Workspace's own, and both are closed here
+and in workspace.py:
+
+- Framing: another page (a relayed one, any site) shows Workspace in a hidden
+  frame and lures clicks and keystrokes into it. Workspace's own responses say
+  only Workspace may frame it (`frame-ancestors 'self'`).
+- Files next to the lab: HTML or SVG a lab wrote (model output, an exported
+  report) would run with Workspace's origin. `/files` serves such documents in a
+  sandbox of their own origin (see `Workspace.serve_file`).
 """
 
 import ipaddress
@@ -27,7 +37,7 @@ from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .proxy import forwarded_port
 
@@ -36,6 +46,11 @@ from .proxy import forwarded_port
 LOOPBACK = "127.0.0.1"
 # WebSocket close code for "not allowed" (4000-4999 are for applications).
 WEBSOCKET_FORBIDDEN = 4403
+# Only Workspace's own pages may show Workspace in a frame (X-Frame-Options for older browsers).
+NOT_FRAMED = [
+    (b"content-security-policy", b"frame-ancestors 'self'"),
+    (b"x-frame-options", b"SAMEORIGIN"),
+]
 
 
 class LocalOnly:
@@ -54,6 +69,9 @@ class LocalOnly:
             await _deny(scope, receive, send, "Workspace only answers at http://localhost.")
         elif scope["type"] == "websocket" and not _same_origin(headers):
             await _deny(scope, receive, send, "")
+        elif scope["type"] == "http" and forwarded_port(headers.get("host", "")) is None:
+            # Workspace's own pages (not a relayed port's): never shown in another page's frame.
+            await self._app(scope, receive, _adding_headers(send, NOT_FRAMED))
         else:
             await self._app(scope, receive, send)
 
@@ -67,6 +85,17 @@ async def _deny(scope: Scope, receive: Receive, send: Send, message: str) -> Non
         await send({"type": "websocket.close", "code": WEBSOCKET_FORBIDDEN})
     else:
         await PlainTextResponse(message, status_code=403)(scope, receive, send)
+
+
+def _adding_headers(send: Send, extra: list[tuple[bytes, bytes]]) -> Send:
+    """`send`, adding `extra` to the response's headers."""
+
+    async def sending(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            message = {**message, "headers": [*message.get("headers", []), *extra]}
+        await send(message)
+
+    return sending
 
 
 def _addressed_to_this_machine(headers: Headers) -> bool:
