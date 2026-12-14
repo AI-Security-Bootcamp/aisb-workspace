@@ -28,7 +28,14 @@ type Status =
 const HEIGHT_KEY = "aisb-workspace.terminal-height";
 const MIN_HEIGHT = 120;
 
-export default function TerminalPanel({ forwards, onClose }: { forwards: Forward[] | null; onClose(): void }) {
+interface TerminalPanelProps {
+  forwards: Forward[] | null;
+  /** Goes up with every Run or Paste from the page: the panel reconnects then if it is not attached. */
+  uses: number;
+  onClose(): void;
+}
+
+export default function TerminalPanel({ forwards, uses, onClose }: TerminalPanelProps) {
   const workspace = useWorkspace();
   // Read when a link is clicked, which is long after the terminal was set up.
   const forwarded = useRef(forwards);
@@ -136,6 +143,15 @@ export default function TerminalPanel({ forwards, onClose }: { forwards: Forward
     setStatus({ kind: "connecting" });
     setAttempt((count) => count + 1);
   };
+
+  // A Run while the session had ended or the connection was lost starts the session on the server:
+  // reconnect, so what it runs is in view and nobody runs it twice thinking nothing happened.
+  const lastUses = useRef(uses);
+  useEffect(() => {
+    if (uses === lastUses.current) return;
+    lastUses.current = uses;
+    if (status.kind === "ended" || status.kind === "disconnected") again();
+  }, [uses, status.kind]);
 
   return (
     <section className="terminal-panel" style={{ height }} aria-label="Terminal">

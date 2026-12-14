@@ -565,7 +565,11 @@ export interface Operations {
   /** Copy the open lab, as on screen, to `<lab>_<owner>_answers.py` next to it, to work on alone. */
   copy_lab: { fields: { owner: string }; reply: CopiedLab };
   /** Paste code into the terminal's tmux session, and press Enter if `execute` (the default). */
-  terminal_run: { fields: { code: string; execute: boolean }; reply: NoReply };
+  terminal_run: {
+    fields: { code: string; execute: boolean };
+    /** `busy`: the program in the terminal's foreground, which kept Enter from being pressed; null at a prompt. */
+    reply: { ran: boolean; busy: string | null };
+  };
   /** End the terminal's tmux session and what runs in it; the next one opened is new. */
   terminal_end: { fields: NoFields; reply: NoReply };
   /** Relay this port to the browser (see `Forward`). */

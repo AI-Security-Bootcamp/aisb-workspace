@@ -18,18 +18,8 @@ def repository(tmp_path):
     (root / "2.2 monitoring").mkdir(parents=True)
     (root / "2.2 monitoring" / "day2_answers.py").write_text("# %%\n")
     git(root.parent, "init", "-q", "-b", "main", str(root))
-    git(
-        root,
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@example.com",
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "start",
-    )
+    git(root, "add", ".")
+    git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "start")
     return root
 
 
@@ -55,7 +45,7 @@ def test_a_pushed_branch_links_each_file_to_its_page(repository, remote_url):
         found.url(repository / "2.2 monitoring" / "day2_answers.py")
         == f"{blob}/2.2%20monitoring/day2_answers.py"
     )
-    assert found.url(repository / "aisb_utils" / "report.py") == f"{blob}/aisb_utils/report.py"
+    assert found.url(repository / "2.2 monitoring" / "notes.md") is None  # not pushed (yet)
     assert found.url(repository.parent / "outside.py") is None  # not in the repository
     assert (found.branch, found.reason) == ("day0/sam", "")
 

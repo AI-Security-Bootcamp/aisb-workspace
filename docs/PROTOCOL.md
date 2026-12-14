@@ -64,7 +64,7 @@ reply, so its `base` is the source that edit produced.
 | `list_labs` | | `labs`: `{path, title}` for every lab Workspace can open, sorted by path. `path` is relative to the repository Workspace started in; `title` is null if the lab names none or cannot be read. |
 | `open_lab` | `path`, as `list_labs` gives it | |
 | `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a second Workspace, `port_fixed` (this Workspace has a fixed port, so a second one needs `--port`) |
-| `terminal_run` | `code`, `execute` (default true) | Pastes `code` into the terminal's tmux session, starting it if need be, and presses Enter if `execute`. |
+| `terminal_run` | `code`, `execute` (default true) | Pastes `code` into the terminal's tmux session, starting it if need be, and presses Enter if `execute` and a shell is in the foreground. Replies `{ran, busy}`: `busy` names the program in the way (then `ran` is false), or is null. |
 | `terminal_end` | | Ends the session; the next terminal opened starts a new one. |
 | `add_port` | `port` | Forwards the port (see `ports`); `invalid_port` for a number that is no port, or Workspace's own. |
 | `remove_port` | `port` | Stops forwarding it. A server found in the terminal stays removed until its port closes. |

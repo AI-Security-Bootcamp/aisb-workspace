@@ -80,6 +80,11 @@ are resolved against the lab file's folder. A link to a file in the repository
 (`[monitor_prompt.py](day2_utils/monitor_prompt.py#L75)`) opens it in
 Workspace's file viewer at that line.
 
+A fenced block whose language is a shell (` ```bash `, `sh`, `zsh`, …) gets a
+Run button that runs it in the terminal. Mark a block that must not be run
+from there, such as a command for the participant's own laptop, with `no-run`
+after the language (` ```bash no-run `): it keeps only Copy.
+
 | Option | Meaning |
 |---|---|
 | `editable=true` | A cell for the participant's own written answer (a prose exercise). It starts with the text in the file and is theirs to edit. |

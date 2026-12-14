@@ -3,12 +3,13 @@
 The links are worked out from git each time they are asked for: the branch
 can change while Workspace runs (git checkout in the terminal). They point at
 the branch the checkout pushes to, so they show what was pushed, not what is
-on screen; a branch that was never pushed has no pages on GitHub yet.
+on screen; a branch that was never pushed has no pages on GitHub yet, and neither
+has a file that was added but not pushed.
 """
 
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 
@@ -27,13 +28,16 @@ class GitHubBranch:
     prefix: str | None
     # Why there are no links, for the participant; "" when there are.
     reason: str = ""
+    # The files on the pushed branch, relative to `repository`: only these have a page.
+    pushed: frozenset[str] = field(default_factory=frozenset)
 
     def url(self, file: Path) -> str | None:
-        """The page of `file` on GitHub; None if there is none, or the file is not in the repository."""
+        """The page of `file` on GitHub; None if there is none (not pushed, or not in the repository)."""
         path, repository = file.resolve(), self.repository.resolve()
         if self.prefix is None or not path.is_relative_to(repository):
             return None
-        return self.prefix + quote(path.relative_to(repository).as_posix())
+        relative = path.relative_to(repository).as_posix()
+        return self.prefix + quote(relative) if relative in self.pushed else None
 
 
 def github_branch(repository: Path) -> GitHubBranch:
@@ -54,7 +58,9 @@ def github_branch(repository: Path) -> GitHubBranch:
     if match is None:
         return GitHubBranch(repository, branch, None, f"The remote {remote} is not on GitHub.")
     prefix = f"https://github.com/{match['owner']}/{match['repo']}/blob/{quote(remote_branch)}/"
-    return GitHubBranch(repository, branch, prefix)
+    # The files as last fetched or pushed; -z: names exactly as they are, without quoting.
+    listed = _git(repository, "ls-tree", "-r", "--name-only", "-z", upstream) or ""
+    return GitHubBranch(repository, branch, prefix, pushed=frozenset(filter(None, listed.split("\0"))))
 
 
 def _git(repository: Path, *arguments: str) -> str | None:
