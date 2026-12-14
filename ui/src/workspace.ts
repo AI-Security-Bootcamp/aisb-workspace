@@ -16,6 +16,7 @@ import type {
   CopiedLab,
   FieldValue,
   FileContent,
+  FileLinks,
   InspectReply,
   LabEntry,
   LocateReply,
@@ -293,6 +294,11 @@ export class Workspace {
   /** Close this lab and open another; resolves to false if the server refused (the participant is told why). */
   async openLab(path: string): Promise<boolean> {
     return (await this.perform("open_lab", { path })) !== null;
+  }
+
+  /** The lab's files on GitHub; null if the server could not say. */
+  fileLinks(): Promise<FileLinks | null> {
+    return this.connection.request("file_links", {}).catch(() => null);
   }
 
   /** Rejects with the server's explanation if the file cannot be shown. */

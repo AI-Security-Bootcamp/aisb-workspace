@@ -11,6 +11,7 @@ from typing import Any, TypeVar
 from ..assistant.agent import Assistant
 from ..core.document import UnknownCell
 from ..core.files import FileAccessError
+from ..core.github import github_branch
 from ..core.session import CellLocked, LabSession
 from ..labfile import FormError
 
@@ -185,6 +186,18 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
     async def open_widgets(message: Message, tab: str) -> Reply:
         return {"widgets": session.widgets.open_widgets()}
 
+    async def file_links(message: Message, tab: str) -> Reply:
+        """The pages on GitHub of the lab file and the files it lists (or why there are none)."""
+        files = session.files
+        github = await asyncio.to_thread(github_branch, files.root)
+        return {
+            "lab": {"path": files.display_path(files.lab_path), "github_url": github.url(files.lab_path)},
+            # Keyed by the path as the lab lists it (as in the snapshot's `files`).
+            "files": {path: github.url(files.resolve(path)) for path in session.notebook.settings.files},
+            "branch": github.branch,
+            "reason": github.reason,
+        }
+
     async def read_file(message: Message, tab: str) -> Reply:
         # Reading a file can block on a slow disk; keep the event loop free.
         return await asyncio.to_thread(session.read_file, field(message, "path", str))
@@ -192,7 +205,7 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
     operations = [
         set_source, set_form_field, insert_cell, delete_cell, move_cell, resolve_review, keep_all_reviews,
         undo, redo, get_solution, apply_solution, reset_cell, run, run_above, run_all, interrupt, restart,
-        input_reply, complete, inspect, locate, signature, comm, open_widgets, read_file,
+        input_reply, complete, inspect, locate, signature, comm, open_widgets, file_links, read_file,
     ]  # fmt: skip
     return {operation.__name__: operation for operation in operations}
 
