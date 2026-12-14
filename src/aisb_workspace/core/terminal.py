@@ -26,6 +26,7 @@ import signal
 import struct
 import subprocess
 import termios
+import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -35,6 +36,7 @@ from .ports import short_command
 # What the terminal emulator in the browser (xterm.js) understands.
 _TERM = "xterm-256color"
 # Shells: with one of these in the foreground, the terminal is at a prompt and can take a command.
+# Only where /proc cannot tell (macOS); Linux compares process groups instead.
 _SHELLS = {"bash", "zsh", "sh", "dash", "fish", "ksh"}
 # Control characters other than tab and newline, C1 controls included.
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -74,6 +76,12 @@ class Terminal:
         self._tmux("set-option", "-t", self.session, "window-size", "latest")
         # The panel's header names the session; tmux's own status line would repeat it.
         self._tmux("set-option", "-t", self.session, "status", "off")
+        # Until the new shell is ready it takes a paste as plain typing, where each newline
+        # runs a line: wait (briefly) for it to draw its prompt.
+        for _ in range(40):
+            if self._tmux("capture-pane", "-p", "-t", self._pane).stdout.strip():
+                break
+            time.sleep(0.05)
 
     def attach(
         self, cols: int, rows: int, on_output: Callable[[bytes], None], on_exit: Callable[[], None]
@@ -119,13 +127,16 @@ class Terminal:
         )
         if state.returncode != 0:
             return None
-        in_mode, shell, command = state.stdout.strip().split(" ", 2)
+        in_mode, shell, command = (state.stdout.rstrip("\n").split(" ", 2) + ["", ""])[:3]
         if in_mode == "1":
             self._tmux("send-keys", "-t", self._pane, "-X", "cancel")
-        if command.lstrip("-") in _SHELLS:
-            return None
+        foreground = _foreground_group(int(shell)) if shell.isdigit() else None
+        if foreground is None:  # no /proc (macOS): go by the program's name
+            return None if command.lstrip("-") in _SHELLS else command or "another program"
+        if foreground == int(shell):
+            return None  # the shell itself is in the foreground: at its prompt
         # tmux names the program (`python3`); its command line says what it is (`inspect view …`).
-        return _foreground_command(int(shell)) or command
+        return short_command(foreground) or command or "another program"
 
     def capture(self, lines: int) -> str:
         """The last `lines` lines the session shows (scrollback included); "" if it is not running."""
@@ -241,12 +252,15 @@ class Pty:
         self._on_exit()
 
 
-def _foreground_command(shell: int) -> str:
-    """The command line of what runs in the foreground of `shell`'s terminal; "" if unknown."""
+def _foreground_group(shell: int) -> int | None:
+    """The process group in the foreground of `shell`'s terminal; None where /proc cannot say.
+
+    The shell's own group means it waits at its prompt: this holds whatever the shell is called.
+    """
     try:
         stat = Path(f"/proc/{shell}/stat").read_text()
     except OSError:
-        return ""
+        return None
     # After the command name in parentheses: state, ppid, pgrp, session, tty, foreground group.
     foreground = int(stat.rsplit(")", 1)[1].split()[5])
-    return short_command(foreground) if foreground > 0 else ""
+    return foreground if foreground > 0 else None

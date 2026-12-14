@@ -47,6 +47,15 @@ async def test_pasted_code_waits_to_be_edited(terminal):
     assert shown
 
 
+async def test_a_shell_the_terminal_does_not_know_by_name_still_runs_code(terminal, tmp_path, monkeypatch):
+    import aisb_workspace.core.terminal as module
+
+    monkeypatch.setattr(module, "_SHELLS", set())  # as for a shell not on the list (nu, xonsh)
+
+    assert terminal.paste("echo known-$((5 + 5))", execute=True) is None
+    await shows(terminal, "known-10")
+
+
 async def test_nothing_is_put_into_a_program_in_the_foreground(terminal):
     terminal.paste("python3 -q", execute=True)
     await shows(terminal, ">>>")
@@ -63,8 +72,6 @@ async def test_nothing_is_put_into_a_program_in_the_foreground(terminal):
 async def test_an_escape_sequence_in_pasted_code_cannot_run_it(terminal, tmp_path):
     # ESC [201~ would end the bracketed paste early, and the newline would then run the line.
     marker = tmp_path / "ran"
-    terminal.paste("echo ready", execute=True)
-    await shows(terminal, "\nready")  # the shell is up, with bracketed paste on (as for a participant)
     terminal.paste(f"echo first\x1b[201~\ntouch {marker}\necho last", execute=False)
 
     await shows(terminal, "echo first")
