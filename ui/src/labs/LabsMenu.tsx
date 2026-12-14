@@ -5,6 +5,7 @@ import { useWorkspace } from "../context";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { Popover } from "../ui/Popover";
+import { CopyLabDialog } from "./CopyLabDialog";
 import { LabList } from "./LabList";
 
 interface LabsMenuProps {
@@ -16,6 +17,7 @@ interface LabsMenuProps {
 export function LabsMenu({ title, path }: LabsMenuProps) {
   const workspace = useWorkspace();
   const [chosen, setChosen] = useState<string | null>(null);
+  const [copying, setCopying] = useState(false);
 
   return (
     <>
@@ -36,16 +38,32 @@ export function LabsMenu({ title, path }: LabsMenuProps) {
         )}
       >
         {(close) => (
-          <LabList
-            current={path}
-            onChoose={(choice) => {
-              close();
-              if (choice !== path) setChosen(choice);
-            }}
-          />
+          <>
+            <LabList
+              current={path}
+              onChoose={(choice) => {
+                close();
+                if (choice !== path) setChosen(choice);
+              }}
+            />
+            <div className="menu-separator" />
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-action"
+              title="Copy this lab, as it is now, to work on it on your own"
+              onClick={() => {
+                close();
+                setCopying(true);
+              }}
+            >
+              <Icon name="plus" size={13} /> Copy this lab…
+            </button>
+          </>
         )}
       </Popover>
 
+      {copying && <CopyLabDialog onClose={() => setCopying(false)} />}
       {chosen !== null && (
         <ConfirmDialog
           title="Open another lab?"

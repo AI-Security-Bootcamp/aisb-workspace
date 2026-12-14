@@ -52,9 +52,8 @@ def main() -> None:
             initial = open_lab(arguments.lab.resolve())
         except LabFileError as error:
             sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
-    workspace = Workspace(root, open_lab, initial)
-
     port = _choose_port(arguments.port or config.port)
+    workspace = Workspace(root, open_lab, initial, fixed_port=bool(arguments.port or config.port))
     opened = (
         initial.session.files.display_path(initial.session.files.lab_path) if initial else "no lab open yet"
     )

@@ -13,6 +13,7 @@ checked to stay inside `root`, following symlinks.
 import asyncio
 import logging
 import os
+import re
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,8 +59,12 @@ Outbox = Callable[[dict[str, Any]], None]
 
 
 class Workspace:
-    def __init__(self, root: Path, open_lab: LabOpener, initial: OpenLab | None = None):
+    def __init__(
+        self, root: Path, open_lab: LabOpener, initial: OpenLab | None = None, fixed_port: bool = False
+    ):
         self.root = root.resolve()
+        # A port from --port or the config file: a second Workspace then needs --port of its own.
+        self._fixed_port = fixed_port
         self._open_lab = open_lab
         self.lab = initial
         self._tabs: dict[str, Outbox] = {}
@@ -191,6 +196,9 @@ class Workspace:
             await self.open(self.lab_path(field(message, "path", str)))
             return None
 
+        async def copy_lab(message: Message, tab: str) -> Reply:
+            return self.copy(field(message, "owner", str))
+
         async def set_name(message: Message, tab: str) -> Reply:
             self.presence.name(tab, field(message, "name", str))
             self._broadcast_presence()
@@ -202,7 +210,37 @@ class Workspace:
             self._broadcast_presence()
             return None
 
-        return {"list_labs": list_labs, "open_lab": open_lab, "set_name": set_name, "set_focus": set_focus}
+        return {
+            "list_labs": list_labs,
+            "open_lab": open_lab,
+            "copy_lab": copy_lab,
+            "set_name": set_name,
+            "set_focus": set_focus,
+        }
+
+    # ---- copies, to work on alone ----
+
+    def copy(self, owner: str) -> dict[str, Any]:
+        """Copy the open lab, as it is on screen, to `<lab>_<owner>_answers.py` next to it.
+
+        Replies with the copy's path and the command that opens it in a second Workspace.
+        """
+        if self.lab is None:
+            raise OperationError("no_lab", "No lab is open to copy.")
+        slug = re.sub(r"[^a-z0-9]+", "_", owner.lower()).strip("_")
+        if not slug:
+            raise OperationError("bad_request", "Give a name with letters or digits for the copy.")
+        session = self.lab.session
+        original = session.files.lab_path
+        stem = original.name.removesuffix(LAB_SUFFIX) if original.name.endswith(LAB_SUFFIX) else original.stem
+        path = original.with_name(f"{stem}_{slug}{LAB_SUFFIX}")
+        title = session.snapshot()["title"]
+        try:
+            session.copy_to(path, f"{title} ({' '.join(owner.split())}'s copy)")
+        except FileExistsError:
+            raise OperationError("lab_exists", f"{path.name} already exists; choose another name.") from None
+        relative = path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else str(path)
+        return {"path": relative, "command": f"aisb-workspace {relative}", "port_fixed": self._fixed_port}
 
     # ---- files next to the open lab, so instructions can show `![](resources/plot.png)` ----
 

@@ -535,3 +535,26 @@ button:disabled {
   color: var(--text);
   font: inherit;
 }
+
+/* ---- the labs menu's own actions, and the copy dialog ---- */
+
+.menu-separator {
+  margin: 4px 6px;
+  border-top: 1px solid var(--border);
+}
+
+.menu .menu-action {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+}
+
+.copy-command {
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--sunken);
+  font: 12.5px var(--mono);
+  user-select: all;
+}

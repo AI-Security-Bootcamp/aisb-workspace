@@ -84,6 +84,14 @@ and each person's name is on the cell they are in; clicking a name goes there. U
 say who undid what. If a partner's edit replaces something you typed a moment before, a
 notice offers to restore it.
 
+### Working alone on a copy
+
+One Workspace has one lab open for everyone connected to it. To work on your own, choose
+**Copy this lab…** in the labs menu (click the lab's title): it writes the lab as it is on
+screen to `<lab>_<name>_answers.py` next to it, and shows the command that opens the copy in a
+second Workspace, with its own Python and assistant. Files the lab itself writes next to it
+(in Day 2, `prompts/` and `logs/`) are shared with the original.
+
 ## The assistant
 
 The built-in assistant is [Claude Code](https://docs.claude.com/en/docs/claude-code), which is

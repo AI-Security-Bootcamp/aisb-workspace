@@ -149,3 +149,44 @@ def test_without_a_lab_the_page_can_list_and_open_one(repository, opened):
         assert next_event(socket, "init")["title"] == "Monitoring"
         # Files next to the lab are served once it is open.
         assert client.get("/files/day2_utils.py").text == "x = 1\n"
+
+
+# ---- copies ----
+
+
+def test_a_copy_holds_the_lab_as_on_screen_under_its_own_name(repository, opened):
+    client, _ = start(repository, opened, "2.2-monitoring/day2_answers.py")
+    with client, client.websocket_connect(SOCKET) as socket:
+        socket.receive_json()
+        request(socket, "set_source", id="c01", source="print('typed, not saved yet')")
+        reply = request(socket, "copy_lab", owner="Sam Smith")
+        labs = request(socket, "list_labs")["labs"]
+
+    assert reply == {
+        "type": "reply",
+        "req": 1,
+        "path": "2.2-monitoring/day2_sam_smith_answers.py",
+        "command": "aisb-workspace 2.2-monitoring/day2_sam_smith_answers.py",
+        "port_fixed": False,
+    }
+    copy = repository / "2.2-monitoring/day2_sam_smith_answers.py"
+    assert "typed, not saved yet" in copy.read_text()
+    assert {
+        "path": "2.2-monitoring/day2_sam_smith_answers.py",
+        "title": "Monitoring (Sam Smith's copy)",
+    } in labs
+    # Reset to original in the copy goes back to the lab as handed out.
+    original = repository / "2.2-monitoring/.aisb-workspace/day2_sam_smith_answers.py.original.py"
+    assert original.read_text() == lab("Monitoring")
+
+
+@pytest.mark.parametrize(("owner", "code"), [("sam", "lab_exists"), (" ?! ", "bad_request")])
+def test_a_copy_is_refused_over_an_existing_file_or_without_a_name(repository, opened, owner, code):
+    (repository / "2.2-monitoring/day2_sam_answers.py").write_text("# %%\nkept = True\n")
+    client, _ = start(repository, opened, "2.2-monitoring/day2_answers.py")
+    with client, client.websocket_connect(SOCKET) as socket:
+        socket.receive_json()
+        reply = request(socket, "copy_lab", owner=owner)
+
+    assert reply["error"]["code"] == code
+    assert (repository / "2.2-monitoring/day2_sam_answers.py").read_text() == "# %%\nkept = True\n"

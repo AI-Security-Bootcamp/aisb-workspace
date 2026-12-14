@@ -30,6 +30,7 @@ from ..labfile import (
     is_broken_form,
     parse_form,
     parse_lab,
+    retitled,
     serialize_lab,
     set_field_value,
 )
@@ -406,6 +407,12 @@ class LabSession:
             }
         )
         self._changed()
+
+    # ---- copies ----
+
+    def copy_to(self, path: Path, title: str) -> None:
+        """Write the lab as it is on screen (typing not saved yet included) to a new file, under `title`."""
+        self.files.write_copy(path, retitled(serialize_lab(self.notebook.to_lab()), title))
 
     # ---- reference solutions ----
 
