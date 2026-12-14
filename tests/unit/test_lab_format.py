@@ -1,6 +1,6 @@
 import pytest
 
-from aisb_workspace.labfile import LabFileError, parse_lab, serialize_lab
+from aisb_workspace.labfile import LabFileError, parse_lab, serialize_lab, stored_source
 
 LAB = """\
 # ---
@@ -129,3 +129,16 @@ def test_a_marker_line_typed_into_a_code_cell_keeps_the_cell_whole(line):
     assert len(again.cells) == 1 and again.cells[0].options == {"exercise": "double"}
     assert again.cells[0].source == f"{line}\ndef double(x):\n    return x * 2"
     assert serialize_lab(again) == text
+
+
+@pytest.mark.parametrize(
+    ("cell_type", "source", "stored"),
+    [
+        ("code", "print(1)\n\n", "print(1)"),
+        ("code", "\nprint(1)", "print(1)"),
+        ("markdown", "Two spaces for a break  \nnext", "Two spaces for a break\nnext"),
+        ("code", "# %% not a marker", "# %% not a marker"),
+    ],
+)
+def test_stored_source_is_what_the_file_reads_back(cell_type, source, stored):
+    assert stored_source(cell_type, source) == stored

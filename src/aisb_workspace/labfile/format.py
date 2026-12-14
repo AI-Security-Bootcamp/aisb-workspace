@@ -208,6 +208,17 @@ def _parse_marker(rest: str) -> tuple[str, dict[str, Any]]:
     return title, options
 
 
+def stored_source(cell_type: CellType, source: str) -> str:
+    """The source as the lab file keeps it: what it reads back as after a save.
+
+    The file drops what it cannot hold, such as the blank lines at either end of a
+    cell (a final Enter, say) and spaces at the ends of Markdown lines. Comparing
+    sources this way keeps such differences from counting as changes.
+    """
+    [cell] = _parse_cells(_serialize_cell(LabCell(cell_type, source)))
+    return cell.source
+
+
 def _serialize_cell(cell: LabCell) -> str:
     marker = "# %%"
     if cell.title:

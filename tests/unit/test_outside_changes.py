@@ -46,6 +46,18 @@ async def test_the_file_is_not_rewritten_after_taking_it_in(lab):
     assert lab.of_type("saved")  # browsers are told the file holds what they show
 
 
+async def test_a_cell_saved_with_a_final_newline_takes_an_outside_change_without_a_conflict(lab):
+    lab.session.set_source("c04", "print two\n", "participant")  # the file keeps "print two"
+    await lab.session.settle()
+    edit_file(lab, "print two", "print three")
+
+    lab.session.check_lab_file()
+
+    cell = lab.cell("c04")
+    assert cell.source == "print three"
+    assert cell.review_by == "outside", "nothing was unsaved here, so it is no conflict"
+
+
 async def test_typing_here_that_is_not_saved_yet_is_kept_and_saved(lab):
     lab.session.set_source("c04", "print two", "participant")  # not saved yet
     edit_file(lab, "LIMIT = 5", "LIMIT = 7")
