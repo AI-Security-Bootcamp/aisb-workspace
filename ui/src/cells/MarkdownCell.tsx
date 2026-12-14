@@ -30,12 +30,34 @@ export function MarkdownCell({ cell, focusRequest }: MarkdownCellProps) {
     if (focusRequest && !cell.locked) setEditing(true);
   }, [focusRequest, cell.locked]);
 
+  // Opening a hint is recorded for the instructors. "toggle" does not bubble, so listen while it descends.
+  const instructions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = instructions.current;
+    if (!element) return;
+    const onToggle = (event: Event) => {
+      const details = event.target as HTMLDetailsElement;
+      if (details instanceof HTMLDetailsElement && details.open) {
+        const summary = details.querySelector(":scope > summary")?.textContent?.trim() ?? "";
+        workspace.noteHintOpened(cell.id, summary);
+      }
+    };
+    element.addEventListener("toggle", onToggle, true);
+    return () => element.removeEventListener("toggle", onToggle, true);
+  }, [workspace, cell.id, cell.locked]);
+
   useEffect(() => {
     if (!editing && focusBox.current) box.current?.focus();
     focusBox.current = false;
   }, [editing]);
 
-  if (cell.locked) return <Markdown source={cell.source} />;
+  if (cell.locked) {
+    return (
+      <div ref={instructions}>
+        <Markdown source={cell.source} />
+      </div>
+    );
+  }
 
   const placeholder = cell.options.placeholder || DEFAULT_PLACEHOLDER;
   // A box the lab's author left for an answer, or a cell the participant added for themselves.

@@ -270,6 +270,11 @@ export class Workspace {
     await this.perform("remove_port", { port });
   }
 
+  /** Tell the server a hint was opened, for the instructors' record of what people need. */
+  noteHintOpened(cell: string, summary: string): void {
+    void this.connection.request("hint_opened", { cell, summary }).catch(() => null);
+  }
+
   // ---- people ----
 
   /** The name the others see for this browser, remembered here for next time; "" for none. */

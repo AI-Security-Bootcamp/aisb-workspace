@@ -23,6 +23,11 @@ def test_port_and_python_are_read(tmp_path):
     assert load_config(path) == UserConfig(port=8771, python=".venv-day2")
 
 
+def test_telemetry_is_on_unless_turned_off(tmp_path):
+    assert UserConfig().telemetry
+    assert not load_config(write(tmp_path, "telemetry = false\n")).telemetry
+
+
 @pytest.mark.parametrize(
     ("content", "complaint"),
     [
@@ -32,6 +37,7 @@ def test_port_and_python_are_read(tmp_path):
         ("python = 3", "python must be"),
         ('python = ""', "python must be"),
         ('pyhton = ".venv"', "unknown setting pyhton"),
+        ('telemetry = "no"', "telemetry must be true or false"),
         ("port = ", "not valid TOML"),
     ],
 )

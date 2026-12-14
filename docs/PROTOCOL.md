@@ -59,6 +59,7 @@ edit), so a tab that has its reply has also seen those events.
 | `terminal_end` | | Ends the session; the next terminal opened starts a new one. |
 | `add_port` | `port` | Forwards the port (see `ports`); `invalid_port` for a number that is no port, or Workspace's own. |
 | `remove_port` | `port` | Stops forwarding it. A server found in the terminal stays removed until its port closes. |
+| `hint_opened` | `cell`, `summary` | Records that a hint was opened, for the instructors (see TELEMETRY.md). |
 | `set_name` | `name` (`""` for none) | |
 | `set_focus` | `cell` (an id, or null) | |
 

@@ -62,7 +62,18 @@ port = 8771
 # A virtual environment or an interpreter: absolute, under ~, or relative to the
 # lab's repository root.
 python = ".venv-day2"
+# On by default: record events for the instructors (see below).
+telemetry = true
 ```
+
+### What Workspace records for instructors
+
+Workspace keeps a log of events on the machine, `~/.local/state/aisb-workspace/events.jsonl`, for
+the bootcamp's instructors: runs and test results by exercise, errors by type, use of solutions
+and hints, prompts to the assistant and what its answers cost, and Workspace's own errors. It
+sends nothing anywhere; the instructors' script copies the log over SSH. Code, outputs and the
+terminal are not recorded. `telemetry = false` in the config file turns it off.
+[docs/TELEMETRY.md](docs/TELEMETRY.md) lists every event.
 
 ### Editing the lab file elsewhere
 
