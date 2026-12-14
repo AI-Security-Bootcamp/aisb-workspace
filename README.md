@@ -7,6 +7,28 @@ before it fixes.
 A lab is a plain Python file (see [docs/FILE-FORMAT.md](docs/FILE-FORMAT.md)), so it also
 runs in VS Code without Workspace and versions cleanly in git.
 
+## Where the labs are
+
+The bootcamp content is in [AI-Security-Bootcamp/aisb](https://github.com/AI-Security-Bootcamp/aisb).
+The labs that open in Workspace are on its
+[`aisb-workspace`](https://github.com/AI-Security-Bootcamp/aisb/tree/aisb-workspace) branch, not on
+`main`:
+
+- [WORKSPACE.md](https://github.com/AI-Security-Bootcamp/aisb/blob/aisb-workspace/WORKSPACE.md)
+  there lists the labs with a Workspace file (Day 0 and 2.1–2.4) and is the participants' guide.
+- `aisb_utils/install_workspace.sh` there installs Workspace on a lab machine, by default from this
+  repository's `main`.
+
+For now, while Workspace is a proof of concept:
+
+- The lab files (`*_answers.py`) on that branch are written by hand, not generated from the
+  sections' `*_solution.py` files, so they can take whatever form suits Workspace. They still use
+  the generated `*_test.py` files and the shared utilities.
+- Everything else on the branch must keep working without Workspace: each section's
+  `*_instructions.md` stays usable as before.
+- `main` of `aisb` has no Workspace lab files. When they move there, they are meant to be generated
+  from `*_solution.py` like the rest of the content (see [AGENTS.md](AGENTS.md#lab-files)).
+
 ## Installing
 
 Build a wheel once, on a machine with Node 22 and [uv](https://docs.astral.sh/uv/):
