@@ -7,7 +7,7 @@
 // still waiting, so the server always acts on what is on screen.
 
 import { clockSkew } from "./clock";
-import { Connection, serverUrl } from "./connection";
+import { Connection, OperationError, serverUrl } from "./connection";
 import { EditSync, type EditTarget } from "./editSync";
 import { toCharacterOffset, toUnitOffset } from "./editor/offsets";
 import type {
@@ -51,6 +51,7 @@ export class Workspace {
     this.connection = new Connection(
       (event) => this.receive(event),
       (status) => this.dispatch({ type: "connection", status }),
+      () => (this.state.labOpen ? this.state.path : null),
     );
     this.edits = new EditSync({
       isConnected: () => this.connection.isOpen,
@@ -98,14 +99,15 @@ export class Workspace {
 
   /** Change a form field. Text is sent after a pause in typing; choices are sent at once. */
   setFormField(id: string, name: string, value: FieldValue, timing: "typing" | "now" = "now"): void {
-    this.edits.flush((edit) => edit.id === id && edit.field === null);
+    // The cell's source edits go first: both rewrite the source. One may be waiting for an answer.
+    const sourceSent = this.edits.flush((edit) => edit.id === id && edit.field === null);
     this.dispatch({ type: "local_field", id, name, value });
-    this.edits.schedule(id, name, timing === "typing" ? TYPING_DELAY_MS : 0);
+    void sourceSent.then(() => this.edits.schedule(id, name, timing === "typing" ? TYPING_DELAY_MS : 0));
   }
 
-  /** Send every edit that is still waiting for a pause in typing. */
-  flushEdits(): void {
-    this.edits.flush();
+  /** Send every edit that is still waiting for a pause in typing; resolves once all are sent. */
+  flushEdits(): Promise<void> {
+    return this.edits.flush();
   }
 
   /** Add a cell below `after`, or at the top if `after` is null. Resolves to the new cell's id. */
@@ -390,11 +392,13 @@ export class Workspace {
     op: Name,
     fields: Operations[Name]["fields"],
   ): Promise<Operations[Name]["reply"] | null> {
-    this.flushEdits();
+    // Edits go first, so a run runs what is on screen.
+    await this.flushEdits();
     try {
       return await this.connection.request(op, fields);
     } catch (error) {
-      this.report(error);
+      // Meant for the lab this tab showed before another was opened: the page now shows the new one.
+      if (!(error instanceof OperationError && error.code === "lab_changed")) this.report(error);
       return null;
     }
   }

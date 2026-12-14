@@ -33,6 +33,12 @@ interface PendingEdit extends EditTarget {
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** A flush waiting for these edits to be sent. */
+interface SentWaiter {
+  keys: string[];
+  resolve(): void;
+}
+
 const keyOf = (id: string, field: string | null) => (field === null ? id : `${id}\n${field}`);
 
 export class EditSync {
@@ -40,6 +46,14 @@ export class EditSync {
   private readonly pending = new Map<string, PendingEdit>();
   /** Edits sent and not yet answered, counted per source or field. */
   private readonly unanswered = new Map<string, number>();
+  /**
+   * Cell sources whose newer value waits for the answer to the edit in flight. A source
+   * edit says which text it was made from (its base), and until the server's echo of the
+   * edit in flight arrives this page does not know the text the next one is made from:
+   * sending it at once would have the server apply the first edit's change twice.
+   */
+  private readonly waiting = new Map<string, EditTarget>();
+  private sentWaiters: SentWaiter[] = [];
   /** Counts connections, so an answer that belongs to an earlier one can be told apart. */
   private connectionNumber = 0;
 
@@ -61,14 +75,23 @@ export class EditSync {
     this.pending.set(key, { id, field, timer });
   }
 
-  /** Send now what is still waiting for a pause: all of it, or the edits that `matches` picks. */
-  flush(matches: (edit: EditTarget) => boolean = () => true): void {
+  /**
+   * Send now what is still waiting for a pause: all of it, or the edits that `matches` picks.
+   * Resolves once all of those are on their way to the server, so a request sent after it
+   * (a run) reaches the server after them; a source edit may first wait for an answer.
+   */
+  flush(matches: (edit: EditTarget) => boolean = () => true): Promise<void> {
+    const keys: string[] = [];
     for (const [key, edit] of [...this.pending]) {
       if (!matches(edit)) continue;
       clearTimeout(edit.timer);
       this.pending.delete(key);
       this.transmit(edit.id, edit.field);
+      keys.push(key);
     }
+    for (const [key, edit] of this.waiting) if (matches(edit)) keys.push(key);
+    if (!keys.some((key) => this.waiting.has(key))) return Promise.resolve();
+    return new Promise((resolve) => this.sentWaiters.push({ keys, resolve }));
   }
 
   /**
@@ -80,6 +103,8 @@ export class EditSync {
     for (const edit of this.pending.values()) clearTimeout(edit.timer);
     this.pending.clear();
     this.unanswered.clear();
+    this.waiting.clear();
+    this.wakeSentWaiters();
     this.connectionNumber += 1;
     for (const { id, field } of unconfirmed) this.transmit(id, field);
   }
@@ -92,12 +117,23 @@ export class EditSync {
     if (value === undefined || !this.host.isConnected()) return;
 
     const key = keyOf(id, field);
+    if (field === null && (this.unanswered.get(key) ?? 0) > 0) {
+      this.waiting.set(key, { id, field }); // sent once the edit in flight is answered
+      return;
+    }
     const sentOn = this.connectionNumber;
     this.unanswered.set(key, (this.unanswered.get(key) ?? 0) + 1);
     const answered = () => {
       if (sentOn !== this.connectionNumber) return; // the connection dropped; the edit was sent again
       const left = (this.unanswered.get(key) ?? 1) - 1;
       this.unanswered.set(key, left);
+      if (left === 0 && this.waiting.delete(key)) {
+        // The echo of the edit in flight has arrived (echoes come before answers), so the
+        // newer value now goes out made from the server's current text.
+        this.transmit(id, field);
+        this.wakeSentWaiters();
+        return;
+      }
       // The server's echoes of an edit arrive before its answer, so from here on
       // what the server sends for this cell is at least as new as what was typed.
       if (left === 0 && !this.pending.has(key)) this.host.confirmed(id, field);
@@ -105,8 +141,21 @@ export class EditSync {
     this.host.send(id, field, value).then(answered, (error: unknown) => {
       // Not answered if the connection dropped: the edit stays unconfirmed and is sent again.
       if (error instanceof OperationError && error.code === "disconnected") return;
-      this.host.failed(error);
+      // Another edit of the same text reached the server first and was kept. This page
+      // already offered its author their text back when that edit's echo arrived.
+      // Or the edit was for the lab shown before another was opened (lab_changed): it is dropped.
+      const quiet = error instanceof OperationError && ["edit_conflict", "lab_changed"].includes(error.code);
+      if (!quiet) this.host.failed(error);
       answered();
+    });
+  }
+
+  /** Let every flush whose edits have all been sent go on. */
+  private wakeSentWaiters(): void {
+    this.sentWaiters = this.sentWaiters.filter((waiter) => {
+      if (waiter.keys.some((key) => this.waiting.has(key))) return true;
+      waiter.resolve();
+      return false;
     });
   }
 }

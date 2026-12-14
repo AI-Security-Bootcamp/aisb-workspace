@@ -113,3 +113,19 @@ def test_text_starting_with_two_percent_signs_does_not_become_a_marker():
 def test_header_values_of_the_wrong_kind_are_reported(header):
     with pytest.raises(LabFileError):
         parse_lab(f"# ---\n{header}\n# ---\n\n# %%\nx = 1\n")
+
+
+@pytest.mark.parametrize(
+    "line", ["# %%", "# %% [markdown]", '# %% exercise="double"', "# \\%%", "# \\\\%% x"]
+)
+def test_a_marker_line_typed_into_a_code_cell_keeps_the_cell_whole(line):
+    """Pasted from VS Code, say: stored escaped, read back exactly as typed."""
+    lab = parse_lab('# %% exercise="double"\ndef double(x):\n    pass\n')
+    lab.cells[0].source = f"{line}\ndef double(x):\n    return x * 2"
+
+    text = serialize_lab(lab)
+    again = parse_lab(text)
+
+    assert len(again.cells) == 1 and again.cells[0].options == {"exercise": "double"}
+    assert again.cells[0].source == f"{line}\ndef double(x):\n    return x * 2"
+    assert serialize_lab(again) == text

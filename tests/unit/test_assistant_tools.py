@@ -172,6 +172,19 @@ async def test_inserted_cells_await_review_and_scratch_cells_can_be_removed(lab)
     assert cell_id not in [cell.id for cell in session.notebook.cells]
 
 
+async def test_the_participants_cells_are_not_deleted_without_them(lab):
+    """Deleting is not reviewable, so the assistant asks instead; an empty cell may go."""
+    session, tools = lab
+    before = [cell.id for cell in session.notebook.cells]
+
+    refused = await tools.delete_cell({"cell_id": "c02"})
+    assert refused.is_error and "participant's decision" in refused.text
+    assert [cell.id for cell in session.notebook.cells] == before
+
+    session.set_source("c02", "", "participant")
+    assert not (await tools.delete_cell({"cell_id": "c02"})).is_error
+
+
 # ---- the participant's terminal ----
 
 

@@ -190,3 +190,29 @@ def test_a_copy_is_refused_over_an_existing_file_or_without_a_name(repository, o
 
     assert reply["error"]["code"] == code
     assert (repository / "2.2-monitoring/day2_sam_answers.py").read_text() == "# %%\nkept = True\n"
+
+
+def test_an_edit_meant_for_the_lab_before_does_not_land_in_the_one_just_opened(repository, opened):
+    """A partner's tab opens lab B while this tab's edit of lab A's c01 is on its way."""
+    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
+    monitoring = repository / "2.2-monitoring/day2_answers.py"
+    before = monitoring.read_text()
+    with client, client.websocket_connect(SOCKET) as partner, client.websocket_connect(SOCKET) as this_tab:
+        request(partner, "open_lab", path="2.2-monitoring/day2_answers.py")
+
+        reply = request(
+            this_tab, "set_source", id="c01", source="answer_a = 42", lab="1.1-intro/day1_answers.py"
+        )
+        assert reply["error"]["code"] == "lab_changed"
+        run = request(this_tab, "run", ids=["c01"], lab="1.1-intro/day1_answers.py")
+        assert run["error"]["code"] == "lab_changed"
+
+        # Once the tab knows which lab is open, its operations go through.
+        ok = request(
+            this_tab, "set_source", id="c01", source="print('B')", lab="2.2-monitoring/day2_answers.py"
+        )
+        assert "error" not in ok
+
+    session, _ = opened[-1]
+    assert "answer_a" not in session.notebook.get("c01").source
+    assert "answer_a" not in monitoring.read_text() and monitoring.read_text() != before

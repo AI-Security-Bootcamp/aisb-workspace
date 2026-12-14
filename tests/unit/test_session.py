@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from aisb_workspace.core.files import LabFiles
-from aisb_workspace.core.session import CellLocked, Delays, LabSession, SolutionNotPlaced
+from aisb_workspace.core.session import CellLocked, Delays, EditConflict, LabSession, SolutionNotPlaced
 from aisb_workspace.labfile import FormError
 
 from .fakes import FakeClock, FakeKernel
@@ -703,6 +703,14 @@ async def test_a_lab_file_rewritten_with_the_same_content_is_still_saved(lab):
     assert not lab.of_type("save_failed")
 
 
+async def test_text_the_file_cannot_hold_is_reported_not_silently_left_unsaved(lab):
+    """A lone surrogate (from a browser's JSON) makes writing raise UnicodeEncodeError, a ValueError."""
+    lab.session.set_source("c04", "print('\ud83d')", "participant")
+    await lab.session.settle()
+
+    assert "could not be saved" in lab.of_type("save_failed")[0]["message"]
+
+
 async def test_a_failed_save_is_reported_and_the_next_one_can_succeed(lab, monkeypatch):
     def disk_full(text):
         raise OSError("No space left on device")
@@ -733,9 +741,21 @@ async def test_an_edit_made_from_an_older_source_is_merged_into_the_current_one(
     assert lab.cell("c04").source == "# B\nprint one\nprint('from A')"
 
 
-async def test_where_both_changed_the_same_text_the_later_edit_wins(lab):
+async def test_where_both_changed_the_same_text_the_first_edit_is_kept(lab):
+    """The later edit is refused: its page has already offered its author the text back."""
     lab.session.set_source("c04", "print 'A'", "participant", origin="tab1")
 
-    lab.session.set_source("c04", "print 'B'", "participant", origin="tab2", base="print one")
+    with pytest.raises(EditConflict):
+        lab.session.set_source("c04", "print 'B'", "participant", origin="tab2", base="print one")
 
-    assert lab.cell("c04").source == "print 'B'"
+    assert lab.cell("c04").source == "print 'A'"
+
+
+async def test_both_adding_a_line_at_the_end_keeps_the_first_whole(lab):
+    """The review's case: two appends at one place cannot be merged; nothing of the first is lost."""
+    lab.session.set_source("c04", "print one\n# A note", "participant", origin="tab1")
+
+    with pytest.raises(EditConflict):
+        lab.session.set_source("c04", "print one\n# B note", "participant", origin="tab2", base="print one")
+
+    assert lab.cell("c04").source == "print one\n# A note"

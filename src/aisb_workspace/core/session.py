@@ -70,6 +70,10 @@ class CellLocked(PermissionError):
         super().__init__(f"{cell_id} is an instruction cell and cannot be changed.")
 
 
+class EditConflict(ValueError):
+    """An edit changed the same text as an edit that reached the server first; that one is kept."""
+
+
 class SolutionNotPlaced(ValueError):
     """The cell has no definition for the reference solution to take the place of."""
 
@@ -183,8 +187,25 @@ class LabSession:
 
     async def close(self) -> None:
         await self.settle()
+        self._keep_unsaved()
         self.editor.close()
         await self.kernel.shutdown()
+
+    def _keep_unsaved(self) -> None:
+        """Write what is on screen to the lab's state folder if the lab file does not hold it.
+
+        Saving pauses while the file is gone or not a lab, and can fail; closing the lab
+        (opening another, stopping Workspace) must not drop what was typed meanwhile.
+        """
+        text = serialize_lab(self.notebook.to_lab())
+        if text == self._saved_text:
+            return
+        try:
+            path = self.files.keep_aside(text)
+        except (OSError, ValueError):
+            log.exception("The unsaved lab could not be kept either")
+            return
+        log.warning("%s was not saved; what was on screen is kept in %s", self.files.lab_path, path)
 
     async def settle(self) -> None:
         """Do everything that is waiting on a timer now: save, lint, send buffered output."""
@@ -268,11 +289,18 @@ class LabSession:
         ignore the echo instead of having its editor reset while typing.
         `base` is the source the edit was made from: if someone else changed
         the cell since, the edit is merged into their version rather than
-        replacing it (see merge.py). Where both changed the same text, this edit wins.
+        replacing it (see merge.py). Where both changed the same text, the edit
+        that arrived first is kept and this one is refused with EditConflict:
+        the page that sent it has already offered its author their text back.
         """
         cell = self._editable(cell_id)
         if base is not None and base != cell.source:
-            source = rebase(base, source, cell.source) or source
+            merged = rebase(base, source, cell.source)
+            if merged is None:
+                raise EditConflict(
+                    f"{cell_id} was changed at the same place by another edit, which was kept."
+                )
+            source = merged
         if source == cell.source:
             return cell
         if merge_key is None and actor == "participant":
@@ -674,7 +702,7 @@ class LabSession:
             # caught up yet. Overwriting would destroy that: take it in first, then save the rest.
             self.check_lab_file()
             self._save_soon.trigger()
-        except OSError as error:
+        except (OSError, ValueError) as error:  # ValueError: text the file's encoding cannot hold
             self._report_save_problem(f"The lab could not be saved: {error}")
         else:
             self._saved_text = text
