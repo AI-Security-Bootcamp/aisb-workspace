@@ -394,6 +394,29 @@
   border-radius: 9px;
   background: var(--sunken);
   overflow: hidden;
+  /* Keep clear of the sticky top bar when scrolled into view. */
+  scroll-margin: 70px 0 16px;
+  /* A flash of the accent when it appears, so the eye finds it. */
+  animation: solution-appear 1.2s ease-out;
+}
+
+.solution:focus {
+  outline: none;
+}
+
+@keyframes solution-appear {
+  from {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .solution {
+    animation: none;
+  }
 }
 
 .solution-confirm {
