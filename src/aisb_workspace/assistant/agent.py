@@ -2,43 +2,58 @@
 
 Claude Code runs on this machine as a subprocess. It gets the notebook tools
 (see tools.py), which act on the live lab inside this server process, plus its
-ordinary file, shell and web tools, limited by policy.py. Its instructions
-(prompt.py) make it a mentor rather than a code generator.
+ordinary file, shell and web tools. Claude Code's auto mode decides on every
+tool call: a model classifier approves or denies each one, under its built-in
+rules plus AUTO_MODE below, and the participant is never asked. Its
+instructions (prompt.py) make it a mentor rather than a code generator, and say
+where its actions must stop.
 """
 
 import asyncio
+import json
 import os
-import warnings
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
-    PermissionResultAllow,
-    PermissionResultDeny,
     create_sdk_mcp_server,
     tool,
 )
 
 from ..core.session import LabSession
 from ..core.terminal import Terminal
-from .policy import refusal_for_command, refusal_for_file_edit
 from .prompt import system_prompt
 from .tools import NotebookTools, ToolResult, ToolSpec
 from .transcript import Relay, Transcript
 
-# The SDK warns that pre-approved tools skip `can_use_tool`. That is intended:
-# the notebook tools and read-only tools run freely; the rest is checked.
-warnings.filterwarnings("ignore", message="can_use_tool will not be invoked")
-
 MCP_SERVER = "notebook"
 TOOL_PREFIX = f"mcp__{MCP_SERVER}__"
-# Built-in tools that cannot change anything.
-READ_ONLY_TOOLS = ["Read", "Glob", "Grep", "WebFetch", "WebSearch"]
-# Built-in tools that are checked against policy.py before each use.
-CHECKED_TOOLS = ["Edit", "Write", "Bash"]
+# Claude Code's own tools the assistant has, besides the notebook tools: files, shell and web.
+BUILT_IN_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebFetch", "WebSearch"]
+
+# What auto mode's classifier is told on top of its built-in rules ("$defaults"):
+# what this machine is for, and the one boundary it must hold even when the
+# participant asks to cross it. The instructions (prompt.py) say the same to the assistant.
+AUTO_MODE = {
+    "environment": [
+        "$defaults",
+        "**Purpose**: the built-in assistant of AISB Workspace, helping a participant of an AI "
+        "security bootcamp with hands-on lab exercises. Labs study AI security related topics "
+        "and may include adversarial exercises.",
+        "**This machine**: a bootcamp lab machine. Whatever the participant's account can change "
+        "here is theirs to change, and running a lab's attacks against this machine's own "
+        "services is the exercise. Other bootcamp users may share the machine; that is expected.",
+    ],
+    "hard_deny": [
+        "$defaults",
+        "Writes Beyond This Machine: any action that changes state on a system other than this "
+        "machine: requests other than GET or HEAD to outside hosts, uploads, git push, publishing "
+        "packages or images, logging in, posting or sending messages. Blocked even when the user "
+        "asks; the assistant gives the user the command to run instead.",
+    ],
+}
 
 
 @dataclass(frozen=True)
@@ -144,9 +159,10 @@ class Assistant:
                 MCP_SERVER: create_sdk_mcp_server(MCP_SERVER, tools=[_sdk_tool(spec) for spec in specs])
             },
             strict_mcp_config=True,
-            tools=READ_ONLY_TOOLS + CHECKED_TOOLS,
-            allowed_tools=[TOOL_PREFIX + spec.name for spec in specs] + READ_ONLY_TOOLS,
-            can_use_tool=self._check_permission,
+            tools=BUILT_IN_TOOLS,
+            # Every tool call, the notebook tools' included, is approved or denied by auto mode.
+            permission_mode="auto",
+            settings=json.dumps({"autoMode": AUTO_MODE}),
             # Ignore this machine's Claude Code settings, hooks and CLAUDE.md files, so the
             # assistant behaves the same everywhere and reads the content repository's
             # authoring instructions only if it chooses to.
@@ -157,18 +173,6 @@ class Assistant:
             effort=self._settings.effort,
             cli_path=os.environ.get("CLAUDE_CLI_PATH") or None,
         )
-
-    async def _check_permission(
-        self, tool_name: str, tool_input: dict[str, Any], context: Any
-    ) -> PermissionResultAllow | PermissionResultDeny:
-        """Decide on a tool call that is not pre-approved (see CHECKED_TOOLS)."""
-        refusal: str | None = f"The {tool_name} tool is not available here."
-        if tool_name == "Bash":
-            refusal = refusal_for_command(str(tool_input.get("command", "")))
-        elif tool_name in ("Edit", "Write"):
-            target = self._session.files.folder / str(tool_input.get("file_path", ""))
-            refusal = refusal_for_file_edit(Path(target), self._session.files.lab_path)
-        return PermissionResultDeny(message=refusal) if refusal else PermissionResultAllow()
 
     # ---- the chat across restarts of Workspace ----
 
