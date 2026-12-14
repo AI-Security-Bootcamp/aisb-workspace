@@ -62,9 +62,14 @@ From a checkout of this repository, use `uv run aisb-workspace …` after buildi
 
 Workspace prints its address, `http://localhost:<port>/`; open it in a browser. It always
 listens on this machine only (`127.0.0.1`) and has no login, so on a remote machine forward
-the port over SSH first (VS Code Remote-SSH does this automatically). Anyone who can open a
-connection on the machine can use it; see `server/access.py` for how pages from other sites
-are kept out.
+the port over SSH first (VS Code Remote-SSH does this automatically).
+
+**Workspace trusts everyone on the machine.** With no login, any account or program on the
+machine that can connect to `127.0.0.1` can use a running Workspace. Through it, they can run
+code, type in the terminal and use the assistant as the person who started it. On the bootcamp's
+machines this is intended: every account there belongs to a participant, and participants are
+trusted. Anywhere else, run Workspace only on a machine whose other users you would trust with
+your account. Web pages open in your browser are kept out; `server/access.py` explains how.
 
 The port is the first free one from 8765, so several participants on one machine each get
 their own. A port chosen with `--port` or in the config file below is never swapped for
