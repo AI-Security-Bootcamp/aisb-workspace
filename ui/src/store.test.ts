@@ -215,6 +215,59 @@ describe("lab_reloaded", () => {
   });
 });
 
+describe("pairing", () => {
+  it("knows who is connected", () => {
+    const people = [{ tab: "tab2", name: "Sam", colour: 1, cell: "c01" }];
+
+    expect(after(opened(cell("c01")), { type: "presence", people }).people).toEqual(people);
+  });
+
+  it("says what an undo changed and who asked, offering Redo", () => {
+    const state = after(opened(cell("c01")), {
+      type: "undone",
+      direction: "undo",
+      by: "tab2",
+      changed: ["c01"],
+      added: [],
+      removed: 0,
+    });
+
+    expect(state.notice).toMatchObject({ kind: "undone", undoable: true, by: "tab2", changed: ["c01"] });
+  });
+
+  it("says so when a partner's edit replaced what this tab had typed but not sent", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "a + mine" },
+      sourceEvent("c01", "a + theirs", { origin: "tab2" }),
+    );
+
+    expect(state.cells[0].source).toBe("a + theirs");
+    expect(state.notice).toEqual({ kind: "typing_replaced", cellId: "c01", mine: "a + mine", by: { tab: "tab2" } });
+  });
+
+  it("says so when a reload replaced it, and keeps saying so over the reload's announcement", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "a + mine" },
+      { ...init([cell("c01", { source: "from the file" })]), type: "notebook" },
+      { type: "lab_reloaded", changed: ["c01"], added: [], removed: 0, conflicts: [] },
+    );
+
+    expect(state.notice).toMatchObject({ kind: "typing_replaced", mine: "a + mine", by: null });
+  });
+
+  it("raises nothing for this tab's own echo", () => {
+    const state = after(
+      opened(cell("c01", { source: "a" })),
+      { type: "local_source", id: "c01", source: "ab" },
+      sourceEvent("c01", "a", { origin: TAB }),
+    );
+
+    expect(state.notice).toBeNull();
+  });
+});
+
 describe("notebook", () => {
   it("replaces the cells with the server's list", () => {
     const state = after(opened(cell("c01"), cell("c02")), { ...init([cell("c02"), cell("c03")]), type: "notebook" });

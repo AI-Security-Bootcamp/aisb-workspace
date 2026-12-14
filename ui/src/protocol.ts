@@ -248,6 +248,34 @@ export interface LabReloadedEvent {
   conflicts: string[];
 }
 
+/** A browser tab connected to this Workspace, as the others see it. */
+export interface Person {
+  tab: string;
+  /** The name its person gave, or "Guest 2". */
+  name: string;
+  /** An index into the interface's palette of people's colours. */
+  colour: number;
+  /** The cell it is working in; null if none. */
+  cell: string | null;
+}
+
+/** Who is connected (this tab too): sent whenever someone joins, leaves, renames or moves to another cell. */
+export interface PresenceEvent {
+  type: "presence";
+  people: Person[];
+}
+
+/** An undo or redo, which may have undone someone else's change: what it changed, and which tab asked. */
+export interface UndoneEvent {
+  type: "undone";
+  direction: "undo" | "redo";
+  by: string | null;
+  changed: string[];
+  /** Cells it brought back (an undone deletion) or added. */
+  added: string[];
+  removed: number;
+}
+
 /** Sent instead of `init` while no lab is open: the page offers the labs to open. */
 export interface NoLabEvent {
   type: "no_lab";
@@ -378,6 +406,8 @@ export type ServerEvent =
   | InitEvent
   | NoLabEvent
   | LabReloadedEvent
+  | PresenceEvent
+  | UndoneEvent
   | NotebookEvent
   | CellSourceEvent
   | CellRunEvent
@@ -490,6 +520,10 @@ export interface Operations {
   list_labs: { fields: NoFields; reply: { labs: LabEntry[] } };
   /** Close the open lab and open this one; every tab then receives its `init`. */
   open_lab: { fields: { path: string }; reply: NoReply };
+  /** The name the others see for this tab; "" goes back to "Guest 2". */
+  set_name: { fields: { name: string }; reply: NoReply };
+  /** The cell this tab is working in, shown to the others; null for none. */
+  set_focus: { fields: { cell: string | null }; reply: NoReply };
 }
 
 export type OperationName = keyof Operations;

@@ -1,17 +1,22 @@
 import { useEffect } from "react";
 import { useRevealCell, useWorkspace } from "../context";
 import type { KernelState } from "../protocol";
-import type { Notice } from "../store";
+import type { Notice, WorkspaceState } from "../store";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 
 const NOTICE_LIFETIME_MS = 12_000;
 
 /** A short message at the bottom of the page: "Cell deleted" with Undo, or why an action was refused. */
-export function NoticeToast({ notice }: { notice: Notice | null }) {
+export function NoticeToast({ state }: { state: WorkspaceState }) {
   const workspace = useWorkspace();
-  // A change made outside Workspace must not go unnoticed: that notice stays until dismissed.
-  const lasting = notice?.kind === "lab_reloaded";
+  const { notice } = state;
+  // A change someone else made, or one from outside Workspace, must not go unnoticed:
+  // those notices stay until dismissed.
+  const lasting =
+    notice?.kind === "lab_reloaded" ||
+    notice?.kind === "typing_replaced" ||
+    (notice?.kind === "undone" && notice.by !== state.tab);
 
   useEffect(() => {
     if (notice === null || lasting) return;
@@ -32,6 +37,10 @@ export function NoticeToast({ notice }: { notice: Notice | null }) {
         </>
       ) : notice.kind === "lab_reloaded" ? (
         <LabReloaded notice={notice} />
+      ) : notice.kind === "undone" ? (
+        <Undone notice={notice} state={state} />
+      ) : notice.kind === "typing_replaced" ? (
+        <TypingReplaced notice={notice} state={state} />
       ) : (
         notice.message
       )}
@@ -67,6 +76,89 @@ function LabReloaded({ notice }: { notice: Extract<Notice, { kind: "lab_reloaded
       )}
     </span>
   );
+}
+
+/** "Sam undid the last change: cell 5.", with a way to the cell and Redo. */
+function Undone({ notice, state }: { notice: Extract<Notice, { kind: "undone" }>; state: WorkspaceState }) {
+  const workspace = useWorkspace();
+  const revealCell = useRevealCell();
+  const who = notice.by === state.tab ? "You" : (personName(state, notice.by) ?? "Someone");
+  const parts = [
+    notice.changed.length === 1 ? cellLabel(state, notice.changed[0]) : count(notice.changed.length, "cell", "cells"),
+    count(notice.added.length, "cell back", "cells back"),
+    count(notice.removed, "cell removed", "cells removed"),
+  ].filter(Boolean);
+  const first = notice.changed[0] ?? notice.added[0];
+  const undid = notice.direction === "undo";
+  return (
+    <span className="toast-text">
+      {who} {undid ? "undid" : "redid"} the last change{parts.length > 0 && `: ${parts.join(", ")}`}.
+      {first !== undefined && (
+        <button type="button" className="link" onClick={() => revealCell(first)}>
+          Show
+        </button>
+      )}
+      {notice.undoable && (
+        <button type="button" className="link" onClick={() => (undid ? workspace.redo() : workspace.undo())}>
+          <Icon name={undid ? "redo" : "undo"} size={14} /> {undid ? "Redo" : "Undo"}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** "Your typing in cell 3 was replaced by Sam's edit.", with Restore mine. */
+function TypingReplaced({
+  notice,
+  state,
+}: {
+  notice: Extract<Notice, { kind: "typing_replaced" }>;
+  state: WorkspaceState;
+}) {
+  const workspace = useWorkspace();
+  const revealCell = useRevealCell();
+  const by = notice.by;
+  const whose =
+    by === null
+      ? "another change"
+      : "assistant" in by
+        ? "the assistant's edit"
+        : `${personName(state, by.tab) ?? "someone"}'s edit`;
+  const stillThere = state.cells.some((cell) => cell.id === notice.cellId);
+  return (
+    <span className="toast-text">
+      Your typing in {cellLabel(state, notice.cellId)} was replaced by {whose}.
+      {stillThere && (
+        <>
+          <button type="button" className="link" onClick={() => revealCell(notice.cellId)}>
+            Show
+          </button>
+          <button
+            type="button"
+            className="link"
+            title="Put back what you had typed, in place of the other change (Undo brings that back)"
+            onClick={() => {
+              workspace.editSource(notice.cellId, notice.mine);
+              workspace.dismissNotice();
+            }}
+          >
+            <Icon name="undo" size={14} /> Restore mine
+          </button>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** The name of the person at `tab`; null if they are not connected (any more). */
+function personName(state: WorkspaceState, tab: string | null): string | null {
+  return state.people.find((person) => person.tab === tab)?.name ?? null;
+}
+
+/** "cell 5": a cell by its position, which is what the participant sees. */
+function cellLabel(state: WorkspaceState, cellId: string): string {
+  const index = state.cells.findIndex((cell) => cell.id === cellId);
+  return index < 0 ? "a cell" : `cell ${index + 1}`;
 }
 
 /** "2 cells changed"; "" for none. */

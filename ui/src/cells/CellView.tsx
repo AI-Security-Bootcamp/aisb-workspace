@@ -1,6 +1,7 @@
 import { memo, useState } from "react";
 import { useAskAssistant } from "../context";
-import type { Diagnostic } from "../protocol";
+import { PresenceTags } from "../people/PresenceTags";
+import type { Diagnostic, Person } from "../protocol";
 import { ReviewBar } from "../review/ReviewBar";
 import { awaitsReview, type CellState, type InputRequest } from "../store";
 import { CellToolbar } from "./CellToolbar";
@@ -21,6 +22,8 @@ interface CellViewProps {
   /** Highlight the cell for a moment whenever this number changes (and is not 0). */
   highlight: number;
   onRunAndAdvance(id: string): void;
+  /** The others (with two or more people in one Workspace) who are working in this cell. */
+  others: readonly Person[];
 }
 
 /** One cell of the notebook with what surrounds it: the run state in the margin and the toolbar. */
@@ -55,9 +58,13 @@ export const CellView = memo(function CellView(props: CellViewProps) {
       {runState ? (
         <RunGutter cell={cell} state={runState}>
           {cellId}
+          <PresenceTags people={props.others} />
         </RunGutter>
       ) : (
-        <div className="cell-gutter">{cellId}</div>
+        <div className="cell-gutter">
+          {cellId}
+          <PresenceTags people={props.others} />
+        </div>
       )}
       <div className="cell-body">
         {underReview && <ReviewBar cell={cell} />}

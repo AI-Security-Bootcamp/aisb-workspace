@@ -75,6 +75,15 @@ file's version, with the edit made here one click away ("Restore mine"). While t
 a valid lab (a half-saved edit, a branch without it), Workspace keeps what is on screen and
 pauses saving until it is.
 
+### Working in pairs
+
+Two people can open the same Workspace, each forwarding the port from their own laptop. They
+share the lab, its Python and the assistant's chat. Each is asked for a name once (it is
+remembered in the browser; skipping gives "Guest 2"). The top bar shows who is connected,
+and each person's name is on the cell they are in; clicking a name goes there. Undo and redo
+say who undid what. If a partner's edit replaces something you typed a moment before, a
+notice offers to restore it.
+
 ## The assistant
 
 The built-in assistant is [Claude Code](https://docs.claude.com/en/docs/claude-code), which is

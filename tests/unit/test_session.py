@@ -643,6 +643,21 @@ async def test_reverting_the_assistants_edit_to_an_empty_cell_empties_it_again(t
     assert lab.cell("c01").source == ""
 
 
+async def test_undo_and_redo_say_what_they_changed_and_who_asked(lab):
+    lab.session.set_source("c04", "print two", "participant")
+    lab.session.delete_cell("c05")
+
+    lab.session.undo(by="tab2")
+    lab.session.undo(by="tab2")
+    lab.session.redo(by="tab1")
+
+    assert lab.of_type("undone") == [
+        {"type": "undone", "direction": "undo", "by": "tab2", "changed": [], "added": ["c05"], "removed": 0},
+        {"type": "undone", "direction": "undo", "by": "tab2", "changed": ["c04"], "added": [], "removed": 0},
+        {"type": "undone", "direction": "redo", "by": "tab1", "changed": ["c04"], "added": [], "removed": 0},
+    ]
+
+
 # ---- saving ----
 
 
