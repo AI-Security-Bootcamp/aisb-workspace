@@ -1,0 +1,84 @@
+# The checks from AGENTS.md, on every pull request and on every push to main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request makes its earlier, unfinished run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Python the package supports, and a current one.
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      # The terminal's integration tests drive a real tmux.
+      - name: Install tmux
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends tmux
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked --python ${{ matrix.python }}
+      # Unit and integration tests; the live assistant test skips itself without credentials.
+      - name: Run tests
+        run: uv run pytest -n auto
+
+  lint:
+    name: Lint and types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Ruff
+        run: uv run ruff check . && uv run ruff format --check .
+      - name: Mypy
+        run: uv run mypy
+
+  interface:
+    name: Interface and wheel
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Lint and formatting
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      # Type-checks, then builds into src/aisb_workspace/server/static/.
+      - name: Build
+        run: npm run build
+      - uses: astral-sh/setup-uv@v7
+      # The wheel is what lab machines install: it must carry the interface just built.
+      - name: Build the wheel
+        working-directory: .
+        run: |
+          uv build --wheel
+          unzip -l dist/*.whl | grep -q "aisb_workspace/server/static/index.html" \
+            || { echo "The wheel does not contain the built interface"; exit 1; }
