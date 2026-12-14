@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import "./theme"; // follows the system's theme, or the participant's choice, from the start
 import { WorkspaceContext } from "./context";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { Workspace } from "./workspace";

@@ -4,6 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AISB Workspace</title>
+    <script>
+      // The theme before anything is drawn (src/theme.ts keeps it up to date afterwards).
+      try {
+        const choice = localStorage.getItem("aisb-workspace.theme");
+        const dark = choice ? choice === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="app" class="app"></div>

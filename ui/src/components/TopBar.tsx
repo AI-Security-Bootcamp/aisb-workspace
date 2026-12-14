@@ -11,6 +11,7 @@ import { hasUnsavedChanges, isRunning, type WorkspaceState } from "../store";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { ThemeButton } from "./ThemeButton";
 import { shortcut } from "../ui/keys";
 
 // "Python" rather than "kernel": the word a participant new to notebooks already knows.
@@ -118,6 +119,7 @@ export function TopBar({ state, chatOpen, onToggleChat, terminalOpen, onToggleTe
         <Icon name="terminal" size={14} /> <span className="button-label">Terminal</span>
       </button>
       {state.assistant && <AssistantButton open={chatOpen} running={state.assistant.running} onToggle={onToggleChat} />}
+      <ThemeButton />
 
       {confirmingRestart && (
         <ConfirmDialog
