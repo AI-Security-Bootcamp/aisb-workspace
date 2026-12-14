@@ -18,6 +18,8 @@ jobs:
   tests:
     name: Tests (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    # A hung test stops the job instead of holding a runner for GitHub's default 6 hours.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +52,7 @@ jobs:
   lint:
     name: Lint and types
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # This repository uses SHA-256 commit ids, and actions/checkout creates a SHA-1
       # repository, which cannot fetch them. So: a SHA-256 repository, and the one commit.
@@ -75,6 +78,7 @@ jobs:
   interface:
     name: Interface and wheel
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: ui
