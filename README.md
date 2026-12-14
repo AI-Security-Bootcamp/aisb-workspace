@@ -81,8 +81,9 @@ Two people can open the same Workspace, each forwarding the port from their own 
 share the lab, its Python and the assistant's chat. Each is asked for a name once (it is
 remembered in the browser; skipping gives "Guest 2"). The top bar shows who is connected,
 and each person's name is on the cell they are in; clicking a name goes there. Undo and redo
-say who undid what. If a partner's edit replaces something you typed a moment before, a
-notice offers to restore it.
+say who undid what. Both can type in the same cell at once: their edits are merged (with
+diff-match-patch). Only where both change the very same text does the later edit win, and a
+notice then offers to restore what you typed.
 
 ### Working alone on a copy
 

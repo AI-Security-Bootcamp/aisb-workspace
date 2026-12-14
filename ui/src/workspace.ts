@@ -62,8 +62,10 @@ export class Workspace {
       send: (id, field, value) => {
         if (field !== null) return this.connection.request("set_form_field", { id, name: field, value });
         const source = String(value);
+        // The text this edit was made from, so the server can merge it with edits that crossed it.
+        const base = this.cell(id)?.serverSource;
         this.dispatch({ type: "source_sent", id, source });
-        return this.connection.request("set_source", { id, source });
+        return this.connection.request("set_source", { id, source, base });
       },
       confirmed: (id, field) => this.dispatch({ type: "confirmed", id, field }),
       failed: (error) => this.report(error),

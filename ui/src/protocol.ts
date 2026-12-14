@@ -487,7 +487,8 @@ export interface CopiedLab {
 
 /** Each operation's fields and the fields of its reply. */
 export interface Operations {
-  set_source: { fields: { id: string; source: string }; reply: NoReply };
+  /** `base`: the source the edit was made from; the server merges the edit into changes made since. */
+  set_source: { fields: { id: string; source: string; base?: string }; reply: NoReply };
   set_form_field: { fields: { id: string; name: string; value: FieldValue }; reply: NoReply };
   /** `after`: a cell id, "" for the top, absent for the end. */
   insert_cell: { fields: { source: string; cell_type: CellType; after?: string }; reply: { id: string } };

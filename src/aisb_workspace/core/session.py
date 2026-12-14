@@ -44,6 +44,7 @@ from .files import LabChangedOutside, LabFiles
 from .history import History
 from .kernel import Kernel, KernelError
 from .lint import Diagnostics, lint
+from .merge import rebase
 from .reload import Reload, merge, same_cells
 from .runner import CellRunner, KernelState, RunResult
 from .static_help import StaticHelp
@@ -249,14 +250,25 @@ class LabSession:
     # ---- editing ----
 
     def set_source(
-        self, cell_id: str, source: str, actor: Actor, origin: str | None = None, merge_key: Any = None
+        self,
+        cell_id: str,
+        source: str,
+        actor: Actor,
+        origin: str | None = None,
+        merge_key: Any = None,
+        base: str | None = None,
     ) -> Cell:
         """Replace a cell's source.
 
         `origin` names the browser tab that made the edit, so that tab can
         ignore the echo instead of having its editor reset while typing.
+        `base` is the source the edit was made from: if someone else changed
+        the cell since, the edit is merged into their version rather than
+        replacing it (see merge.py). Where both changed the same text, this edit wins.
         """
         cell = self._editable(cell_id)
+        if base is not None and base != cell.source:
+            source = rebase(base, source, cell.source) or source
         if source == cell.source:
             return cell
         if merge_key is None and actor == "participant":
