@@ -72,12 +72,13 @@ def test_every_event_says_where_and_when_it_happened(log, tmp_path):
 
 
 def test_a_full_log_is_moved_aside_and_a_new_one_started(tmp_path):
-    log = EventLog(tmp_path / "events.jsonl", repo=tmp_path, max_bytes=600)
+    # Every event fills the log: it is moved aside before each new one, several times a second.
+    log = EventLog(tmp_path / "events.jsonl", repo=tmp_path, max_bytes=1)
     for number in range(6):
         log.write("tabs", count=number)
 
     moved = list(tmp_path.glob("events-*.jsonl"))
-    assert len(moved) == 1
+    assert len(moved) == 5, "each full log is kept, none overwritten, none empty"
     counts = [
         json.loads(line)["count"] for path in [*moved, log.path] for line in path.read_text().splitlines()
     ]

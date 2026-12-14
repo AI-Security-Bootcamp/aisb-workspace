@@ -68,6 +68,11 @@ npm run lint      # ESLint, and Prettier's formatting check (`npm run format` ap
 npm run build     # type-check, then build into src/aisb_workspace/server/static/
 ```
 
+CI (`.github/workflows/ci.yml`) runs all of these on every pull request and every push to `main`:
+the tests on Python 3.11 and 3.13 (with tmux, for the terminal's tests), and a wheel build that
+must contain the interface. A check that passes locally but fails there usually needs tmux, or a
+file that is ignored by git.
+
 While working on the interface, `npm run dev` serves it with live reload and passes the WebSocket and
 lab files on to a Workspace you have started (`AISB_WORKSPACE_PORT`, default 8765). Open the link
 Workspace printed once, so the browser holds its access cookie, then open the address Vite prints.
