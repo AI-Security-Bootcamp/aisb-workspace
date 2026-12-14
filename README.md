@@ -87,6 +87,20 @@ The assistant can read the terminal (what ran and what it printed), so you can a
 error you see there. It does not type into it: commands it proposes come as shell blocks with the
 same Run and Paste buttons, and you decide.
 
+### Opening servers the labs start
+
+A server started in the terminal, such as `inspect view`, listens on the machine, where your
+browser cannot reach it. Workspace forwards it: it opens at `http://<port>.localhost:<Workspace's
+port>/`, e.g. `http://7575.localhost:8765/`, through the same forwarded port as Workspace. A notice
+says when a server starts listening, and clicking an address like `http://127.0.0.1:7575` in the
+terminal opens it this way too. **Ports** in the top bar lists what is forwarded: open a port from
+there, remove one, or add another (a container's, say). What you add or remove is kept across
+restarts of Workspace, in `.aisb-workspace/ports.json` in the repository.
+
+Each port is a site of its own, so a page it serves cannot reach Workspace. This needs a browser
+that sends every `*.localhost` name to the computer it runs on, as Chrome, Edge and Firefox do.
+Only the ports in the list are relayed.
+
 ### Working in pairs
 
 Two people can open the same Workspace, each forwarding the port from their own laptop. They

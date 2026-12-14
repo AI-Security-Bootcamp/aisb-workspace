@@ -6,6 +6,7 @@ import { LabsMenu } from "../labs/LabsMenu";
 import { OutlineMenu } from "../outline/OutlineMenu";
 import type { KernelStatus } from "../protocol";
 import { People } from "../people/People";
+import { PortsMenu } from "../ports/PortsMenu";
 import { ReviewSummary } from "../review/ReviewSummary";
 import { hasUnsavedChanges, isRunning, type WorkspaceState } from "../store";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
@@ -118,6 +119,7 @@ export function TopBar({ state, chatOpen, onToggleChat, terminalOpen, onToggleTe
       >
         <Icon name="terminal" size={14} /> <span className="button-label">Terminal</span>
       </button>
+      {state.ports !== null && <PortsMenu forwards={state.ports} />}
       {state.assistant && <AssistantButton open={chatOpen} running={state.assistant.running} onToggle={onToggleChat} />}
       <ThemeButton />
 

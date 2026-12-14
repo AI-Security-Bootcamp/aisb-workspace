@@ -8,6 +8,7 @@ dependencies = [
     "claude-agent-sdk>=0.2.190",
     "diff-match-patch>=20230430",
     "fastapi>=0.115",
+    "httpx>=0.27",
     "ipykernel>=6.29",
     "jedi>=0.19",
     "jupyter-client>=8.6",
@@ -15,6 +16,8 @@ dependencies = [
     "ruff>=0.6",
     "uvicorn[standard]>=0.30",
     "watchfiles>=0.21",
+    # 15 added `proxy`, which the port relay turns off.
+    "websockets>=15",
 ]
 
 [project.scripts]

@@ -265,6 +265,23 @@ export interface PresenceEvent {
   people: Person[];
 }
 
+/** A port on the server's machine that Workspace relays to the browser, at `http://<port>.localhost:<Workspace's port>/`. */
+export interface Forward {
+  port: number;
+  /** The program listening there, shortened ("inspect view --log-dir logs"); "" if unknown. */
+  label: string;
+  /** Added by a participant, rather than found started in the terminal. */
+  added: boolean;
+  /** Something listens on it now. */
+  listening: boolean;
+}
+
+/** The forwarded ports: sent when a tab connects and whenever the list changes. */
+export interface PortsEvent {
+  type: "ports";
+  forwards: Forward[];
+}
+
 /** An undo or redo, which may have undone someone else's change: what it changed, and which tab asked. */
 export interface UndoneEvent {
   type: "undone";
@@ -407,6 +424,7 @@ export type ServerEvent =
   | NoLabEvent
   | LabReloadedEvent
   | PresenceEvent
+  | PortsEvent
   | UndoneEvent
   | NotebookEvent
   | CellSourceEvent
@@ -549,6 +567,10 @@ export interface Operations {
   terminal_run: { fields: { code: string; execute: boolean }; reply: NoReply };
   /** End the terminal's tmux session and what runs in it; the next one opened is new. */
   terminal_end: { fields: NoFields; reply: NoReply };
+  /** Relay this port to the browser (see `Forward`). */
+  add_port: { fields: { port: number }; reply: NoReply };
+  /** Stop relaying it; one found in the terminal stays removed until its port closes. */
+  remove_port: { fields: { port: number }; reply: NoReply };
   /** The name the others see for this tab; "" goes back to "Guest 2". */
   set_name: { fields: { name: string }; reply: NoReply };
   /** The cell this tab is working in, shown to the others; null for none. */

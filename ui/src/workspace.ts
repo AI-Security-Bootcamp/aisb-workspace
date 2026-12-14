@@ -258,6 +258,18 @@ export class Workspace {
     await this.perform("terminal_end", {});
   }
 
+  // ---- forwarded ports ----
+
+  /** Forward a port of the machine to the browser; false if refused (the participant is told why). */
+  async addPort(port: number): Promise<boolean> {
+    return (await this.perform("add_port", { port })) !== null;
+  }
+
+  /** Stop forwarding a port. */
+  async removePort(port: number): Promise<void> {
+    await this.perform("remove_port", { port });
+  }
+
   // ---- people ----
 
   /** The name the others see for this browser, remembered here for next time; "" for none. */

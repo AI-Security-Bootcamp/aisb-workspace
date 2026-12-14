@@ -59,7 +59,7 @@ def main() -> None:
             sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
     port = _choose_port(arguments.port or config.port)
     workspace = Workspace(
-        root, open_lab, initial, fixed_port=bool(arguments.port or config.port), terminal=terminal
+        root, open_lab, initial, fixed_port=bool(arguments.port or config.port), terminal=terminal, port=port
     )
     opened = (
         initial.session.files.display_path(initial.session.files.lab_path) if initial else "no lab open yet"

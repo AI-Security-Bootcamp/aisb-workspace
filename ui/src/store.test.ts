@@ -222,6 +222,42 @@ describe("pairing", () => {
     expect(after(opened(cell("c01")), { type: "presence", people }).people).toEqual(people);
   });
 
+  describe("forwarded ports", () => {
+    const inspect = { port: 7575, label: "inspect view", added: false, listening: true };
+
+    it("keeps the list, and keeps it when another lab is opened", () => {
+      const state = after(opened(cell("c01")), { type: "ports", forwards: [inspect] });
+
+      expect(state.ports).toEqual([inspect]);
+      expect(after(state, init([cell("c09")], { path: "other_answers.py" })).ports).toEqual([inspect]);
+    });
+
+    it("says when a server started in the terminal begins to listen", () => {
+      const state = after(opened(cell("c01")), { type: "ports", forwards: [] }, { type: "ports", forwards: [inspect] });
+
+      expect(state.notice).toEqual({ kind: "port_forwarded", port: 7575, label: "inspect view" });
+    });
+
+    it("stays quiet about the list a tab receives on connecting, and about ports someone added", () => {
+      expect(after(opened(cell("c01")), { type: "ports", forwards: [inspect] }).notice).toBeNull();
+      const added = { port: 3000, label: "", added: true, listening: true };
+      expect(
+        after(opened(cell("c01")), { type: "ports", forwards: [] }, { type: "ports", forwards: [added] }).notice,
+      ).toBeNull();
+    });
+
+    it("does not cover another notice", () => {
+      const state = after(
+        opened(cell("c01")),
+        { type: "ports", forwards: [] },
+        { type: "notice", notice: { kind: "error", message: "No." } },
+        { type: "ports", forwards: [inspect] },
+      );
+
+      expect(state.notice).toEqual({ kind: "error", message: "No." });
+    });
+  });
+
   it("says what an undo changed and who asked, offering Redo", () => {
     const state = after(opened(cell("c01")), {
       type: "undone",

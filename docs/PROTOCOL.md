@@ -57,6 +57,8 @@ edit), so a tab that has its reply has also seen those events.
 | `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a second Workspace, `port_fixed` (this Workspace has a fixed port, so a second one needs `--port`) |
 | `terminal_run` | `code`, `execute` (default true) | Pastes `code` into the terminal's tmux session, starting it if need be, and presses Enter if `execute`. |
 | `terminal_end` | | Ends the session; the next terminal opened starts a new one. |
+| `add_port` | `port` | Forwards the port (see `ports`); `invalid_port` for a number that is no port, or Workspace's own. |
+| `remove_port` | `port` | Stops forwarding it. A server found in the terminal stays removed until its port closes. |
 | `set_name` | `name` (`""` for none) | |
 | `set_focus` | `cell` (an id, or null) | |
 
@@ -64,7 +66,7 @@ edit), so a tab that has its reply has also seen those events.
 titled "… (<owner>'s copy)"; "Reset to original" in the copy goes back to the lab as handed out.
 `set_name` and `set_focus` say who this tab is and which cell it is working in, for the
 others (see `presence`); a browser sends its remembered name again on every connection.
-`list_labs`, `open_lab`, `set_name` and `set_focus` work while no lab is open; the other operations need an open
+`list_labs`, `open_lab`, `add_port`, `remove_port`, `set_name` and `set_focus` work while no lab is open; the other operations need an open
 lab (without one they are `unknown_operation`). `open_lab` saves and closes the open lab,
 then sends every tab an `init` for the new one, before its own reply. Opening the lab
 that is already open changes nothing.
@@ -90,6 +92,7 @@ Every event has a `type`.
 | `init` | `tab`, `assistant`, and everything in `notebook` below | A tab connects, or another lab was opened. `tab` identifies it. `assistant` is `{chat, running, model}`, or `null` when Workspace runs without an assistant. An `init` with another `path` is another lab: nothing of the last one carries over. |
 | `no_lab` | `tab` | A tab connects while no lab is open (Workspace was started without one). |
 | `presence` | `people`: `{tab, name, colour, cell}` for every connected tab, this one included | Someone joins, leaves, renames, or moves to another cell. `name` is `Guest N` for a tab that gave none; `colour` is an index into the interface's palette. |
+| `ports` | `forwards`: `{port, label, added, listening}` for every forwarded port, by port number | A tab connects, and whenever the list changes. `label` is the listening program's command line, shortened (`""` if unknown); `added` is true for a port the participant added rather than one found in the terminal; `listening` is whether anything listens on it now. The page opens a port at `http://<port>.localhost:<Workspace's port>/`. |
 | `undone` | `direction` (`undo` or `redo`), `by` (the tab that asked), `changed`, `added` (cell ids), `removed` (a count) | An undo or redo, sent after the `notebook` event that carries its result: with two people in one lab, it may have undone the other's change. |
 | `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_request` (the `input_request` event that is still unanswered, or null), `save_problem` (why the lab is not being saved, or `""`) | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
 | `cell_source` | `id`, `source`, `review_baseline`, `form`, `form_broken`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
@@ -189,4 +192,5 @@ capturing ends. Such output does not appear in `cell_output`.
 |---|---|
 | `/` | The interface. |
 | `/terminal?cols=&rows=` (WebSocket) | The terminal panel, attached to the repository's tmux session. The server first sends `{"type": "ready", "session"}` (or `{"type": "unavailable", "message"}` without tmux), then the session's output as binary frames, and `{"type": "ended"}` if the session ends. The browser sends `{"type": "input", "data"}` and `{"type": "resize", "cols", "rows"}`. Closing it detaches; the session keeps running. |
+| Host `<port>.localhost` | Port `<port>` on this machine, relayed (HTTP and WebSockets), if it is in the `ports` list; otherwise a page saying it is not forwarded. |
 | `/files/<path>` | Files in the open lab's folder, for images in instructions; 404 while no lab is open. |

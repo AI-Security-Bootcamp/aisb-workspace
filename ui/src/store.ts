@@ -14,6 +14,7 @@ import type {
   ChatItem,
   Diagnostics,
   FieldValue,
+  Forward,
   InputRequestEvent,
   KernelState,
   LabReloadedEvent,
@@ -72,7 +73,9 @@ export type Notice =
    * Someone else's change (a partner, the assistant, the lab file) replaced text this tab had
    * typed but not yet got to the server. `mine` is that text; `by` says whose change it was.
    */
-  | { kind: "typing_replaced"; cellId: string; mine: string; by: ChangeBy };
+  | { kind: "typing_replaced"; cellId: string; mine: string; by: ChangeBy }
+  /** A server started in the terminal is listening, and Workspace forwards its port. */
+  | { kind: "port_forwarded"; port: number; label: string };
 
 /** Whose change replaced typing: a tab (a partner), the assistant, or something else (the lab file, an undo). */
 export type ChangeBy = { tab: string } | { assistant: true } | null;
@@ -109,6 +112,8 @@ export interface WorkspaceState {
   saveProblem: string;
   /** Everyone connected to this Workspace, this tab included. */
   people: Person[];
+  /** The ports Workspace forwards to the browser; null until the server has said. */
+  ports: Forward[] | null;
   nextOutputKey: number;
 }
 
@@ -148,6 +153,7 @@ export const initialState: WorkspaceState = {
   savedContent: [],
   saveProblem: "",
   people: [],
+  ports: null,
   nextOutputKey: 1,
 };
 
@@ -294,6 +300,8 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
     }
     case "presence":
       return { ...state, people: event.people };
+    case "ports":
+      return { ...state, ports: event.forwards, notice: state.notice ?? newlyForwarded(state.ports, event.forwards) };
     case "undone":
       if (state.notice?.kind === "typing_replaced") return state;
       return {
@@ -439,7 +447,24 @@ export function isAnotherLab(state: WorkspaceState, path: string): boolean {
  * over: its cell ids mean other cells in the new one, so unconfirmed edits would land in them.
  */
 function freshState(state: WorkspaceState): WorkspaceState {
-  return { ...initialState, connection: state.connection, clockSkew: state.clockSkew, people: state.people };
+  return {
+    ...initialState,
+    connection: state.connection,
+    clockSkew: state.clockSkew,
+    people: state.people,
+    ports: state.ports,
+  };
+}
+
+/**
+ * The notice for a server that just started listening in the terminal, if one did. Not for the
+ * list a tab receives on connecting, nor for ports a participant added: they know about those.
+ */
+function newlyForwarded(before: Forward[] | null, after: Forward[]): Notice | null {
+  if (before === null) return null;
+  const listeningBefore = new Set(before.filter((forward) => forward.listening).map((forward) => forward.port));
+  const started = after.find((forward) => forward.listening && !forward.added && !listeningBefore.has(forward.port));
+  return started ? { kind: "port_forwarded", port: started.port, label: started.label } : null;
 }
 
 /**

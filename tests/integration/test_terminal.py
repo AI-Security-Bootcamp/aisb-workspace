@@ -110,3 +110,42 @@ def test_the_page_runs_code_and_watches_it_in_the_terminal(terminal):
         while b"from-the-page-25" not in seen or b"typed-in-the-panel" not in seen:
             message = panel.receive()
             seen += message.get("bytes") or b""
+
+
+# ---- servers started in the terminal are forwarded (core/ports.py) ----
+
+
+def free_port() -> int:
+    import socket
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+async def test_a_server_started_in_the_terminal_is_found_and_one_started_elsewhere_is_not(terminal, tmp_path):
+    import sys
+
+    from aisb_workspace.core.ports import Forward, Ports
+
+    ports = Ports(tmp_path / "ports.json", terminal.processes)
+    inside, outside = free_port(), free_port()
+    terminal.ensure()
+    terminal.paste(f"{sys.executable} -m http.server {inside} --bind 127.0.0.1", execute=True)
+    elsewhere = subprocess.Popen(
+        [sys.executable, "-m", "http.server", str(outside), "--bind", "127.0.0.1"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        async with asyncio.timeout(10):
+            while not ports.forwards:
+                await asyncio.sleep(0.1)
+                ports.scan()
+        await asyncio.sleep(0.3)
+        ports.scan()  # by now the server started elsewhere listens too
+        label = f"{Path(sys.executable).name} -m http.server {inside} --bind 127.0.0.1"
+        assert ports.forwards == [Forward(inside, label, added=False, listening=True)]
+    finally:
+        elsewhere.terminate()
+        elsewhere.wait()
