@@ -45,6 +45,8 @@ class FakeKernel:
         self.evaluated: dict[str, str] = {}
         self.fail_to_start = fail_to_start
         self.started = 0
+        self.running = False  # started and not shut down since
+        self.start_gate: asyncio.Event | None = None  # if set, starting waits for it
         self.interrupted = 0
         self.executed: list[str] = []
         self.gate = asyncio.Event()
@@ -56,10 +58,13 @@ class FakeKernel:
     async def start(self) -> None:
         if self.fail_to_start:
             raise KernelError("no ipykernel")
+        if self.start_gate is not None:
+            await self.start_gate.wait()
         self.started += 1
+        self.running = True
 
     async def shutdown(self) -> None:
-        pass
+        self.running = False
 
     async def restart(self) -> None:
         self._count = 0
