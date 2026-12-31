@@ -5,13 +5,14 @@ import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { Popover } from "../ui/Popover";
 import { portUrl } from "./address";
+import { ForwardByHand, NO_RELAY_REASON } from "./ForwardByHand";
 
 /**
  * The "Ports" button: the servers on the machine that Workspace forwards to this browser, each
  * opened at its own address. Servers started in the terminal appear by themselves; any port can be
  * added or removed here.
  */
-export function PortsMenu({ forwards }: { forwards: Forward[] }) {
+export function PortsMenu({ forwards, relayWorks }: { forwards: Forward[]; relayWorks: boolean }) {
   const listening = forwards.filter((forward) => forward.listening).length;
   return (
     <Popover
@@ -30,12 +31,13 @@ export function PortsMenu({ forwards }: { forwards: Forward[] }) {
         </button>
       )}
     >
-      {() => <PortList forwards={forwards} />}
+      {() => <PortList forwards={forwards} relayWorks={relayWorks} />}
     </Popover>
   );
 }
 
-function PortList({ forwards }: { forwards: Forward[] }) {
+/** `relayWorks`: false in a browser that does not open relayed addresses (see check.ts). */
+function PortList({ forwards, relayWorks }: { forwards: Forward[]; relayWorks: boolean }) {
   const workspace = useWorkspace();
   const [port, setPort] = useState("");
 
@@ -50,6 +52,7 @@ function PortList({ forwards }: { forwards: Forward[] }) {
       <p className="menu-note">
         Servers on the machine, opened in this browser through Workspace. One started in the terminal is added by
         itself.
+        {!relayWorks && ` ${NO_RELAY_REASON} Forward each port over SSH instead.`}
       </p>
       {forwards.length === 0 ? (
         <p className="menu-empty">None yet.</p>
@@ -57,15 +60,19 @@ function PortList({ forwards }: { forwards: Forward[] }) {
         <ul className="port-list" aria-label="Forwarded ports">
           {forwards.map((forward) => (
             <li key={forward.port} className="port-row">
-              <a
-                className="port-link"
-                href={portUrl(forward.port)}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`Open ${portUrl(forward.port)} in a new tab`}
-              >
-                {forward.port} <Icon name="external" size={12} />
-              </a>
+              {relayWorks ? (
+                <a
+                  className="port-link"
+                  href={portUrl(forward.port)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`Open ${portUrl(forward.port)} in a new tab`}
+                >
+                  {forward.port} <Icon name="external" size={12} />
+                </a>
+              ) : (
+                <span className="port-link">{forward.port}</span>
+              )}
               <span className="port-label" title={forward.label}>
                 {forward.listening ? forward.label || "listening" : "nothing listening"}
               </span>
@@ -76,6 +83,11 @@ function PortList({ forwards }: { forwards: Forward[] }) {
                 label={`Stop forwarding port ${forward.port}`}
                 onClick={() => void workspace.removePort(forward.port)}
               />
+              {!relayWorks && (
+                <p className="port-by-hand">
+                  <ForwardByHand port={forward.port} />
+                </p>
+              )}
             </li>
           ))}
         </ul>

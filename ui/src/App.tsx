@@ -231,6 +231,7 @@ export function App() {
                   forwards={state.ports}
                   uses={terminalUses}
                   connection={state.connection}
+                  relayWorks={state.relayedAddressesWork}
                   onClose={() => setTerminalOpen(false)}
                 />
               </Suspense>

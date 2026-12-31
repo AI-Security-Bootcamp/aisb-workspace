@@ -126,6 +126,8 @@ export interface WorkspaceState {
   people: Person[];
   /** The ports Workspace forwards to the browser; null until the server has said. */
   ports: Forward[] | null;
+  /** False once the browser was found not to open `<port>.localhost` addresses (ports/check.ts). */
+  relayedAddressesWork: boolean;
   nextOutputKey: number;
 }
 
@@ -142,7 +144,8 @@ export type Action =
   | { type: "input_answered" }
   /** The browser's clock was compared with the server's; `at` is when (ms since the epoch). */
   | { type: "clock"; skew: number; at: number }
-  | { type: "notice"; notice: Notice | null };
+  | { type: "notice"; notice: Notice | null }
+  | { type: "relayed_addresses_fail" };
 
 export const initialState: WorkspaceState = {
   connection: "connecting",
@@ -166,6 +169,7 @@ export const initialState: WorkspaceState = {
   saveProblem: "",
   people: [],
   ports: null,
+  relayedAddressesWork: true,
   nextOutputKey: 1,
 };
 
@@ -175,6 +179,8 @@ export function reduce(state: WorkspaceState, action: Action): WorkspaceState {
       return applyEvent(state, action.event, action.at);
     case "connection":
       return { ...state, connection: action.status };
+    case "relayed_addresses_fail":
+      return { ...state, relayedAddressesWork: false };
     case "local_source":
       return {
         ...updateCell(state, action.id, () => ({ source: action.source, unconfirmedSource: true })),

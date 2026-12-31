@@ -5,6 +5,7 @@ import type { Notice, WorkspaceState } from "../store";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { portUrl } from "../ports/address";
+import { ForwardByHand, NO_RELAY_REASON } from "../ports/ForwardByHand";
 
 const NOTICE_LIFETIME_MS = 12_000;
 
@@ -48,9 +49,16 @@ export function NoticeToast({ state }: { state: WorkspaceState }) {
       ) : notice.kind === "port_forwarded" ? (
         <span className="toast-text">
           {notice.label ? <code>{notice.label}</code> : "A server"} is listening on port {notice.port}.
-          <a className="link" href={portUrl(notice.port)} target="_blank" rel="noopener noreferrer">
-            Open <Icon name="external" size={12} />
-          </a>
+          {state.relayedAddressesWork ? (
+            <a className="link" href={portUrl(notice.port)} target="_blank" rel="noopener noreferrer">
+              Open <Icon name="external" size={12} />
+            </a>
+          ) : (
+            <>
+              {" "}
+              {NO_RELAY_REASON} <ForwardByHand port={notice.port} />
+            </>
+          )}
         </span>
       ) : (
         notice.message

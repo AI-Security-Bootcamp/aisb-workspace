@@ -9,6 +9,7 @@
 import { clockSkew } from "./clock";
 import { Connection, OperationError, serverUrl } from "./connection";
 import { EditSync, type EditTarget } from "./editSync";
+import { relayedAddressesWork } from "./ports/check";
 import { toCharacterOffset, toUnitOffset } from "./editor/offsets";
 import type {
   CellType,
@@ -51,6 +52,8 @@ export class Workspace {
   private readonly edits: EditSync;
   /** Counts connections, so an answer that belongs to an earlier one can be told apart. */
   private connectionNumber = 0;
+  /** Whether this browser opens relayed port addresses is asked once, when first connected. */
+  private relayChecked = false;
 
   /** The comms of the kernel's widgets (ipywidgets); the widget library itself loads when one appears. */
   private readonly comms: CommHub;
@@ -58,7 +61,10 @@ export class Workspace {
   constructor() {
     this.connection = new Connection(
       (event) => this.receive(event),
-      (status) => this.dispatch({ type: "connection", status }),
+      (status) => {
+        this.dispatch({ type: "connection", status });
+        if (status === "open") this.checkRelayedAddresses();
+      },
       () => (this.state.labOpen ? this.state.path : null),
     );
     this.edits = new EditSync({
@@ -91,6 +97,14 @@ export class Workspace {
       if (!hasUnsentEdits(this.state)) return;
       event.preventDefault();
       event.returnValue = ""; // what older browsers look at instead
+    });
+  }
+
+  private checkRelayedAddresses(): void {
+    if (this.relayChecked) return;
+    this.relayChecked = true;
+    void relayedAddressesWork().then((work) => {
+      if (work === false) this.dispatch({ type: "relayed_addresses_fail" });
     });
   }
 

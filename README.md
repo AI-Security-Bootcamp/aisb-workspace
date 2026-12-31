@@ -133,7 +133,10 @@ restarts of Workspace, in `.aisb-workspace/ports.json` in the repository.
 
 Each port is a site of its own, so a page it serves cannot reach Workspace. This needs a browser
 that sends every `*.localhost` name to the computer it runs on, as Chrome, Edge and Firefox do.
-Only the ports in the list are relayed.
+Only the ports in the list are relayed. Workspace checks this once a page has connected. In a
+browser that does not do it (Safari, say), the notice and **Ports** show instead the SSH command
+that forwards the port from your laptop, and its `http://localhost:<port>/` address, and links
+in the terminal open as printed.
 
 ### Working in pairs
 

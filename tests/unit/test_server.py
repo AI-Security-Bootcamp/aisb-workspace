@@ -111,6 +111,14 @@ def test_documents_next_to_the_lab_that_can_run_script_get_an_origin_of_their_ow
     assert "allow-same-origin" not in " ".join(policies)
 
 
+def test_the_page_can_ask_whether_this_browser_opens_port_addresses(workspace):
+    client, _ = workspace
+
+    answer = client.get("http://8765.localhost:8765/.aisb-workspace-check")
+    assert (answer.status_code, answer.content) == (204, b""), "empty, so a working browser logs nothing"
+    assert client.get("http://8765.localhost:8765/").status_code == 404  # nothing else is relayed
+
+
 def test_requests_addressed_to_another_name_are_refused(workspace):
     """A DNS-rebinding page reaches 127.0.0.1 under its own domain name."""
     client, _ = workspace
