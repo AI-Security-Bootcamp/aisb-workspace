@@ -1,13 +1,9 @@
 """The user's own settings for Workspace, in `~/.config/aisb-workspace/config.toml`.
 
-Command-line flags override them. Lab machines get this file from their setup
-scripts, which know which port and which Python environment each machine uses:
-
-    port = 8771
-    python = ".venv-day2"
-
-`telemetry = false` stops Workspace recording events for the bootcamp's
-instructors (see core/telemetry.py); it records them by default.
+The settings are documented in the README's Settings section; keep it in step with
+the ones load_config accepts. Command-line flags override them. Lab machines get
+this file from their setup scripts, which know which port and which Python
+environment each machine uses.
 """
 
 import tomllib
