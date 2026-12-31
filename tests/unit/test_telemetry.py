@@ -68,7 +68,15 @@ def test_every_event_says_where_and_when_it_happened(log, tmp_path):
     assert event["v"] == 1 and event["type"] == "workspace_started" and event["version"] == "0.1.0"
     assert event["host"] == socket.gethostname() and event["user"] == getpass.getuser()
     assert event["repo"] == str(tmp_path / "aisb") and isinstance(event["pid"], int)
+    assert event["instance"] == "", "the checkout's default Workspace"
     assert event["ts"].endswith("Z")
+
+
+def test_a_named_workspace_says_which_it_is(tmp_path):
+    log = EventLog(tmp_path / "events.jsonl", tmp_path / "aisb", instance="alice")
+    log.write("workspace_started")
+    [event] = read(log)
+    assert event["instance"] == "alice" and event["repo"] == str(tmp_path / "aisb")
 
 
 def test_a_full_log_is_moved_aside_and_a_new_one_started(tmp_path):

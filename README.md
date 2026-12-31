@@ -156,6 +156,10 @@ screen to `<lab>_<name>_answers.py` next to it, and shows the command that opens
 second Workspace, with its own Python and assistant. Files the lab itself writes next to it
 (in Day 2, `prompts/` and `logs/`) are shared with the original.
 
+A Workspace started with `--name <name>` is one of its own in the same checkout: it has its own
+terminal session (`workspace-aisb@<name>`) and its own list of forwarded ports, so two of them do
+not paste into each other's shell or forward each other's servers.
+
 ## The assistant
 
 The built-in assistant is [Claude Code](https://docs.claude.com/en/docs/claude-code), which is

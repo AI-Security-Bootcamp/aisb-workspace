@@ -12,6 +12,7 @@ from .assistant.agent import Assistant, AssistantSettings
 from .config import CONFIG_FILE, ConfigError, is_valid_port, load_config
 from .core.document import Notebook
 from .core.files import LabFiles, repository_root
+from .core.instance import DEFAULT, check_name
 from .core.kernel import JupyterKernel
 from .core.session import LabSession
 from .core.static_help import StaticHelp
@@ -39,8 +40,9 @@ def main() -> None:
 
     # Labs can be opened from the page too, but only from the repository Workspace starts in.
     root = repository_root(arguments.lab.parent if arguments.lab else Path.cwd())
+    instance = arguments.name or DEFAULT
     # The participant's terminal: the page shows it, and the assistant can read it.
-    terminal = Terminal(root)
+    terminal = Terminal(root, instance)
 
     def open_lab(lab_path: Path) -> OpenLab:
         files = LabFiles(lab_path)
@@ -61,7 +63,7 @@ def main() -> None:
             sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
     port = _choose_port(arguments.port or config.port)
     # Events for the instructors, unless the config file turns them off (see core/telemetry.py).
-    events = EventLog(state_directory() / LOG_NAME, root) if config.telemetry else None
+    events = EventLog(state_directory() / LOG_NAME, root, instance=instance) if config.telemetry else None
     workspace = Workspace(
         root,
         open_lab,
@@ -70,6 +72,7 @@ def main() -> None:
         terminal=terminal,
         port=port,
         events=events,
+        instance=instance,
     )
     opened = (
         initial.session.files.display_path(initial.session.files.lab_path) if initial else "no lab open yet"
@@ -120,6 +123,13 @@ def _port_argument(text: str) -> int:
     return int(text)
 
 
+def _name_argument(text: str) -> str:
+    try:
+        return check_name(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
 def _is_free(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -146,6 +156,12 @@ def _parse_arguments() -> argparse.Namespace:
         type=_port_argument,
         help=f"port to listen on, on this machine only (default: `port` in ~/{CONFIG_FILE}, "
         f"else the first free one from {DEFAULT_PORT})",
+    )
+    parser.add_argument(
+        "--name",
+        type=_name_argument,
+        help="a Workspace of its own in this checkout, with its own port and terminal (for a partner "
+        "working separately, say; default: the checkout's shared one)",
     )
     parser.add_argument(
         "--python",
