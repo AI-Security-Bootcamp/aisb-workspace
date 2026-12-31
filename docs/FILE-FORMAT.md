@@ -64,9 +64,16 @@ After `# %%` a marker line may carry a title and options:
 
 - **Title**: free text. For a cell whose code is hidden, it is the label the
   participant sees instead.
+- **`[markdown]`** (or `[md]`): makes it an instruction cell. It counts only as
+  the last word before the options.
 - **Options**: values are JSON, so strings are quoted (`exercise="roc_curve"`),
   and booleans, numbers and lists are written bare (`hide_code=true`,
-  `prompts=["What else could I try?"]`).
+  `prompts=["What else could I try?"]`). They are the `key=value` pairs that end
+  the line; a `key=value` followed by other words, or with a value that is not
+  JSON, is part of the title.
+
+Anything not read as the tag or an option stays in the title as written, so
+`# %% Train with lr=0.01 and more` is a code cell with that title and no options.
 
 ### Instruction cells
 

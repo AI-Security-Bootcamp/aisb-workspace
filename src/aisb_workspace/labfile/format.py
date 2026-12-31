@@ -21,12 +21,12 @@ CellType = Literal["code", "markdown"]
 
 # `# %%` followed by whitespace or the end of the line; `# %%timeit` is an ordinary comment.
 _MARKER = re.compile(r"^# %%(?P<rest>\s.*|)$")
-_MARKDOWN_TAG = re.compile(r"\[(markdown|md)\]")
+_MARKDOWN_TAG = re.compile(r"\[(markdown|md)\]")  # a whole word of the marker line
 # A line in a code cell that would read back as a cell marker (`# %%`, pasted from VS Code, say)
 # is stored with one more backslash after `# ` (`# \%%`), and read back with one fewer: the cell
 # stays whole in Workspace and in VS Code, and every line comes back as it was typed.
 _CODE_MARKER = re.compile(r"^# (?P<slashes>\\*)%%(?P<rest>\s.*|)$")
-_OPTION_KEY = re.compile(r"(?:^|\s)(\w+)=")
+_OPTION_KEY = re.compile(r"(\w+)=")  # where an option starts, at a word's start
 _HEADER_FENCE = "# ---"
 HEADER_KEY = "aisb"
 
@@ -159,10 +159,7 @@ def _parse_cells(text: str) -> list[LabCell]:
             if source.strip():
                 cells.append(LabCell("code", _unescape_code(source)))
             return
-        before_options = _before_options(marker)
-        is_markdown = bool(_MARKDOWN_TAG.search(before_options))
-        untagged = _MARKDOWN_TAG.sub("", before_options, count=1) + marker[len(before_options) :]
-        title, options = _parse_marker(untagged)
+        is_markdown, title, options = _read_marker(marker)
         cells.append(
             LabCell(
                 "markdown" if is_markdown else "code",
@@ -177,7 +174,7 @@ def _parse_cells(text: str) -> list[LabCell]:
         if match:
             flush()
             marker, body = match.group("rest"), []
-        elif _ends_markdown(marker, line):
+        elif marker is not None and _read_marker(marker)[0] and line.strip() and not line.startswith("#"):
             # Code typed under instructions (in another editor, without a `# %%` line of its
             # own) is a code cell, not more instructions: saving would turn it into comments.
             flush()
@@ -188,42 +185,57 @@ def _parse_cells(text: str) -> list[LabCell]:
     return cells
 
 
-def _before_options(marker: str) -> str:
-    """The part of a marker before its options, where the `[markdown]` tag sits.
+def _read_marker(rest: str) -> tuple[bool, str, dict[str, Any]]:
+    """Split what follows `# %%` into the Markdown tag, a free-text title and options.
 
-    Brackets inside an option's value are not the tag.
+    Only what the format defines is read as such, so free text is kept as written:
+    the options are the run of `key=<JSON value>` pairs that ends the line, and the
+    tag is `[markdown]` or `[md]` as the last word before them. Everything else is
+    the title.
     """
-    first_option = _OPTION_KEY.search(marker)
-    return marker[: first_option.start()] if first_option else marker
+    head, options = _split_options(rest)
+    words = head.split()
+    is_markdown = bool(words) and _MARKDOWN_TAG.fullmatch(words[-1]) is not None
+    if is_markdown:
+        head = head.rstrip()[: -len(words[-1])]
+    return is_markdown, head.strip(), options
 
 
-def _ends_markdown(marker: str | None, line: str) -> bool:
-    """Whether `line` cannot belong to the Markdown cell `marker` opened: every line of one is a comment."""
-    in_markdown = marker is not None and bool(_MARKDOWN_TAG.search(_before_options(marker)))
-    return in_markdown and line.strip() != "" and not line.startswith("#")
+def _split_options(rest: str) -> tuple[str, dict[str, Any]]:
+    """The text before the options that end `rest`, and those options; all text if none do.
 
-
-def _parse_marker(rest: str) -> tuple[str, dict[str, Any]]:
-    """Split what follows `# %%` into a free-text title and `key=value` options.
-
-    Values are JSON (`"name"`, `true`, `3`, `["a", "b"]`), so they may contain
-    spaces. A value that is not valid JSON is read as a bare word.
+    Values are JSON (`"name"`, `true`, `3`, `["a", "b"]`), so they may contain spaces.
+    The earliest place from which the rest of the line is all options is where they start.
     """
-    first = _OPTION_KEY.search(rest)
-    title = (rest[: first.start()] if first else rest).strip()
-    options: dict[str, Any] = {}
+    for match in _OPTION_KEY.finditer(rest):
+        start = match.start()
+        if start > 0 and not rest[start - 1].isspace():
+            continue  # inside a word, as in `a==b`
+        options = _options_from(rest, start)
+        if options is not None:
+            return rest[:start], options
+    return rest, {}
+
+
+def _options_from(rest: str, position: int) -> dict[str, Any] | None:
+    """The `key=<JSON value>` pairs from `position` to the end of `rest`; None if anything else is there."""
     decoder = json.JSONDecoder()
-    position = first.start() if first else len(rest)
-    while match := _OPTION_KEY.search(rest, position):
+    options: dict[str, Any] = {}
+    while position < len(rest):
+        match = _OPTION_KEY.match(rest, position)
+        if match is None:
+            return None
         try:
             value, end = decoder.raw_decode(rest, match.end())
         except json.JSONDecodeError:
-            word = re.match(r"\S*", rest[match.end() :])
-            assert word is not None  # `\S*` always matches
-            value, end = word.group(0), match.end() + len(word.group(0))
+            return None
+        if end < len(rest) and not rest[end].isspace():
+            return None  # `x=1a`: not a value followed by the next word
         options[match.group(1)] = value
         position = end
-    return title, options
+        while position < len(rest) and rest[position].isspace():
+            position += 1
+    return options
 
 
 def stored_source(cell_type: CellType, source: str) -> str:
