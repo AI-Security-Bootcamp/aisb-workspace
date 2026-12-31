@@ -32,8 +32,13 @@ export default defineConfig({
         target: backend,
         ws: true,
         changeOrigin: true,
-        // The server only accepts sockets opened by its own pages.
-        configure: (proxy) => proxy.on("proxyReqWs", (request) => request.setHeader("origin", backend)),
+        // The server only accepts sockets opened by its own pages, so a socket from this dev
+        // server's page is passed on as if from Workspace's. Only that page's: a socket any
+        // other site opens to this port keeps its own Origin, and Workspace refuses it.
+        configure: (proxy) =>
+          proxy.on("proxyReqWs", (request, incoming) => {
+            if (incoming.headers.origin === `http://${incoming.headers.host}`) request.setHeader("origin", backend);
+          }),
       },
       "/files": { target: backend, changeOrigin: true },
     },

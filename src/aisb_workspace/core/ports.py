@@ -264,7 +264,7 @@ def find_owners_on_this_machine(listeners: list[Listener], terminal: list[int]) 
             if link.startswith("socket:[") and (listener := wanted.get(int(link[8:-1]))):
                 holders.setdefault(listener, pid)
     return {
-        listener: Owner(label=_command(pid), in_terminal=_descends_from(pid, set(terminal)))
+        listener: Owner(label=short_command(pid), in_terminal=_descends_from(pid, set(terminal)))
         for listener, pid in holders.items()
     }
 
@@ -286,7 +286,7 @@ def _descends_from(pid: int, ancestors: set[int]) -> bool:
     return False
 
 
-def _command(pid: int, limit: int = 60) -> str:
+def short_command(pid: int, limit: int = 60) -> str:
     """A short command line: `inspect view --log-dir logs`, not `/…/bin/python3 /…/bin/inspect view …`."""
     try:
         arguments = Path(f"/proc/{pid}/cmdline").read_text().split("\0")[:-1]

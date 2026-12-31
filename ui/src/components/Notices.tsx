@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRevealCell, useWorkspace } from "../context";
 import type { KernelState } from "../protocol";
 import type { Notice, WorkspaceState } from "../store";
@@ -17,6 +17,7 @@ export function NoticeToast({ state }: { state: WorkspaceState }) {
   const lasting =
     notice?.kind === "lab_reloaded" ||
     notice?.kind === "typing_replaced" ||
+    notice?.kind === "typing_left_behind" ||
     (notice?.kind === "undone" && notice.by !== state.tab);
 
   useEffect(() => {
@@ -42,6 +43,8 @@ export function NoticeToast({ state }: { state: WorkspaceState }) {
         <Undone notice={notice} state={state} />
       ) : notice.kind === "typing_replaced" ? (
         <TypingReplaced notice={notice} state={state} />
+      ) : notice.kind === "typing_left_behind" ? (
+        <TypingLeftBehind notice={notice} />
       ) : notice.kind === "port_forwarded" ? (
         <span className="toast-text">
           {notice.label ? <code>{notice.label}</code> : "A server"} is listening on port {notice.port}.
@@ -115,7 +118,7 @@ function Undone({ notice, state }: { notice: Extract<Notice, { kind: "undone" }>
   );
 }
 
-/** "Your typing in cell 3 was replaced by Sam's edit.", with Restore mine. */
+/** "Your typing in cells 3 and 5 was replaced by Sam's edit.", with Restore mine. */
 function TypingReplaced({
   notice,
   state,
@@ -128,17 +131,18 @@ function TypingReplaced({
   const by = notice.by;
   const whose =
     by === null
-      ? "another change"
+      ? "other changes"
       : "assistant" in by
         ? "the assistant's edit"
         : `${personName(state, by.tab) ?? "someone"}'s edit`;
-  const stillThere = state.cells.some((cell) => cell.id === notice.cellId);
+  const stillThere = notice.lost.filter((lost) => state.cells.some((cell) => cell.id === lost.cellId));
+  const where = notice.lost.length === 1 ? cellLabel(state, notice.lost[0].cellId) : cellsLabel(state, notice.lost);
   return (
     <span className="toast-text">
-      Your typing in {cellLabel(state, notice.cellId)} was replaced by {whose}.
-      {stillThere && (
+      Your typing in {where} was replaced by {whose}.
+      {stillThere.length > 0 && (
         <>
-          <button type="button" className="link" onClick={() => revealCell(notice.cellId)}>
+          <button type="button" className="link" onClick={() => revealCell(stillThere[0].cellId)}>
             Show
           </button>
           <button
@@ -146,7 +150,7 @@ function TypingReplaced({
             className="link"
             title="Put back what you had typed, in place of the other change (Undo brings that back)"
             onClick={() => {
-              workspace.editSource(notice.cellId, notice.mine);
+              for (const lost of stillThere) workspace.editSource(lost.cellId, lost.mine);
               workspace.dismissNotice();
             }}
           >
@@ -158,9 +162,33 @@ function TypingReplaced({
   );
 }
 
+/** "Another lab was opened before your typing in Day 2 reached its file.", with Copy. */
+function TypingLeftBehind({ notice }: { notice: Extract<Notice, { kind: "typing_left_behind" }> }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="toast-text">
+      Another lab was opened before your last typing in {notice.lab} reached its file, so it is not there.
+      <button
+        type="button"
+        className="link"
+        title="Copy what you had typed, to put it back in that lab"
+        onClick={() => void navigator.clipboard.writeText(notice.texts.join("\n\n")).then(() => setCopied(true))}
+      >
+        {copied ? "Copied" : "Copy it"}
+      </button>
+    </span>
+  );
+}
+
 /** The name of the person at `tab`; null if they are not connected (any more). */
 function personName(state: WorkspaceState, tab: string | null): string | null {
   return state.people.find((person) => person.tab === tab)?.name ?? null;
+}
+
+/** "cells 3 and 5": several cells by their positions. */
+function cellsLabel(state: WorkspaceState, lost: readonly { cellId: string }[]): string {
+  const numbers = lost.map(({ cellId }) => cellLabel(state, cellId).replace(/^cell /, ""));
+  return `cells ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)}`;
 }
 
 /** "cell 5": a cell by its position, which is what the participant sees. */

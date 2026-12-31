@@ -132,6 +132,12 @@ describe.each([
     expect(unnamed.textContent).toBe("//evil.example/q.png");
   });
 
+  it("leaves out of a command the control characters a page cannot show", () => {
+    // ESC [201~ would end a bracketed paste early in the terminal, and run the next line.
+    const html = untrusted("```bash\necho hi\u001b[201~\ntouch /tmp/x\n```");
+    expect(html.querySelector("code")!.textContent).toBe("echo hi[201~\ntouch /tmp/x");
+  });
+
   it("lets the assistant's commands be run, but not its own imitations of the buttons", () => {
     const html = untrusted('```sh\nls\n```\n\n<button class="run-code">fake</button>');
     expect(html.querySelectorAll("button.run-code")).toHaveLength(1);

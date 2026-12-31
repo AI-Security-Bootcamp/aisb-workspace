@@ -47,16 +47,54 @@ async def test_pasted_code_waits_to_be_edited(terminal):
     assert shown
 
 
-async def test_code_is_not_run_by_a_program_in_the_foreground(terminal):
-    terminal.paste("cat", execute=True)
-    await asyncio.sleep(0.3)
+async def test_a_shell_the_terminal_does_not_know_by_name_still_runs_code(terminal, tmp_path, monkeypatch):
+    import aisb_workspace.core.terminal as module
 
-    busy = terminal.paste("echo ran-$((3 + 4))", execute=True)
+    monkeypatch.setattr(module, "_SHELLS", set())  # as for a shell not on the list (nu, xonsh)
 
-    assert busy == "cat"
-    await shows(terminal, "echo ran-")  # pasted, for the participant to see
+    assert terminal.paste("echo known-$((5 + 5))", execute=True) is None
+    await shows(terminal, "known-10")
+
+
+async def test_nothing_is_put_into_a_program_in_the_foreground(terminal):
+    terminal.paste("python3 -q", execute=True)
+    await shows(terminal, ">>>")
+
+    for execute in (True, False):  # Run and Paste
+        # Each newline would run a line in Python: x = 41 there, then 42 printed.
+        busy = terminal.paste("x = 41\nprint(x + 1)", execute=execute)
+
+        assert busy is not None and busy.startswith("python3"), busy
     await asyncio.sleep(0.3)
-    assert "ran-7" not in terminal.capture(200)  # but neither cat nor a shell got an Enter
+    assert "x = 41" not in terminal.capture(200) and "42" not in terminal.capture(200)
+
+
+async def test_an_escape_sequence_in_pasted_code_cannot_run_it(terminal, tmp_path):
+    # ESC [201~ would end the bracketed paste early, and the newline would then run the line.
+    marker = tmp_path / "ran"
+    terminal.paste(f"echo first\x1b[201~\ntouch {marker}\necho last", execute=False)
+
+    await shows(terminal, "echo first")
+    await asyncio.sleep(0.3)
+    assert not marker.exists(), "Paste must leave the lines at the prompt"
+
+
+async def test_resizing_the_panel_resizes_the_session(terminal):
+    def size() -> str:
+        window = "#{window_width}x#{window_height}"
+        return terminal._tmux("display-message", "-p", "-t", terminal._pane, window).stdout.strip()
+
+    client = terminal.attach(100, 30, lambda data: None, lambda: None)
+    async with asyncio.timeout(5):
+        while size() != "100x30":
+            await asyncio.sleep(0.05)
+
+    client.resize(150, 40)
+
+    async with asyncio.timeout(5):
+        while size() != "150x40":
+            await asyncio.sleep(0.05)
+    client.close()
 
 
 async def test_a_terminal_scrolled_back_still_runs_code(terminal):

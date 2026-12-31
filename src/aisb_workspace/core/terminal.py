@@ -22,17 +22,24 @@ import os
 import pty
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import termios
+import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from .ports import short_command
+
 # What the terminal emulator in the browser (xterm.js) understands.
 _TERM = "xterm-256color"
 # Shells: with one of these in the foreground, the terminal is at a prompt and can take a command.
+# Only where /proc cannot tell (macOS); Linux compares process groups instead.
 _SHELLS = {"bash", "zsh", "sh", "dash", "fish", "ksh"}
+# Control characters other than tab and newline, C1 controls included.
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
 class TerminalUnavailable(RuntimeError):
@@ -69,6 +76,12 @@ class Terminal:
         self._tmux("set-option", "-t", self.session, "window-size", "latest")
         # The panel's header names the session; tmux's own status line would repeat it.
         self._tmux("set-option", "-t", self.session, "status", "off")
+        # Until the new shell is ready it takes a paste as plain typing, where each newline
+        # runs a line: wait (briefly) for it to draw its prompt.
+        for _ in range(40):
+            if self._tmux("capture-pane", "-p", "-t", self._pane).stdout.strip():
+                break
+            time.sleep(0.05)
 
     def attach(
         self, cols: int, rows: int, on_output: Callable[[bytes], None], on_exit: Callable[[], None]
@@ -84,21 +97,25 @@ class Terminal:
     def paste(self, code: str, execute: bool) -> str | None:
         """Put `code` into the session as if pasted, and press Enter if `execute`.
 
-        Enter is pressed only at a shell prompt: with a program in the foreground (`inspect
-        view`, Python, ssh) the command would go to it. Then the code is pasted without Enter
-        and what is in the way is returned, for the participant to be told.
+        Only at a shell prompt: with a program in the foreground (`inspect view`, Python,
+        ssh), the lines would go to it, and each newline would run one there. Then nothing
+        is pasted, and what is in the way is returned, for the participant to be told.
         """
         self.ensure()
-        busy = self.busy() if execute else None
-        code = code.rstrip("\n")
+        busy = self.busy()
+        if busy is not None:
+            return busy
+        # Control characters other than tab and newline have no place in a command, and an
+        # escape sequence could end the bracketed paste early and run what follows it.
+        code = _CONTROL.sub("", code).rstrip("\n")
         # A buffer of its own: two pastes at once would otherwise delete each other's.
         buffer = f"aisb-workspace-{uuid.uuid4().hex}"
         self._tmux("load-buffer", "-b", buffer, "-", input=code, check=True)
         # -p: bracketed paste, so a shell takes several lines as one input; -d: delete the buffer after.
         self._tmux("paste-buffer", "-p", "-d", "-b", buffer, "-t", self._pane, check=True)
-        if execute and busy is None:
+        if execute:
             self._tmux("send-keys", "-t", self._pane, "Enter", check=True)
-        return busy
+        return None
 
     def busy(self) -> str | None:
         """What is in the foreground of the terminal if it is not a shell: None at a prompt.
@@ -106,14 +123,20 @@ class Terminal:
         tmux's copy mode (scrolled back through the output) is left first: it only changes the view.
         """
         state = self._tmux(
-            "display-message", "-p", "-t", self._pane, "#{pane_in_mode} #{pane_current_command}"
+            "display-message", "-p", "-t", self._pane, "#{pane_in_mode} #{pane_pid} #{pane_current_command}"
         )
         if state.returncode != 0:
             return None
-        in_mode, _, command = state.stdout.strip().partition(" ")
+        in_mode, shell, command = (state.stdout.rstrip("\n").split(" ", 2) + ["", ""])[:3]
         if in_mode == "1":
             self._tmux("send-keys", "-t", self._pane, "-X", "cancel")
-        return None if command.lstrip("-") in _SHELLS else command
+        foreground = _foreground_group(int(shell)) if shell.isdigit() else None
+        if foreground is None:  # no /proc (macOS): go by the program's name
+            return None if command.lstrip("-") in _SHELLS else command or "another program"
+        if foreground == int(shell):
+            return None  # the shell itself is in the foreground: at its prompt
+        # tmux names the program (`python3`); its command line says what it is (`inspect view …`).
+        return short_command(foreground) or command or "another program"
 
     def capture(self, lines: int) -> str:
         """The last `lines` lines the session shows (scrollback included); "" if it is not running."""
@@ -175,7 +198,7 @@ class Pty:
         on_exit: Callable[[], None],
     ):
         self._master, follower = pty.openpty()
-        self.resize(cols, rows)
+        self._set_size(cols, rows)
         self._process = subprocess.Popen(
             command,
             stdin=follower,
@@ -183,7 +206,9 @@ class Pty:
             stderr=follower,
             cwd=cwd,
             env={**os.environ, "TERM": _TERM},
-            start_new_session=True,  # its own session, so the terminal is its controlling terminal
+            # Its own session, away from Workspace's signals. The terminal does not become its
+            # controlling terminal, so it is not told of a new size: resize() signals it.
+            start_new_session=True,
         )
         os.close(follower)
         self._on_output, self._on_exit = on_output, on_exit
@@ -196,6 +221,11 @@ class Pty:
             os.write(self._master, data)
 
     def resize(self, cols: int, rows: int) -> None:
+        self._set_size(cols, rows)
+        if self._process.poll() is None:
+            self._process.send_signal(signal.SIGWINCH)  # look at the terminal's size again
+
+    def _set_size(self, cols: int, rows: int) -> None:
         size = struct.pack("HHHH", max(rows, 1), max(cols, 1), 0, 0)
         fcntl.ioctl(self._master, termios.TIOCSWINSZ, size)
 
@@ -220,3 +250,17 @@ class Pty:
         self.close()
         self._process.wait()
         self._on_exit()
+
+
+def _foreground_group(shell: int) -> int | None:
+    """The process group in the foreground of `shell`'s terminal; None where /proc cannot say.
+
+    The shell's own group means it waits at its prompt: this holds whatever the shell is called.
+    """
+    try:
+        stat = Path(f"/proc/{shell}/stat").read_text()
+    except OSError:
+        return None
+    # After the command name in parentheses: state, ppid, pgrp, session, tty, foreground group.
+    foreground = int(stat.rsplit(")", 1)[1].split()[5])
+    return foreground if foreground > 0 else None

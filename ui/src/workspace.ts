@@ -25,7 +25,15 @@ import type {
   ServerEvent,
   SignatureReply,
 } from "./protocol";
-import { type Action, type CellState, initialState, isAnotherLab, reduce, type WorkspaceState } from "./store";
+import {
+  type Action,
+  type CellState,
+  hasUnsentEdits,
+  initialState,
+  isAnotherLab,
+  reduce,
+  type WorkspaceState,
+} from "./store";
 import { CommHub } from "./widgets/comms";
 import { connectWidgets, widgetManager } from "./widgets/lazy";
 
@@ -77,6 +85,13 @@ export class Workspace {
       () => void widgetManager(),
     );
     connectWidgets(this.comms);
+    // Edits not yet sent live only in this tab: reloading or closing it would lose them,
+    // typically while the connection is down. The browser asks first.
+    window.addEventListener("beforeunload", (event) => {
+      if (!hasUnsentEdits(this.state)) return;
+      event.preventDefault();
+      event.returnValue = ""; // what older browsers look at instead
+    });
   }
 
   // ---- state, for React's useSyncExternalStore ----
@@ -254,10 +269,10 @@ export class Workspace {
   async runInTerminal(code: string, execute: boolean): Promise<boolean> {
     const reply = await this.perform("terminal_run", { code, execute });
     if (reply?.busy) {
-      // Enter would have gone to that program, not to the shell.
+      // The lines would have gone to that program, not to the shell.
       const message =
-        `The terminal is busy with ${reply.busy}, so the command was pasted but not run. ` +
-        "Stop what runs there (Ctrl+C), or press Enter in the terminal when it is ready.";
+        `The terminal is busy with ${reply.busy}, so nothing was put there. ` +
+        "Stop it in the terminal (Ctrl+C) or let it finish, then try again.";
       this.dispatch({ type: "notice", notice: { kind: "error", message } });
     }
     return reply !== null;
