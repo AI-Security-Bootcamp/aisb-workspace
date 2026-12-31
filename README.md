@@ -76,17 +76,18 @@ else the one named in the lab file, else the active virtual environment, the rep
 
 ### Settings
 
-`~/.config/aisb-workspace/config.toml` holds the user's own defaults; command-line flags
-override them. Lab machines get it from their setup scripts.
+`~/.config/aisb-workspace/config.toml` holds the user's own defaults, in TOML. Command-line
+flags override them. Lab machines get the file from their setup scripts; without it,
+Workspace uses the defaults below. A setting not in this table, or a value of the wrong
+kind, stops Workspace with an error that says which.
 
-```toml
-port = 8771
-# A virtual environment or an interpreter: absolute, under ~, or relative to the
-# lab's repository root.
-python = ".venv-day2"
-# On by default: record events for the instructors (see below).
-telemetry = true
-```
+| Setting     | Value                                                                                                              | Default                                                        | What it does                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `port`      | A number from 1024 to 65535                                                                                        | The first free port from 8765                                  | The port Workspace listens on. If it is taken, Workspace stops with an error instead of choosing another. `--port` overrides it. |
+| `python`    | The path of a virtual environment or an interpreter: absolute, under `~`, or relative to the lab's repository root | The Python named in the lab file, then the others listed above | The Python the lab's code runs in. `--python` overrides it.                                                                      |
+| `telemetry` | `true` or `false`                                                                                                  | `true`                                                         | Whether Workspace records events for the instructors (below).                                                                    |
+
+For example, `python = ".venv-day2"` runs every lab in its own repository's `.venv-day2`.
 
 ### What Workspace records for instructors
 
