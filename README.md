@@ -66,9 +66,14 @@ the port over SSH first (VS Code Remote-SSH does this automatically). Anyone who
 connection on the machine can use it; see `server/access.py` for how pages from other sites
 are kept out.
 
-The port is the first free one from 8765, so several participants on one machine each get
-their own. A port chosen with `--port` or in the config file below is never swapped for
-another: if it is taken, Workspace stops with an error.
+Each Workspace keeps its port: started again, it is back at the same address. The first
+time, it takes the first free port from 8765 that no other Workspace of this account has had,
+so several pairs on one machine each get their own (other accounts on the machine start
+looking further up: 8775, 8785, … for uids 1001, 1002, …). The ports are remembered in
+`~/.local/state/aisb-workspace/instances.json`, by checkout and name. If something else holds a
+Workspace's port when it starts, it moves to a free one and says so. A port chosen with `--port`
+or in the config file below is never swapped for another: if it is taken, Workspace stops with
+an error.
 
 The lab's code runs in the Python given with `--python`, else the one in the config file,
 else the one named in the lab file, else the active virtual environment, the repository's
@@ -81,11 +86,11 @@ flags override them. Lab machines get the file from their setup scripts; without
 Workspace uses the defaults below. A setting not in this table, or a value of the wrong
 kind, stops Workspace with an error that says which.
 
-| Setting     | Value                                                                                                              | Default                                                        | What it does                                                                                                                     |
-| ----------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `port`      | A number from 1024 to 65535                                                                                        | The first free port from 8765                                  | The port Workspace listens on. If it is taken, Workspace stops with an error instead of choosing another. `--port` overrides it. |
-| `python`    | The path of a virtual environment or an interpreter: absolute, under `~`, or relative to the lab's repository root | The Python named in the lab file, then the others listed above | The Python the lab's code runs in. `--python` overrides it.                                                                      |
-| `telemetry` | `true` or `false`                                                                                                  | `true`                                                         | Whether Workspace records events for the instructors (below).                                                                    |
+| Setting     | Value                                                                                                              | Default                                                        | What it does                                                                                                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `port`      | A number from 1024 to 65535                                                                                        | The port it had before, else the first free one from 8765      | The port the checkout's default Workspace listens on (one started with `--name` finds its own). If it is taken, Workspace stops with an error instead of choosing another. `--port` overrides it. |
+| `python`    | The path of a virtual environment or an interpreter: absolute, under `~`, or relative to the lab's repository root | The Python named in the lab file, then the others listed above | The Python the lab's code runs in. `--python` overrides it.                                                                                                                                       |
+| `telemetry` | `true` or `false`                                                                                                  | `true`                                                         | Whether Workspace records events for the instructors (below).                                                                                                                                     |
 
 For example, `python = ".venv-day2"` runs every lab in its own repository's `.venv-day2`.
 
