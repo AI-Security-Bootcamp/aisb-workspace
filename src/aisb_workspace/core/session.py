@@ -143,6 +143,7 @@ class LabSession:
         handed_out = parse_lab(files.original_lab()).cells
         self._originals = {c.options["exercise"]: c.source for c in handed_out if "exercise" in c.options}
         self._restore_outputs()
+        self._restore_reviews()
 
         self._lock_instructions()
 
@@ -189,6 +190,7 @@ class LabSession:
     async def close(self) -> None:
         await self.settle()
         self._keep_unsaved()
+        self._remember_reviews()
         self.editor.close()
         await self.kernel.shutdown()
 
@@ -604,6 +606,41 @@ class LabSession:
                 cell.outputs_are_old = bool(cell.outputs)
                 cell.old_outputs_source = cell.source if cell.outputs else None
 
+    # ---- reviews across lab switches and restarts ----
+
+    def _remember_reviews(self) -> None:
+        """Save the reviews not yet kept or reverted: the lab file has the changes, not the review."""
+        pending = [
+            {
+                "source": stored_source(cell.cell_type, cell.source),  # as the lab file has it
+                "baseline": cell.review_baseline,
+                "by": cell.review_by,
+                "added": cell.review_added,
+            }
+            for cell in self.notebook.cells
+            if cell.review_baseline is not None
+        ]
+        try:
+            self.files.write_state("reviews", pending)
+        except OSError:
+            log.exception("The pending reviews could not be kept")
+
+    def _restore_reviews(self) -> None:
+        """Mark again the cells whose changes were still under review when the lab was last closed."""
+        try:
+            pending = [
+                (entry["source"], entry["baseline"], entry["by"], entry["added"])
+                for entry in self.files.read_state("reviews") or []
+            ]
+        except (TypeError, KeyError):
+            return  # not a state file we understand; start without them
+        for cell in self.notebook.cells:
+            # Matched by the changed text: a cell the file no longer has, or has changed, is not marked.
+            match = next((entry for entry in pending if entry[0] == cell.source), None)
+            if match is not None:
+                pending.remove(match)
+                cell.review_baseline, cell.review_by, cell.review_added = match[1], match[2], match[3]
+
     # ---- the lab file, changed by another program ----
 
     async def follow_lab_file(self) -> None:
@@ -715,6 +752,7 @@ class LabSession:
             self._saved_text = text
             self.save_problem = ""
             self.broadcast({"type": "saved"})
+            self._remember_reviews()  # the file now holds the changes they are about
 
     def _report_save_problem(self, message: str) -> None:
         if message != self.save_problem:

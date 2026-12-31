@@ -82,6 +82,29 @@ async def test_outputs_come_back_for_a_cell_typed_with_a_final_newline(tmp_path)
     assert second.notebook.get("c03").outputs[0]["text"] == "two\n"
 
 
+async def test_a_change_still_under_review_is_marked_again_when_the_lab_is_reopened(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    first = await open_lab(path)
+    first.set_source("c03", "print three\n", "assistant")  # not kept or reverted yet
+    await first.close()
+
+    second = await open_lab(path)
+
+    cell = second.notebook.get("c03")
+    assert (cell.source, cell.review_baseline, cell.review_by) == ("print three", "print two", "assistant")
+
+
+async def test_the_assistant_can_take_a_large_image_in_one_message(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+
+    options = Assistant(await open_lab(path))._options()
+
+    # A 1000x800 plot is about 3 MB in base64; the SDK's default of 1 MiB ended the conversation.
+    assert options.max_buffer_size is not None and options.max_buffer_size >= 32 * 1024 * 1024
+
+
 async def test_a_widget_view_is_not_restored(tmp_path):
     path = tmp_path / "day1_answers.py"
     path.write_text(LAB)

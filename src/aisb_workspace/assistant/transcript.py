@@ -155,7 +155,9 @@ class Relay:
                 item["status"] = "cancelled"
                 self._transcript.changed(item)
         if message.is_error and not interrupted:
-            detail = message.result or "; ".join(message.errors or []) or message.subtype
+            # The errors say what went wrong. `result` is the reply itself when the turn ended
+            # with an error after answering (auto mode could not check an action, say).
+            detail = "; ".join(message.errors or []) or message.result or message.subtype
             self._transcript.add(kind="error", text=detail)
         total_cost = message.total_cost_usd or 0.0
         self._transcript.add(

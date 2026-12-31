@@ -91,6 +91,19 @@ async def test_participant_edits_are_flagged_until_read(lab):
     assert "changed by the participant" not in (await tools.list_cells({})).text
 
 
+async def test_a_cell_changed_since_it_was_read_is_not_rewritten_unseen(lab):
+    session, tools = lab
+    await tools.read_cells({"cell_ids": ["c04"]})
+    session.set_source("c04", "print two  # the partner's line", "participant")
+
+    refused = await tools.edit_cell({"cell_id": "c04", "source": "print three"})
+
+    assert refused.is_error and "read it again" in refused.text.lower()
+    assert session.notebook.get("c04").source == "print two  # the partner's line"
+    await tools.read_cells({"cell_ids": ["c04"]})
+    assert not (await tools.edit_cell({"cell_id": "c04", "source": "print three"})).is_error
+
+
 async def test_edits_go_to_review_and_report_lint_findings(lab):
     session, tools = lab
 
