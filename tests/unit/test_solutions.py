@@ -62,6 +62,38 @@ def test_solutions_are_extracted_by_name_with_markers_resolved():
     assert "debug" not in solutions
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ('def f(x):\n    if "SOLUTION": return x * 2\n    else: pass\n', "def f(x):\n    return x * 2"),
+        (
+            'def f(x):\n    y = 1\n    if "SOLUTION": return x * y\n    else: pass\n',
+            "def f(x):\n    y = 1\n    return x * y",
+        ),
+    ],
+    ids=["alone", "after another statement"],
+)
+def test_an_answer_on_the_markers_own_line_is_kept(source, expected):
+    assert extract_solutions(source) == {"f": expected}
+
+
+def test_annotated_variables_are_solutions_too():
+    assert extract_solutions("THRESHOLD: float = 0.7\nOTHER = 1\n") == {
+        "THRESHOLD": "THRESHOLD: float = 0.7",
+        "OTHER": "OTHER = 1",
+    }
+    assert replace_definition("THRESHOLD: float = 0.0\n", "THRESHOLD", "THRESHOLD: float = 0.7") == (
+        "THRESHOLD: float = 0.7\n"
+    )
+
+
+def test_a_solution_goes_into_a_cell_with_a_magic_line():
+    attempt = "%matplotlib inline\ndef f():\n    pass\n"
+    assert replace_definition(attempt, "f", "def f():\n    return 1") == (
+        "%matplotlib inline\ndef f():\n    return 1\n"
+    )
+
+
 def test_resolved_file_is_valid_python_without_markers():
     resolved = resolve_markers(SOLUTION_FILE)
 
