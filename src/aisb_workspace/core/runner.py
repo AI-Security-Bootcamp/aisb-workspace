@@ -5,6 +5,10 @@ a requested run is "queued" until its turn, then "running" until the kernel
 has finished it. A run that has started is always followed to its real end,
 even if whoever asked for it has stopped waiting, so a cell never shows
 "finished" while its code is still executing.
+
+A run belongs to its cell: when the cell is removed (deleted, reverted, undone, or
+gone from the lab file), a queued run is dropped at its turn and a running one is
+interrupted, so no code runs that is no longer on screen.
 """
 
 import asyncio
@@ -75,6 +79,9 @@ class CellRunner:
         # Raised by an interrupt or a restart; a run queued before that is dropped at its turn.
         self._interrupts = 0
         self._started = 0  # runs started in the current kernel
+        # The cell whose code the kernel is running, even if it has since been removed.
+        self.running: Cell | None = None
+        self._stopping: asyncio.Future[None] | None = None  # interrupting a removed running cell
         # The `input()` call that is waiting for the participant, as the event that announced it.
         self.input_request: Event | None = None
         self._pending_output: dict[str, list[outputs.Change]] = {}
@@ -102,7 +109,9 @@ class CellRunner:
             self._mark_queued(cell)
         try:
             for cell in cells:
-                if await self._follow(cell, actor, None, requested_at) != "ok":
+                result = await self._follow(cell, actor, None, requested_at)
+                # A cell removed meanwhile is skipped; the cells still there go on running.
+                if result != "ok" and self._present(cell):
                     return False
             return True
         finally:
@@ -115,13 +124,23 @@ class CellRunner:
         With `only`, act only if the running cell was started by that actor, and
         leave other runs alone: the assistant must not stop the participant's work.
         """
-        running = next((cell for cell in self._notebook.cells if cell.status == "running"), None)
         if only is not None:
-            if running is not None and running.run_by == only:
+            if self.running is not None and self.running.run_by == only:
                 await self._kernel.interrupt()
             return
         self._interrupts += 1
         await self._kernel.interrupt()
+
+    def cells_changed(self) -> None:
+        """The notebook's cells changed: interrupt the running cell if it is no longer there.
+
+        Queued runs of removed cells need nothing here: each is dropped when its turn comes.
+        """
+        running = self.running
+        if running is None or self._present(running) or self._stopping is not None:
+            return
+        self._stopping = asyncio.ensure_future(self._kernel.interrupt())
+        self._stopping.add_done_callback(lambda _: setattr(self, "_stopping", None))
 
     def answer_input(self, value: str) -> None:
         """Pass what the participant typed to the `input()` call that is waiting."""
@@ -171,6 +190,8 @@ class CellRunner:
                     return self._drop(cell)
                 if requested_at != self._interrupts:  # restarted while this run waited for the kernel
                     return self._drop(cell)
+                if not self._present(cell):  # removed while it waited its turn
+                    return self._drop(cell)
                 started.set()
                 return await self._execute(cell, actor)
         except asyncio.CancelledError:
@@ -207,11 +228,14 @@ class CellRunner:
             else:
                 self._queue_output(cell, folder.apply(message))
 
+        self.running = cell
         try:
             reply = await self._kernel.execute(cell.source, on_message)
         except Exception:
             log.exception("Running %s failed inside Workspace", cell.id)
             reply = {}
+        finally:
+            self.running = None
         if self.input_request and self.input_request["id"] == cell.id:
             self.input_request = None
         if cell.run_sequence == sequence:  # not if the kernel was restarted under the run
@@ -232,6 +256,10 @@ class CellRunner:
             "password": content.get("password", False),
         }
         self._broadcast(self.input_request)
+
+    def _present(self, cell: Cell) -> bool:
+        """Whether this very cell is still in the notebook (an undo may bring back a new one with its id)."""
+        return any(other is cell for other in self._notebook.cells)
 
     def _mark_queued(self, cell: Cell) -> None:
         if cell.status == "idle":  # a cell that is running keeps saying so
