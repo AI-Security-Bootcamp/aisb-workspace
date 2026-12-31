@@ -75,8 +75,9 @@ must contain the interface. A check that passes locally but fails there usually 
 file that is ignored by git.
 
 While working on the interface, `npm run dev` serves it with live reload and passes the WebSocket and
-lab files on to a Workspace you have started (`AISB_WORKSPACE_PORT`, default 8765). Open the link
-Workspace printed once, so the browser holds its access cookie, then open the address Vite prints.
+lab files on to a Workspace you have started (`AISB_WORKSPACE_PORT`, default 8765). Open the address
+Vite prints: the dev server passes its page's WebSocket on as if it came from Workspace's own page
+(`ui/vite.config.ts`), so Workspace's access checks accept it.
 Check a change in a real browser against `examples/demo_answers.py` before calling it done.
 The assistant in a Workspace started this way is the real one and costs a few cents per turn;
 `--no-assistant` starts without it, and the interface must then show no trace of one.
