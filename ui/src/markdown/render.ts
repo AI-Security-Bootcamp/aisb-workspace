@@ -160,7 +160,7 @@ export function renderMarkdown(source: string, options: MarkdownOptions = {}): R
   const untrusted = options.untrusted || options.cellMentions;
   const dialect = options.cellMentions ? chatMarkdown : untrusted ? untrustedMarkdown : labMarkdown;
   const { tokens, math } = parseMarkdown(source, dialect);
-  const html = replaceMath(dialect.parser(tokens), math);
+  const html = replaceMath(dialect.parser(tokens), math.map(escapeQuotes));
   const sanitizer = untrusted ? untrustedSanitizer : labSanitizer;
   return { html: sanitizer.sanitize(html, SANITIZE), hasMath: math.length > 0 };
 }
@@ -173,6 +173,16 @@ export function renderMarkdown(source: string, options: MarkdownOptions = {}): R
  */
 export function markdownToUnsafeHtml(source: string): string {
   return outputMarkdown.parse(source, { async: false });
+}
+
+/**
+ * Math as it goes back into the HTML. `removeMath` escaped `&`, `<` and `>`, but not quotes,
+ * and math can land inside an attribute (an image's alt text, a link's title), where a quote
+ * would end the attribute and let the rest add attributes of its own. In text the entities
+ * read as the same characters, so MathJax sees the math unchanged.
+ */
+function escapeQuotes(math: string): string {
+  return math.replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
 // ---- sanitising ----
@@ -197,7 +207,7 @@ const OWN_CLASS =
 
 // Sanitisers of our own, so their hooks apply to this module's output only.
 const labSanitizer = newSanitizer();
-const untrustedSanitizer = newSanitizer();
+const untrustedSanitizer = newSanitizer(keepFetchesLocal);
 
 // Whatever gets past the renderer, untrusted text cannot pose as part of the application.
 untrustedSanitizer.addHook("afterSanitizeAttributes", (node) => {
@@ -207,11 +217,23 @@ untrustedSanitizer.addHook("afterSanitizeAttributes", (node) => {
   else node.removeAttribute("class");
 });
 
-function newSanitizer() {
+/** `first` runs on each element's attributes before links are pointed at the lab's files. */
+function newSanitizer(first?: (node: Element) => void) {
   const sanitizer = DOMPurify(window);
   sanitizer.addHook("uponSanitizeElement", keepOwnButtons);
+  if (first) sanitizer.addHook("afterSanitizeAttributes", first);
   sanitizer.addHook("afterSanitizeAttributes", tightenLinks);
   return sanitizer;
+}
+
+/**
+ * Untrusted text loads nothing from another site, whatever the renderer let through: no
+ * `src` but a file next to the lab, and none of the other attributes that fetch.
+ */
+function keepFetchesLocal(node: Element): void {
+  for (const name of ["srcset", "poster", "background"]) node.removeAttribute(name);
+  const source = node.getAttribute("src");
+  if (source !== null && !isRelativePath(source)) node.removeAttribute("src");
 }
 
 function keepOwnButtons(node: Node): void {
