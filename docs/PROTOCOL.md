@@ -71,12 +71,18 @@ reply, so its `base` is the source that edit produced.
 | `hint_opened` | `cell`, `summary` | Records that a hint was opened, for the instructors (see TELEMETRY.md). |
 | `set_name` | `name` (`""` for none) | |
 | `set_focus` | `cell` (an id, or null) | |
+| `ping` | | Answered as it arrives, even while earlier operations are still under way (see below). |
 
 `copy_lab` writes the open lab, as the tabs show it, to `<lab>_<owner>_answers.py` next to it,
 titled "… (<owner>'s copy)"; "Reset to original" in the copy goes back to the lab as handed out.
 `set_name` and `set_focus` say who this tab is and which cell it is working in, for the
 others (see `presence`); a browser sends its remembered name again on every connection.
-`list_labs`, `open_lab`, `add_port`, `remove_port`, `set_name` and `set_focus` work while no lab is open; the other operations need an open
+A tab's operations are carried out one at a time, in the order it sent them, except
+`ping`. A page sends one after 10 seconds without any message from the server. If it gets
+no answer within 10 seconds, the page takes the connection for dead (an SSH tunnel that
+stalled, say), drops it and connects again. A ping carries no `lab` and is not recorded.
+
+`list_labs`, `open_lab`, `add_port`, `remove_port`, `set_name`, `set_focus` and `ping` work while no lab is open; the other operations need an open
 lab (without one they are `unknown_operation`). `open_lab` saves and closes the open lab,
 then sends every tab an `init` for the new one, before its own reply. Opening the lab
 that is already open changes nothing.

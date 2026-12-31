@@ -560,6 +560,7 @@ export interface Operations {
   assistant_reset: { fields: NoFields; reply: NoReply };
   /** The labs Workspace can open, sorted by path. */
   list_labs: { fields: NoFields; reply: { labs: LabEntry[] } };
+  ping: { fields: NoFields; reply: NoFields };
   /** Close the open lab and open this one; every tab then receives its `init`. */
   open_lab: { fields: { path: string }; reply: NoReply };
   /** Copy the open lab, as on screen, to `<lab>_<owner>_answers.py` next to it, to work on alone. */
