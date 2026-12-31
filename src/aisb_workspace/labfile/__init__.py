@@ -1,6 +1,16 @@
 """The lab file format: plain Python files that Workspace shows as a notebook."""
 
-from .format import CellType, LabCell, LabFile, LabFileError, LabSettings, parse_lab, retitled, serialize_lab
+from .format import (
+    CellType,
+    LabCell,
+    LabFile,
+    LabFileError,
+    LabSettings,
+    parse_lab,
+    retitled,
+    serialize_lab,
+    stored_source,
+)
 from .forms import FieldValue, Form, FormError, FormField, is_broken_form, parse_form, set_field_value
 
 __all__ = [
@@ -19,4 +29,5 @@ __all__ = [
     "retitled",
     "serialize_lab",
     "set_field_value",
+    "stored_source",
 ]

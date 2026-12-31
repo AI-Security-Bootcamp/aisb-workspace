@@ -69,6 +69,19 @@ async def test_old_outputs_are_not_moved_to_code_edited_after_a_restart(tmp_path
     assert third.notebook.get("c02").outputs == []
 
 
+async def test_outputs_come_back_for_a_cell_typed_with_a_final_newline(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    first = await open_lab(path)
+    first.set_source("c03", "print two\n", "participant")  # the file keeps "print two"
+    await first.run_cells(["c03"], "participant")
+    await first.close()
+
+    second = await open_lab(path)
+
+    assert second.notebook.get("c03").outputs[0]["text"] == "two\n"
+
+
 async def test_a_widget_view_is_not_restored(tmp_path):
     path = tmp_path / "day1_answers.py"
     path.write_text(LAB)

@@ -15,6 +15,8 @@ function, class and variable by name, so that a cell marked
 """
 
 import ast
+import io
+import tokenize
 
 # Marker blocks whose `if` body is part of the reference solution.
 _KEEP_BODY = {"SOLUTION", "REFERENCE_ONLY", "TEST_FIXTURE"}
@@ -53,8 +55,10 @@ def resolve_markers(source: str) -> str:
         if isinstance(marker, ast.Expr):
             # A bare "SOLUTION" string marks the rest of a function body as the answer.
             replacement: list[str] = []
+        elif _marker_name(marker) in _KEEP_BODY:
+            replacement = _unwrapped_body(marker, lines, _lines_inside_strings(source))
         else:
-            replacement = _unwrapped_body(marker, lines) if _marker_name(marker) in _KEEP_BODY else []
+            replacement = []
         if not replacement and _alone_in_block(tree, marker):
             # A block cannot be empty: `def f():` with only `if "SKIP":` in it keeps a `pass`.
             replacement = [lines[marker.lineno - 1][: marker.col_offset] + "pass"]
@@ -90,14 +94,35 @@ def _alone_in_block(tree: ast.Module, node: ast.stmt) -> bool:
     return False
 
 
-def _unwrapped_body(block: ast.If, lines: list[str]) -> list[str]:
-    """The lines of an `if` body, moved out to the indentation of the `if` itself."""
+def _unwrapped_body(block: ast.If, lines: list[str], inside_strings: set[int]) -> list[str]:
+    """The lines of an `if` body, moved out to the indentation of the `if` itself.
+
+    Lines that continue a multi-line string are its text, not code: they stay as they are,
+    as do lines indented less than the body (inside brackets, say).
+    """
     last = block.body[-1]
     assert last.end_lineno is not None
     extra_indent = block.body[0].col_offset - block.col_offset
-    body = lines[block.lineno : last.end_lineno]
-    # Lines indented less than the body (text inside a multi-line string) stay as they are.
-    return [line if line[:extra_indent].strip() else line[extra_indent:] for line in body]
+    first = block.lineno + 1  # the body's first line, counted from 1
+    return [
+        line if number in inside_strings or line[:extra_indent].strip() else line[extra_indent:]
+        for number, line in enumerate(lines[block.lineno : last.end_lineno], start=first)
+    ]
+
+
+def _lines_inside_strings(source: str) -> set[int]:
+    """The lines (counted from 1) that continue a string begun on an earlier line."""
+    inside: set[int] = set()
+    f_string_starts: list[int] = []
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.STRING:
+            inside.update(range(token.start[0] + 1, token.end[0] + 1))
+        # Python 3.12 splits f-strings into several tokens.
+        elif token.type == getattr(tokenize, "FSTRING_START", None):
+            f_string_starts.append(token.start[0])
+        elif token.type == getattr(tokenize, "FSTRING_END", None):
+            inside.update(range(f_string_starts.pop() + 1, token.end[0] + 1))
+    return inside
 
 
 class NoPlaceForSolution(ValueError):

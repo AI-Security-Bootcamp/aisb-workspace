@@ -23,7 +23,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
-from ..labfile import LabCell
+from ..labfile import LabCell, stored_source
 from .document import Cell
 
 # What identifies a cell's content: everything the lab file holds about it.
@@ -157,4 +157,6 @@ def _lab_key(cell: LabCell) -> Key:
 
 
 def _cell_key(cell: Cell) -> Key:
-    return (cell.cell_type, cell.source, json.dumps(cell.options, sort_keys=True), cell.title)
+    # As the file would hold it: a cell typed with a final newline still matches the file.
+    source = stored_source(cell.cell_type, cell.source)
+    return (cell.cell_type, source, json.dumps(cell.options, sort_keys=True), cell.title)

@@ -33,6 +33,7 @@ from ..labfile import (
     retitled,
     serialize_lab,
     set_field_value,
+    stored_source,
 )
 from ..labfile.solutions import NoPlaceForSolution, replace_definition
 from . import outputs
@@ -594,7 +595,9 @@ class LabSession:
             return  # not a state file we understand; start without old outputs
         for cell in self.notebook.code_cells():
             # Cells are matched by their code, so inserting or moving cells loses nothing.
-            match = next((entry for entry in remembered if entry[0] == cell.source), None)
+            match = next(
+                (entry for entry in remembered if stored_source("code", entry[0]) == cell.source), None
+            )
             if match is not None:
                 remembered.remove(match)
                 cell.outputs = [output for output in map(_without_live_parts, match[1]) if output]
@@ -785,7 +788,8 @@ def _source_of_outputs(cell: Cell) -> str:
     """The code that made the cell's outputs: they are shown again only next to that code."""
     if cell.outputs_are_old and cell.old_outputs_source is not None:
         return cell.old_outputs_source
-    return cell.executed_source or cell.source
+    # As the file keeps it, which is what the cell's source is when the lab opens again.
+    return stored_source("code", cell.executed_source or cell.source)
 
 
 def _without_live_parts(output: outputs.Output) -> outputs.Output | None:

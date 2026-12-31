@@ -79,6 +79,25 @@ def test_a_block_left_empty_by_a_dropped_marker_keeps_a_pass():
     assert extract_solutions(source)["f"] == "def f():\n    return 1"
 
 
+def test_text_inside_a_multi_line_string_is_kept_as_written():
+    source = (
+        "def make_prompt():\n"
+        '    if "SOLUTION":\n'
+        '        return """Check this code:\n'
+        "def f(x):\n"
+        "    if x:\n"
+        "        return 1\n"
+        '"""\n'
+        "    else:\n"
+        "        pass\n"
+    )
+
+    namespace: dict = {}
+    exec(resolve_markers(source), namespace)
+
+    assert namespace["make_prompt"]() == "Check this code:\ndef f(x):\n    if x:\n        return 1\n"
+
+
 def test_file_without_markers_is_unchanged():
     source = "def f():\n    return 1\n"
 
