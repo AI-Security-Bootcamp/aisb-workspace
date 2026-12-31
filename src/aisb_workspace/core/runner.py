@@ -14,7 +14,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
 from . import outputs
-from .debounce import Debounced
+from .debounce import Throttled
 from .document import Actor, Cell, Notebook
 from .kernel import Kernel, Message
 from .widgets import WidgetRelay
@@ -78,7 +78,7 @@ class CellRunner:
         # The `input()` call that is waiting for the participant, as the event that announced it.
         self.input_request: Event | None = None
         self._pending_output: dict[str, list[outputs.Change]] = {}
-        self._output_soon = Debounced(output_delay, self.flush_output)
+        self._output_soon = Throttled(output_delay, self.flush_output)
 
     # ---- requesting runs ----
 
@@ -91,16 +91,18 @@ class CellRunner:
         if cell.cell_type != "code":
             return "ok"
         self._mark_queued(cell)
-        return await self._follow(cell, actor, time_limit)
+        return await self._follow(cell, actor, time_limit, self._interrupts)
 
     async def run_in_order(self, cells: Sequence[Cell], actor: Actor) -> bool:
         """Run code cells one after another, stopping at the first that does not succeed."""
         cells = [cell for cell in cells if cell.cell_type == "code"]
+        # Stop drops all of them: also those after a cell that caught the interrupt and succeeded.
+        requested_at = self._interrupts
         for cell in cells:
             self._mark_queued(cell)
         try:
             for cell in cells:
-                if await self._follow(cell, actor, None) != "ok":
+                if await self._follow(cell, actor, None, requested_at) != "ok":
                     return False
             return True
         finally:
@@ -137,10 +139,15 @@ class CellRunner:
 
     # ---- one run, from request to end ----
 
-    async def _follow(self, cell: Cell, actor: Actor, time_limit: float | None) -> RunResult:
-        """Start a run and wait for it, without tying its fate to whoever is waiting."""
+    async def _follow(
+        self, cell: Cell, actor: Actor, time_limit: float | None, requested_at: int
+    ) -> RunResult:
+        """Start a run and wait for it, without tying its fate to whoever is waiting.
+
+        `requested_at` counts the interrupts before the run was asked for: one since then drops it.
+        """
         started = asyncio.Event()
-        run = asyncio.ensure_future(self._run(cell, actor, self._interrupts, started))
+        run = asyncio.ensure_future(self._run(cell, actor, requested_at, started))
         try:
             if time_limit is None:
                 return await asyncio.shield(run)
@@ -257,7 +264,7 @@ class CellRunner:
         )
 
     def _queue_output(self, cell: Cell, changes: list[outputs.Change]) -> None:
-        """Buffer output changes briefly: a print loop becomes a few updates per second."""
+        """Buffer output changes briefly: a print or display loop becomes a few updates per second."""
         if changes:
             self._pending_output.setdefault(cell.id, []).extend(changes)
             self._output_soon.trigger()
@@ -265,7 +272,7 @@ class CellRunner:
     def flush_output(self) -> None:
         pending, self._pending_output = self._pending_output, {}
         for cell_id, changes in pending.items():
-            self._broadcast({"type": "cell_output", "id": cell_id, "changes": _merge_text_changes(changes)})
+            self._broadcast({"type": "cell_output", "id": cell_id, "changes": _compact(changes)})
 
 
 async def _first_of(run: "asyncio.Future[RunResult]", started: asyncio.Event) -> None:
@@ -283,8 +290,22 @@ async def _finishes_within(run: "asyncio.Future[RunResult]", seconds: float) -> 
     return bool(done)
 
 
-def _merge_text_changes(changes: list[outputs.Change]) -> list[outputs.Change]:
-    """Join consecutive pieces of text for the same stream output into one change."""
+def _compact(changes: list[outputs.Change]) -> list[outputs.Change]:
+    """The same result in fewer changes: a loop that redraws its output sends only the last drawing.
+
+    What comes before the last clear is wiped by it. After that clear, outputs are only
+    appended, so an output's index stays put, and a replace makes earlier changes to the
+    same output pointless. Consecutive text for one stream output is joined.
+    """
+    clears = [i for i, change in enumerate(changes) if change["kind"] == "clear"]
+    if clears:
+        changes = changes[clears[-1] :]
+    replaced_last = {change["index"]: i for i, change in enumerate(changes) if change["kind"] == "replace"}
+    changes = [
+        change
+        for i, change in enumerate(changes)
+        if change["kind"] not in ("replace", "append_text") or replaced_last.get(change["index"], i) <= i
+    ]
     merged: list[outputs.Change] = []
     for change in changes:
         last = merged[-1] if merged else None

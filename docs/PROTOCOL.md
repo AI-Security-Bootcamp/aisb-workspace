@@ -175,8 +175,11 @@ Claude Code's own tools keep theirs (`Read`, `Bash`, `WebFetch`, …).
 | `{"kind": "append_text", "index": 2, "text": "..."}` | Add text to the stream output at `index`. |
 | `{"kind": "replace", "index": 2, "output": {...}}` | Replace the output at `index`. |
 
-Changes are buffered for a few tens of milliseconds, so a print loop arrives as
-a few updates per second.
+Changes are buffered for 50 ms, so a print loop arrives as a few updates per
+second, also while it keeps printing. A buffer leaves out changes that later ones
+in it undo: everything before its last `clear`, and earlier changes to an output
+it replaces. A snapshot (`init`, `notebook`) is sent only after the buffered
+changes, so it never contains output that a later `cell_output` adds again.
 
 ## Widgets
 

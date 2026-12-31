@@ -1,4 +1,4 @@
-"""Run an action once after a burst of triggers."""
+"""Run an action once for a burst of triggers: after the burst (Debounced), or during it (Throttled)."""
 
 import asyncio
 from collections.abc import Callable
@@ -34,3 +34,14 @@ class Debounced:
     def _fire(self) -> None:
         self._handle = None
         self._action()
+
+
+class Throttled(Debounced):
+    """Calls `action` `delay` seconds after the first `trigger()` of a burst; later ones join that call.
+
+    Unlike Debounced, a burst that never pauses still gets a call every `delay` seconds.
+    """
+
+    def trigger(self) -> None:
+        if self._handle is None:
+            self._handle = asyncio.get_running_loop().call_later(self._delay, self._fire)

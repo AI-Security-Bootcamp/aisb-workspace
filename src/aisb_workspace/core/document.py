@@ -94,7 +94,8 @@ class Cell:
             "form": form.to_json() if form else None,
             "form_broken": self.cell_type == "code" and is_broken_form(self.source),
             "status": self.status,
-            "outputs": self.outputs,
+            # Copies: the event may wait in a slow tab's queue while more output arrives.
+            "outputs": [dict(output) for output in self.outputs],
             "outputs_are_old": self.outputs_are_old,
             "execution_count": self.execution_count,
             "executed_source": self.executed_source,
