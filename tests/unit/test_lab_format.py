@@ -90,6 +90,19 @@ def test_only_a_marker_followed_by_a_space_or_nothing_starts_a_cell():
     assert [cell.source for cell in lab.cells] == ["# %%timeit is a comment here\nx = 1"]
 
 
+def test_code_typed_under_instructions_without_a_marker_stays_code():
+    # As typed in another editor: code below a Markdown cell, with no `# %%` line of its own.
+    lab = parse_lab("# %% [markdown]\n# Hi\n\nx = 1\nprint(x)\n")
+
+    assert [(cell.cell_type, cell.source) for cell in lab.cells] == [
+        ("markdown", "Hi"),
+        ("code", "x = 1\nprint(x)"),
+    ]
+    assert serialize_lab(lab) == "# %% [markdown]\n# Hi\n\n# %%\nx = 1\nprint(x)\n", (
+        "not turned into comments"
+    )
+
+
 def test_brackets_inside_an_option_are_not_the_markdown_tag():
     lab = parse_lab('# %% exercise="a" prompts=["What does [markdown] mean?"]\nx = 1\n')
 

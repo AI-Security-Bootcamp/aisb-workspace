@@ -48,7 +48,7 @@ line up to the next marker, without leading and trailing blank lines.
 | Marker | Cell |
 |---|---|
 | `# %%` | Code. |
-| `# %% [markdown]` | Instructions in Markdown. Each line is a comment: `# ` followed by the text. |
+| `# %% [markdown]` | Instructions in Markdown. Each line is a comment: `# ` followed by the text. A line that is not a comment (code typed below without a marker of its own) ends the cell and starts a code cell; saving adds its `# %%` line. |
 
 Workspace separates cells with the blank lines a code formatter (black, ruff)
 would leave: two around a function or class, one otherwise. Code before the
