@@ -2,7 +2,7 @@
 
 A lab is one Python file, handed out as `*_workspace.py`. Workspace shows it as a notebook
 of instructions and code. The participant's work is saved to a copy next to it, the
-[answers file](#answers-files), in the same format. Both stay plain, valid Python:
+answers file (`*_answers.py`), in the same format. Both stay plain, valid Python:
 
 - it runs cell by cell in VS Code's Python Interactive window without Workspace;
 - it diffs and merges in git like any other source file;
@@ -181,31 +181,11 @@ A lab file may start with settings in a YAML comment block. All are optional.
 | `solutions` | The file reference solutions are read from, relative to the lab file. Defaults to the only `*_solution.py` or `*_reference.py` in the lab's folder. |
 | `files` | Files worth reading alongside the lab, such as utilities and tests, relative to the lab file. Workspace lists them for the participant. |
 | `python` | The Python that runs the lab's code: a virtual environment or an interpreter, relative to the repository root (or absolute). `--python` on the command line, or the `python` setting in the user's config file (see the README), overrides it. Without either, Workspace uses the active virtual environment, the repository's `.venv`, or the `python3` on the PATH. |
-
-| `copied_from`, `copied_version` | Only in [answers files](#answers-files), where Workspace writes them. |
+| `copied_from` | Written by Workspace into answers files: the lab it was copied from, a file in the same folder. |
+| `copied_version` | Written by Workspace into answers files: the version of that lab, as git's ID for its content (`git hash-object`). |
 
 Workspace keeps the header as written. Other top-level keys (for example
 jupytext's own `jupyter:` section) are ignored and preserved.
-
-## Answers files
-
-An answers file (`*_answers.py`) is a participant's copy of a handed-out lab: a lab file whose header
-also says what it was made from.
-
-```python
-# ---
-# # Answers for the lab section2_workspace.py. Your work is saved here.
-# aisb:
-#   copied_from: "section2_workspace.py"
-#   copied_version: "28ba61aaee62c60d92be0c6e6b2f1e3b33db2bcc"
-#   title: "Day 2 — Section 2: AI Control: Monitoring"
-# ---
-```
-
-| Setting | Meaning |
-|---|---|
-| `copied_from` | The handed-out lab: the name of a file in the same folder. |
-| `copied_version` | The version of that lab the answers hold: git's ID for its content (`git hash-object`). |
 
 ## Reference solutions
 
