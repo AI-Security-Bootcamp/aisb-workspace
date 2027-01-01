@@ -154,6 +154,25 @@ async def test_subagents_know_the_boundaries(tmp_path):
         await session.close()
 
 
+async def test_a_page_that_a_subagent_makes_gets_a_button_in_the_chat(tmp_path):
+    path = tmp_path / "day1_workspace.py"
+    path.write_text(LAB)
+    session = LabSession.open(LabFiles(path), JupyterKernel(sys.executable, cwd=tmp_path))
+    assistant = Assistant(session)
+    assistant.configure("sonnet", "low")
+    request = "Have one subagent make a page named hello that says hello, and show it. Don't do it yourself."
+    try:
+        await _turn(session, assistant, request, focused="c02")
+        async with asyncio.timeout(60):  # it may have left the subagent in the background
+            while not (shown := [i for i in assistant.snapshot()["chat"] if i["kind"] == "view"]):
+                await asyncio.sleep(0.2)
+        assert [item["name"] for item in shown] == ["hello"]
+        assert "hello" in (session.views.root / "hello" / "index.html").read_text().lower()
+    finally:
+        await assistant.close()
+        await session.close()
+
+
 async def test_the_models_on_offer_include_the_default():
     models = await available_models()
     assert [model for model in models if AssistantSettings().model in model.as_json()["aliases"]]

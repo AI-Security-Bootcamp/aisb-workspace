@@ -93,6 +93,13 @@ class Views:
         view = self._views.get(name)
         return self._folder(name) if view and view.kind == "files" else None
 
+    def at(self, path: str) -> str | None:
+        """The view a file belongs to, by its path relative to the lab's folder; None if to none."""
+        inside = Path(path).parts
+        above = self.root.relative_to(self._files.folder).parts
+        name = inside[len(above)] if inside[: len(above)] == above and len(inside) > len(above) else ""
+        return name if name in self._views else None
+
     def _folder(self, name: str) -> Path | None:
         """The view's folder, unless it is a link to somewhere else or missing."""
         folder = (self.root / name).resolve()

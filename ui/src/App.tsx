@@ -29,7 +29,7 @@ import { Icon } from "./ui/Icon";
 import { SidePanel, type SidePanelTab } from "./ui/SidePanel";
 import { useStoredFlag } from "./ui/useStoredFlag";
 import { isAssistantShortcut } from "./ui/keys";
-import { viewUrl } from "./views/address";
+import { viewAddress } from "./views/address";
 import { useReloads, ViewActions, ViewPanel } from "./views/ViewPanel";
 
 type PanelId = "assistant" | "file" | "view";
@@ -242,13 +242,25 @@ export function App() {
 
   const view = state.views.find((each) => each.name === viewName);
   if (view !== undefined) {
-    const url = viewUrl(view, state.path, state.ports ?? []);
+    const address = viewAddress(view, state);
+    const askToRestart = () => {
+      showChat();
+      void workspace.chat(`The server for “${view.title}” (${view.name}) is not running. Please start it again.`, null);
+    };
     tabs.push({
       id: "view",
       title: view.title,
       tooltip: view.title,
-      actions: <ViewActions url={url} onReload={reloadView} />,
-      content: <ViewPanel view={view} url={url} reloads={reloads} />,
+      actions: <ViewActions address={address} onReload={reloadView} />,
+      content: (
+        <ViewPanel
+          view={view}
+          address={address}
+          reloads={reloads}
+          assistantBusy={state.assistant?.running ?? false}
+          onRestart={hasAssistant ? askToRestart : null}
+        />
+      ),
       onClose: () => {
         setViewName(null);
         setFront("assistant");

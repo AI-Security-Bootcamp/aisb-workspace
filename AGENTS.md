@@ -79,7 +79,8 @@ file that is ignored by git.
 While working on the interface, `npm run dev` serves it with live reload and passes the WebSocket and
 lab files on to a Workspace you have started (`AISB_WORKSPACE_PORT`, default 8765). Open the address
 Vite prints: the dev server passes its page's WebSocket on as if it came from Workspace's own page
-(`ui/vite.config.ts`), so Workspace's access checks accept it.
+(`ui/vite.config.ts`), so Workspace's access checks accept it. Pages the assistant made do not open
+there, only from the built interface.
 Check a change in a real browser against `examples/demo_workspace.py` before calling it done.
 The assistant in a Workspace started this way is the real one and costs a few cents per turn;
 `--no-assistant` starts without it, and the interface must then show no trace of one.
@@ -95,6 +96,7 @@ The assistant is Claude Code, run through the Claude Agent SDK with this machine
 - Make sure Workspace doesn't allow unauthorised users to access the environments.
   - Assume participants are trusted and no extra effort to isolate them is needed. 
   - Workspace has no login: it listens only on the machine's loopback address, so SSH access to the host is what authorises a user. Keep it that way: never add an option to listen on another address.
+  - Pages the assistant makes and servers on forwarded ports are untrusted code. Each is a site of its own, at `view-<name>.localhost` or `<port>.localhost`, and no request to such a name, WebSockets included, may reach Workspace itself.
 
 ### Code Conventions
 

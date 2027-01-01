@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode } from "react";
 import { useOpenView, useWorkspaceState } from "../context";
 import type { View } from "../protocol";
-import { viewUrl } from "./address";
+import { viewAddress } from "./address";
 
 interface ViewLinkProps {
   view: View;
@@ -18,13 +18,13 @@ interface ViewLinkProps {
 export function ViewLink({ view, className, onOpen, children }: ViewLinkProps) {
   const state = useWorkspaceState();
   const openView = useOpenView();
-  const url = viewUrl(view, state.path, state.ports ?? []);
+  const address = viewAddress(view, state);
   const openBeside = () => {
     openView(view.name);
     onOpen?.();
   };
-  if (url === null) {
-    // Its server is not running: the panel says so.
+  if (address.kind !== "page") {
+    // There is no page to open yet: the panel says what to do.
     return (
       <button type="button" className={className} onClick={openBeside}>
         {children}
@@ -39,7 +39,7 @@ export function ViewLink({ view, className, onOpen, children }: ViewLinkProps) {
   return (
     <a
       className={className}
-      href={url}
+      href={address.url}
       target="_blank"
       rel="noopener noreferrer"
       title={view.unframed ? "Open in a new tab" : "Open beside the lab (Ctrl- or Cmd-click: in a new tab)"}

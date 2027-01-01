@@ -3,7 +3,7 @@
 A view is a page the assistant wrote (core/views.py), often from lab data that is adversarial on
 purpose. Like a forwarded port (proxy.py), each has a host name, and so an origin, of its own:
 its scripts, modules and storage work as on any website, but it cannot read or script
-Workspace's page or another view's.
+Workspace's page or another view's. (Only views of the same name in two labs share one.)
 
 Every request for such a name ends here, WebSockets included. The origin check in access.py
 would let a view's page open a WebSocket to its own address, so none may reach Workspace's.
