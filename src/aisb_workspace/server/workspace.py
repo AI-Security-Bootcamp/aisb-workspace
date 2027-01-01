@@ -395,13 +395,16 @@ class Workspace:
     # ---- files next to the open lab, so instructions can show `![](resources/plot.png)` ----
 
     async def serve_file(self, scope: Scope, receive: Receive, send: Send) -> None:
-        """Serve a file of the lab's folder. A document that could run script runs in a sandbox.
+        """Serve a file of the lab's folder, in a sandbox: anything but a PDF.
 
         Labs write HTML and SVG (reports, plots, model output) that may be adversarial. Opened
         from here, they would run with Workspace's own origin and could drive it through its
         WebSocket. The sandbox gives them an origin of their own (its WebSocket is refused); their
         scripts, forms and downloads still work, so an exported interactive chart still does.
-        Images in instructions load as before: these headers only bind a page opened on its own.
+        Every type gets it, not only the known documents: a browser also runs script in XML types
+        it renders as pages (MathML, XSLT, feeds). Only PDFs go without: Chrome shows none in a
+        sandbox, and its viewer runs no script of the file's. Images in instructions load as
+        before: these headers only bind a page opened on its own.
         """
 
         async def sending(message: ASGIMessage) -> None:
@@ -409,7 +412,7 @@ class Workspace:
                 headers = list(message.get("headers", []))
                 content_type = dict(headers).get(b"content-type", b"").split(b";")[0].strip().lower()
                 headers.append((b"x-content-type-options", b"nosniff"))
-                if content_type in _SCRIPTABLE_DOCUMENTS:
+                if content_type != b"application/pdf":
                     headers.append((b"content-security-policy", _FILE_SANDBOX))
                 message = {**message, "headers": headers}
             await send(message)
@@ -472,13 +475,6 @@ def _version() -> str:
 
 # Documents that can run script when opened on their own. PDFs are not among them: Chrome will
 # not show a PDF in a sandboxed page.
-_SCRIPTABLE_DOCUMENTS = {
-    b"text/html",
-    b"application/xhtml+xml",
-    b"image/svg+xml",
-    b"text/xml",
-    b"application/xml",
-}
 _FILE_SANDBOX = b"sandbox allow-scripts allow-popups allow-forms allow-downloads"
 
 

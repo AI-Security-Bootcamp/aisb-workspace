@@ -122,6 +122,8 @@ class LabSession:
         self._lint_task: asyncio.Task[None] | None = None
         self._lints_started = 0
         self._kernel_lifecycle = asyncio.Lock()  # one start or restart at a time
+        # Set by close(): a start that had not begun by then brings no kernel up.
+        self._closed = False
 
         delays = delays or Delays()
         self._save_soon = Debounced(delays.save, self.save)
@@ -159,6 +161,8 @@ class LabSession:
     async def start(self) -> None:
         """Start the kernel. A failure is reported to the participant, not raised."""
         async with self._kernel_lifecycle:
+            if self._closed:
+                return
             await self._bring_kernel_up(self.kernel.start)
         self._start_lint()
 
@@ -200,6 +204,7 @@ class LabSession:
             # The kernel must not outlive its lab, whatever failed above: it may hold a model in
             # memory. A start or restart in progress is waited for, so its kernel is stopped too.
             async with self._kernel_lifecycle:
+                self._closed = True
                 await self.kernel.shutdown()
 
     def _keep_unsaved(self) -> None:

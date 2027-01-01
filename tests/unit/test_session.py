@@ -689,6 +689,15 @@ async def test_closing_a_lab_while_its_kernel_starts_stops_that_kernel(tmp_path)
     assert lab.kernel.started == 1 and not lab.kernel.running, "no kernel left running for a closed lab"
 
 
+async def test_a_start_that_begins_after_the_lab_closed_starts_no_kernel(tmp_path):
+    """The lab is closed (another one opened) before its spawned start got to run."""
+    lab = Lab(tmp_path)
+    await lab.session.close()
+    await lab.session.start()
+
+    assert lab.kernel.started == 0 and not lab.kernel.running
+
+
 async def test_closing_stops_the_kernel_even_if_the_outputs_cannot_be_kept(tmp_path, monkeypatch):
     delays = Delays(save=0, lint=0, output=0, remember_outputs=60)  # still to be written at close
     lab = await Lab(tmp_path, text="# %%\nprint one\n", delays=delays).start()

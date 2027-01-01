@@ -81,7 +81,9 @@ def test_workspace_is_never_shown_in_another_pages_frame(workspace):
 
     for path in ("/", "/files/plot.png"):
         response = client.get(path)
-        assert response.headers["content-security-policy"].startswith("frame-ancestors 'self'"), path
+        policies = ", ".join(response.headers.get_list("content-security-policy")).split(", ")
+        # Workspace itself, and VS Code's "Preview in Editor": schemes no site can have.
+        assert "frame-ancestors 'self' vscode-webview: vscode-file:" in policies, path
         assert response.headers["x-frame-options"] == "SAMEORIGIN", path
 
 
@@ -91,14 +93,15 @@ def test_workspace_is_never_shown_in_another_pages_frame(workspace):
         ("report.html", "<script>new WebSocket('ws://localhost:8765/ws')</script>", True),
         ("plot.svg", "<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>", True),
         ("data.xml", "<a/>", True),
-        ("figure.png", "png", False),
+        # XML types a browser may render as a page, with script (Firefox and MathML, say).
+        ("formula.mml", "<math xmlns='http://www.w3.org/1998/Math/MathML'/>", True),
+        ("style.xsl", "<xsl:stylesheet/>", True),
+        ("figure.png", "png", True),
+        ("notes.txt", "text", True),
         ("paper.pdf", "%PDF-1.4", False),  # Chrome shows no PDF in a sandboxed page
-        ("notes.txt", "text", False),
     ],
 )
-def test_documents_next_to_the_lab_that_can_run_script_get_an_origin_of_their_own(
-    workspace, name, content, sandboxed
-):
+def test_files_next_to_the_lab_get_an_origin_of_their_own_except_pdfs(workspace, name, content, sandboxed):
     """Lab output (model-written HTML, SVG) opened from /files must not run as Workspace."""
     client, session = workspace
     (session.files.folder / name).write_text(content)
@@ -291,6 +294,35 @@ def test_a_ping_is_answered_at_once_while_operations_keep_their_order(tmp_path):
 
     assert replies == [3, 1, 2], "the ping first; the others in the order sent"
     assert finished == ["slow", "quick"]
+
+
+def test_a_slow_completion_does_not_hold_up_the_operations_sent_after_it(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    static = tmp_path / "static"
+    static.mkdir()
+    session = LabSession.open(LabFiles(path), FakeKernel(), delays=Delays(save=0, lint=0, output=0))
+    workspace = Workspace(session.files.root, lambda path: None, OpenLab(session, assistant=None))
+
+    async def complete(message, tab):  # waiting for a busy kernel, then for jedi
+        await asyncio.sleep(0.5)
+        return {"matches": []}
+
+    async def interrupt(message, tab):
+        return None
+
+    with TestClient(create_app(workspace, static_dir=static), base_url=ADDRESS) as client:
+        workspace.operations |= {"complete": complete, "interrupt": interrupt}
+        with client.websocket_connect(SOCKET) as socket:
+            socket.receive_json()
+            socket.send_json({"op": "complete", "req": 1, "code": "pd.", "cursor": 3})
+            socket.send_json({"op": "interrupt", "req": 2})
+            replies = []
+            while len(replies) < 2:
+                if (message := socket.receive_json())["type"] == "reply":
+                    replies.append(message["req"])
+
+    assert replies == [2, 1], "Stop is not kept waiting for the completion sent before it"
 
 
 @pytest.mark.parametrize(

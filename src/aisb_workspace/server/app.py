@@ -37,6 +37,10 @@ _NOT_BUILT_PAGE = """<!doctype html><meta charset="utf-8"><title>AISB Workspace<
 <p>Run <code>npm install && npm run build</code> in the <code>ui/</code> folder, then reload.</p>"""
 
 
+# Operations that only answer questions about code they carry: see "Editor help" below.
+_EDITOR_HELP = {"complete", "inspect", "locate", "signature"}
+
+
 def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
     tab_numbers = itertools.count(1)
     relaying = relay_client()
@@ -71,12 +75,20 @@ def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
         waiting: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
         disconnected = asyncio.Event()
 
+        async def perform(message: dict[str, Any]) -> None:
+            # Looked up for each message: opening another lab replaces the operations.
+            reply = await _perform(workspace.operations, message, tab)
+            if "req" in message:
+                outbox.put_nowait({"type": "reply", "req": message["req"], **reply})
+
         async def perform_in_order() -> None:
             while (message := await waiting.get()) is not None and not disconnected.is_set():
-                # Looked up for each message: opening another lab replaces the operations.
-                reply = await _perform(workspace.operations, message, tab)
-                if "req" in message:
-                    outbox.put_nowait({"type": "reply", "req": message["req"], **reply})
+                await perform(message)
+
+        # Editor help (completions, hover, signatures) says which code it is about, so it needs no
+        # place in the order, and it can wait seconds for the kernel or jedi: it runs beside the
+        # queue, where it cannot hold up a Stop or a Run sent after it.
+        helping: set[asyncio.Task[None]] = set()
 
         sender = asyncio.create_task(send_events())
         performer = asyncio.create_task(perform_in_order())
@@ -86,6 +98,9 @@ def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
                 message = await socket.receive_json()
                 if message.get("op") == "ping":
                     outbox.put_nowait({"type": "reply", "req": message.get("req")})
+                elif message.get("op") in _EDITOR_HELP:
+                    helping.add(task := asyncio.create_task(perform(message)))
+                    task.add_done_callback(helping.discard)
                 else:
                     waiting.put_nowait(message)
         except WebSocketDisconnect:
@@ -95,6 +110,8 @@ def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
             # dropped, as unread messages of a closed connection always were.
             disconnected.set()
             waiting.put_nowait(None)
+            for task in helping:
+                task.cancel()  # nobody is left to read the answer
             await performer
             workspace.detach(tab)
             sender.cancel()
