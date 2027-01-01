@@ -395,10 +395,22 @@ a.link {
   background: var(--sunken);
 }
 
-.title-text {
+.lab-title {
+  display: flex;
+  min-width: 0;
+}
+
+.lab-title-text,
+.lab-path {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A copy's "(2)": kept in view when the title is cut off. */
+.copy-number {
+  flex: none;
+  white-space: pre;
 }
 
 .labs-menu {
@@ -416,13 +428,6 @@ a.link {
   display: flex;
   flex-direction: column;
   min-width: 0;
-}
-
-.lab-title,
-.lab-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .lab-path {

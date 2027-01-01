@@ -74,7 +74,8 @@ reply, so its `base` is the source that edit produced.
 | `ping` | | Answered as it arrives, even while earlier operations are still under way (see below). |
 
 `copy_lab` writes the open lab, as the tabs show it, to `<lab>_<owner>_answers.py` next to it,
-titled "… (<owner>'s copy)"; "Reset to original" in the copy goes back to the lab as handed out.
+titled "… (2)", or the next number that no lab there has; "Reset to original" in the copy goes
+back to the lab as handed out.
 `set_name` and `set_focus` say who this tab is and which cell it is working in, for the
 others (see `presence`); a browser sends its remembered name again on every connection.
 A tab's operations are carried out one at a time, in the order it sent them, except

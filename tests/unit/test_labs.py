@@ -174,11 +174,29 @@ def test_a_copy_holds_the_lab_as_on_screen_under_its_own_name(repository, opened
     assert "typed, not saved yet" in copy.read_text()
     assert {
         "path": "2.2-monitoring/day2_sam_smith_answers.py",
-        "title": "Monitoring (Sam Smith's copy)",
+        # Numbered, so the menu and the top bar tell it from the original.
+        "title": "Monitoring (2)",
     } in labs
     # Reset to original in the copy goes back to the lab as handed out.
     original = repository / "2.2-monitoring/.aisb-workspace/day2_sam_smith_answers.py.original.py"
     assert original.read_text() == lab("Monitoring")
+
+
+def test_copies_are_numbered_like_a_file_managers(repository, opened):
+    client, _ = start(repository, opened, "2.2-monitoring/day2_answers.py")
+    with client, client.websocket_connect(SOCKET) as socket:
+        socket.receive_json()
+        request(socket, "copy_lab", owner="Sam")
+        request(socket, "copy_lab", owner="Alex")
+        request(socket, "open_lab", path="2.2-monitoring/day2_sam_answers.py")
+        socket.receive_json()
+        # A copy of a copy is another copy of the original, not "Monitoring (2) (2)".
+        request(socket, "copy_lab", owner="Kim")
+        titles = {lab["path"]: lab["title"] for lab in request(socket, "list_labs")["labs"]}
+
+    assert titles["2.2-monitoring/day2_sam_answers.py"] == "Monitoring (2)"
+    assert titles["2.2-monitoring/day2_alex_answers.py"] == "Monitoring (3)"
+    assert titles["2.2-monitoring/day2_sam_kim_answers.py"] == "Monitoring (4)"
 
 
 @pytest.mark.parametrize(("owner", "code"), [("sam", "lab_exists"), (" ?! ", "bad_request")])

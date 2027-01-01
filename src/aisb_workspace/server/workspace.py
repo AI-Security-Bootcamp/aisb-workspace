@@ -14,6 +14,7 @@ import asyncio
 import importlib.metadata
 import logging
 import os
+import re
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -366,9 +367,11 @@ class Workspace:
         original = session.files.lab_path
         stem = original.name.removesuffix(LAB_SUFFIX) if original.name.endswith(LAB_SUFFIX) else original.stem
         path = original.with_name(f"{stem}_{name}{LAB_SUFFIX}")
-        title = session.snapshot()["title"]
+        # Numbered as file managers number copies: "Monitoring (2)", then "Monitoring (3)".
+        taken = {_title(lab) for lab in original.parent.glob(f"*{LAB_SUFFIX}")}
+        title = _copy_title(session.snapshot()["title"], taken)
         try:
-            session.copy_to(path, f"{title} ({' '.join(owner.split())}'s copy)")
+            session.copy_to(path, title)
         except FileExistsError:
             raise OperationError("lab_exists", f"{path.name} already exists; choose another name.") from None
         relative = path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else str(path)
@@ -475,6 +478,21 @@ async def _close(lab: OpenLab) -> None:
         await lab.session.close()
     except Exception:
         log.exception("Closing %s failed", lab.session.files.lab_path)
+
+
+# The number a copy's title ends with: "Monitoring (2)".
+_COPY_NUMBER = re.compile(r" \(\d+\)$")
+
+
+def _copy_title(title: str, taken: set[str | None]) -> str:
+    """The title with the first number from 2 that no lab next to it has. A copy of a copy
+    is numbered like any other copy of the original: "Monitoring (3)", not "Monitoring (2) (2)".
+    """
+    base = _COPY_NUMBER.sub("", title)
+    number = 2
+    while f"{base} ({number})" in taken:
+        number += 1
+    return f"{base} ({number})"
 
 
 def _title(lab: Path) -> str | None:
