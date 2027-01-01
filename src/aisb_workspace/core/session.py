@@ -27,6 +27,7 @@ from ..labfile import (
     LabCell,
     LabFile,
     LabFileError,
+    copied,
     is_broken_form,
     parse_form,
     parse_lab,
@@ -37,6 +38,7 @@ from ..labfile import (
 )
 from ..labfile.solutions import NoPlaceForSolution, replace_definition
 from . import outputs
+from .answers import version_of
 from .clock import Clock, SystemClock
 from .debounce import Debounced
 from .document import Actor, Cell, Notebook, ReviewBy
@@ -144,9 +146,6 @@ class LabSession:
         )
         kernel.on_death = self._kernel_died
 
-        # Exercise cells as they were handed out, for "reset to original".
-        handed_out = parse_lab(files.original_lab()).cells
-        self._originals = {c.options["exercise"]: c.source for c in handed_out if "exercise" in c.options}
         self._restore_outputs()
         self._restore_reviews()
 
@@ -268,13 +267,14 @@ class LabSession:
         # that gets both this snapshot and that output afterwards would show it twice.
         self._runner.flush_output()
         solutions = self._solutions()
+        originals = self._originals()
         cells = []
         for cell in self.notebook.cells:
             cells.append(
                 {
                     **cell.to_json(),
                     "has_solution": self._solution_of(cell, solutions) is not None,
-                    "has_original": cell.exercise in self._originals,
+                    "has_original": cell.exercise in originals,
                 }
             )
         return {
@@ -478,8 +478,16 @@ class LabSession:
     # ---- copies ----
 
     def copy_to(self, path: Path, title: str) -> None:
-        """Write the lab as it is on screen (typing not saved yet included) to a new file, under `title`."""
-        self.files.write_copy(path, retitled(serialize_lab(self.notebook.to_lab()), title))
+        """Write the lab as it is on screen (typing not saved yet included) to a new file, under `title`.
+
+        Raises FileExistsError if there is one already. The copy's header comes along, so it is a
+        copy of the same handed-out lab.
+        """
+        text = serialize_lab(self.notebook.to_lab())
+        if self.notebook.settings.copied_from is None:  # the handed-out lab itself is open (authoring)
+            text = copied(text, self.files.lab_path.name, version_of(self.files.lab_path))
+        with path.open("x", encoding="utf-8") as file:
+            file.write(retitled(text, title))
 
     # ---- reference solutions ----
 
@@ -531,10 +539,13 @@ class LabSession:
 
     # ---- reset to original ----
 
+    def _originals(self) -> dict[str, str]:
+        return self.files.original_exercises(self.notebook.settings)
+
     def reset_cell(self, cell_id: str) -> None:
-        """Put an exercise cell back to how it was handed out."""
+        """Put an exercise cell back to how the handed-out lab has it now."""
         cell = self.notebook.get(cell_id)
-        original = self._originals.get(cell.exercise or "")
+        original = self._originals().get(cell.exercise or "")
         if original is not None:
             self.set_source(cell_id, original, "participant", merge_key=("reset", cell_id))
 

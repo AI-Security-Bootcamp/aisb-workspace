@@ -29,7 +29,9 @@ an assistant error, and Workspace's own errors, with their tracebacks (see the e
 | `instance` | Which of the repository's Workspaces: `""` for its default one, else the name it was started with (`--name`). |
 | `pid` | The Workspace process. |
 
-Events about the open lab add `lab`, its path in the repository. Events about a cell add
+Events about the open lab add `lab`, the path of the handed-out lab (`*_workspace.py`) in the
+repository, and `file`, the path of the answers file the work is in: pairs and personal copies
+have the same `lab`. Events about a cell add
 `cell` (its id) and `exercise`: the number of the last `Exercise N` heading at or above
 it (`"2.2.1"`, `"0.4"`, `"2.2.1a"`), or null before the first.
 

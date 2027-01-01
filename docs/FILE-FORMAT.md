@@ -1,8 +1,8 @@
 # Lab file format
 
-A lab is one Python file, named `*_workspace.py`. Workspace shows it as a notebook
-of instructions and code, and saves the participant's work back into the same
-file. The file stays plain, valid Python:
+A lab is one Python file, handed out as `*_workspace.py`. Workspace shows it as a notebook
+of instructions and code. The participant's work is saved to a copy next to it, the
+[answers file](#answers-files), in the same format. Both stay plain, valid Python:
 
 - it runs cell by cell in VS Code's Python Interactive window without Workspace;
 - it diffs and merges in git like any other source file;
@@ -182,8 +182,37 @@ A lab file may start with settings in a YAML comment block. All are optional.
 | `files` | Files worth reading alongside the lab, such as utilities and tests, relative to the lab file. Workspace lists them for the participant. |
 | `python` | The Python that runs the lab's code: a virtual environment or an interpreter, relative to the repository root (or absolute). `--python` on the command line, or the `python` setting in the user's config file (see the README), overrides it. Without either, Workspace uses the active virtual environment, the repository's `.venv`, or the `python3` on the PATH. |
 
+| `copied_from`, `copied_version` | Only in [answers files](#answers-files), where Workspace writes them. |
+
 Workspace keeps the header as written. Other top-level keys (for example
 jupytext's own `jupyter:` section) are ignored and preserved.
+
+## Answers files
+
+Opening `section2_workspace.py` opens `section2_answers.py` next to it, which Workspace makes
+the first time from the handed-out lab. The handed-out lab itself never changes, so an update
+to it (`git pull`) cannot conflict with anyone's work. "Copy this lab…" makes another answers
+file, `section2_<name>_answers.py`, for working alone.
+
+An answers file is a lab file whose header also says what it was made from:
+
+```python
+# ---
+# # Answers for the lab section2_workspace.py. Your work is saved here: commit this file.
+# aisb:
+#   copied_from: "section2_workspace.py"
+#   copied_version: "28ba61aaee62c60d92be0c6e6b2f1e3b33db2bcc"
+#   title: "Day 2 — Section 2: AI Control: Monitoring"
+# ---
+```
+
+- `copied_from` is the handed-out lab, in the same folder. "Reset to original" puts a cell back
+  to how that file has it now. A file named `*_answers.py` without it is not Workspace's: it is
+  never opened or changed.
+- `copied_version` is the version of that lab, as git's own ID for its content
+  (`git hash-object`), so that git can still give the version back once the lab was updated.
+
+With `--authoring`, Workspace opens the handed-out lab itself.
 
 ## Reference solutions
 
@@ -200,6 +229,6 @@ defines them.
 ## What Workspace stores elsewhere
 
 Workspace keeps local state in a `.aisb-workspace/` folder next to the lab file:
-the outputs of the last run, the conversation with the assistant, and a copy of
-the lab as it was first opened (the "original" an exercise can be reset to).
+the outputs of the last run, the conversation with the assistant, changes not yet kept or
+reverted, and what was on screen when a file could not be saved.
 The folder should be ignored by git. Deleting it loses nothing but those.

@@ -8,10 +8,11 @@ has a file that was added but not pushed.
 """
 
 import re
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
+
+from .git import git
 
 # git@github.com:owner/repo.git, https://github.com/owner/repo(.git), ssh://git@github.com/owner/repo
 _GITHUB_REMOTE = re.compile(r"github\.com[:/](?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?$")
@@ -64,11 +65,6 @@ def github_branch(repository: Path) -> GitHubBranch:
 
 
 def _git(repository: Path, *arguments: str) -> str | None:
-    """git's answer, or None if git failed (or is missing, or took too long)."""
-    try:
-        done = subprocess.run(
-            ["git", "-C", str(repository), *arguments], capture_output=True, text=True, timeout=5
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return done.stdout.strip() if done.returncode == 0 else None
+    """git's answer on one line, or None if git failed."""
+    answer = git(repository, *arguments)
+    return answer.strip() if answer is not None else None

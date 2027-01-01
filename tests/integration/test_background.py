@@ -91,7 +91,7 @@ def test_workspace_runs_in_the_background_and_is_found_again(tmp_path):
         address = start(root, tmp_path)
         # The command has returned: the server is not its child any more, and still answers.
         first = identity(address)
-        assert first and first["checkout"] == str(root.resolve()) and first["lab"] == "day1_workspace.py"
+        assert first and first["checkout"] == str(root.resolve()) and first["lab"] == "day1_answers.py"
 
         again = workspace(root, tmp_path, "day1_workspace.py")
         assert again.returncode == 0 and address in again.stdout and "Already running" in again.stdout
@@ -120,7 +120,7 @@ def test_stop_saves_the_lab_leaves_no_python_behind_and_keeps_the_address(tmp_pa
         while any(alive(pid) for pid in [server, *kernels]) and time.monotonic() < deadline:
             time.sleep(0.1)
         assert not any(alive(pid) for pid in [server, *kernels]), "no server or kernel left running"
-        assert "print('edited')" in (root / "day1_workspace.py").read_text(), "the lab was saved"
+        assert "print('edited')" in (root / "day1_answers.py").read_text(), "the lab was saved"
         assert "stopped" in workspace(root, tmp_path, "list").stdout, "the record stays"
 
         assert start(root, tmp_path) == address, "started again, at the same address"
@@ -225,7 +225,7 @@ def test_stop_waits_for_the_server_even_while_a_relayed_response_never_ends(tmp_
 
         assert stopped.returncode == 0, stopped.stdout + stopped.stderr
         assert not any(alive(pid) for pid in [server, *kernels]), "said stopped while still running"
-        assert "print('edited')" in (root / "day1_workspace.py").read_text(), "said saved before saving"
+        assert "print('edited')" in (root / "day1_answers.py").read_text(), "said saved before saving"
     finally:
         lab_server.kill()
         workspace(root, tmp_path, "stop")

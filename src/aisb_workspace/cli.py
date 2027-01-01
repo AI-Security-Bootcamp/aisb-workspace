@@ -24,6 +24,7 @@ import uvicorn
 from . import background
 from .assistant.agent import Assistant, AssistantSettings
 from .config import CONFIG_FILE, ConfigError, is_valid_port, load_config
+from .core.answers import NotWorkspaceAnswers, prepare_work_file, work_file
 from .core.document import Notebook
 from .core.files import LabFiles, repository_root, virtual_environment
 from .core.instance import DEFAULT, check_name
@@ -68,7 +69,7 @@ def _start(arguments: argparse.Namespace) -> None:
     """Start the instance in the background and print its address; if it runs, just the address."""
     config = _config()
     root, instance = _root(arguments), arguments.name or DEFAULT
-    lab = _relative_lab(arguments.lab, root)
+    lab = _relative_lab(_work_file(arguments), root)
     registry = Registry(state_directory())
 
     record = registry.find(root, instance)
@@ -77,7 +78,7 @@ def _start(arguments: argparse.Namespace) -> None:
         _print_running(record, identity, asked_for=lab, started=False)
         return
     if lab:
-        _check_lab(arguments.lab, lab, registry, root, instance)
+        _check_lab(arguments, lab, registry, root, instance)
 
     record, identity = _start_server(
         arguments, registry, root, instance, _fixed_port(arguments, config, instance)
@@ -170,8 +171,10 @@ def _serve(arguments: argparse.Namespace) -> None:
 
     initial = None
     if arguments.lab:
-        _check_lab(arguments.lab, _relative_lab(arguments.lab, root) or "", registry, root, instance)
-        initial = open_lab(arguments.lab.resolve())
+        work_file = _check_lab(
+            arguments, _relative_lab(_work_file(arguments), root) or "", registry, root, instance
+        )
+        initial = open_lab(work_file)
     port = _choose_port(registry, root, instance, _fixed_port(arguments, config, instance))
     # Events for the instructors, unless the config file turns them off (see core/telemetry.py).
     events = EventLog(state_directory() / LOG_NAME, root, instance=instance) if config.telemetry else None
@@ -184,6 +187,7 @@ def _serve(arguments: argparse.Namespace) -> None:
         events=events,
         instance=instance,
         open_elsewhere=open_elsewhere,
+        authoring=arguments.authoring,
     )
     opened = (
         initial.session.files.display_path(initial.session.files.lab_path) if initial else "no lab open yet"
@@ -281,14 +285,26 @@ def _relative_lab(lab: Path | None, root: Path) -> str | None:
     return lab.resolve().relative_to(root.resolve()).as_posix() if lab else None
 
 
-def _check_lab(lab: Path, relative: str, registry: Registry, root: Path, instance: str) -> None:
-    """Stop here, with the reason, if the lab cannot be opened in this instance."""
+def _work_file(arguments: argparse.Namespace) -> Path | None:
+    """The file that opening the given lab opens: the participant's copy (see core/answers.py)."""
+    return work_file(arguments.lab.resolve(), arguments.authoring) if arguments.lab else None
+
+
+def _check_lab(
+    arguments: argparse.Namespace, relative: str, registry: Registry, root: Path, instance: str
+) -> Path:
+    """The file to open for the given lab, made if need be; stop, with the reason, if it cannot be opened."""
     if elsewhere := lab_open_elsewhere(registry, root, instance, relative):
         sys.exit(open_elsewhere_message(relative, *elsewhere))
+    lab = arguments.lab
     try:
+        lab = prepare_work_file(arguments.lab.resolve(), arguments.authoring)
         parse_lab(lab.read_text(encoding="utf-8"))
+    except NotWorkspaceAnswers as error:
+        sys.exit(str(error))
     except LabFileError as error:
         sys.exit(f"{lab} is not a valid lab file: {error}")
+    return lab
 
 
 def _fixed_port(arguments: argparse.Namespace, config: Any, instance: str) -> int | None:

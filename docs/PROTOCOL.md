@@ -61,8 +61,8 @@ reply, so its `base` is the source that edit produced.
 | `chat` | `text`, `focused` (the cell the participant is looking at, optional) | |
 | `assistant_interrupt` | | |
 | `assistant_reset` | | |
-| `list_labs` | | `labs`: `{path, title}` for every lab Workspace can open, sorted by path. `path` is relative to the repository Workspace started in; `title` is null if the lab names none or cannot be read. |
-| `open_lab` | `path`, as `list_labs` gives it | |
+| `list_labs` | | `labs`: `{path, title, opens, copy}` for every lab Workspace can open, sorted by path, each followed by the personal copies of it (`copy: true`). `path` is relative to the repository Workspace started in; `opens` is the file the work is in: for a handed-out lab its answers file, which is made when the lab is first opened. `title` is null if the lab names none or cannot be read. |
+| `open_lab` | `path`, as `list_labs` gives it | The answers file opens, not the handed-out lab itself (except with `--authoring`). Refused with `not_workspace_answers` if a file with that name is there that Workspace did not make. |
 | `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a Workspace of its own (`aisb-workspace --name <owner> <path>`) |
 | `terminal_run` | `code`, `execute` (default true) | Pastes `code` into the terminal's tmux session, starting it if need be, and presses Enter if `execute`. Only at a shell prompt: while another program runs in the foreground, nothing is pasted. Control characters other than tab and newline are left out. Replies `{ran, busy}`: `busy` names the program in the way (then nothing was pasted), or is null. |
 | `terminal_end` | | Ends the session; the next terminal opened starts a new one. |
@@ -73,9 +73,8 @@ reply, so its `base` is the source that edit produced.
 | `set_focus` | `cell` (an id, or null) | |
 | `ping` | | Answered as it arrives, even while earlier operations are still under way (see below). |
 
-`copy_lab` writes the open lab, as the tabs show it, to `<lab>_<owner>_workspace.py` next to it,
-titled "… (2)", or the next number that no lab there has; "Reset to original" in the copy goes
-back to the lab as handed out.
+`copy_lab` writes the open lab, as the tabs show it, to `<lab>_<owner>_answers.py` next to it,
+titled "… (2)", or the next number that no lab there has.
 `set_name` and `set_focus` say who this tab is and which cell it is working in, for the
 others (see `presence`); a browser sends its remembered name again on every connection.
 A tab's operations are carried out one at a time, in the order it sent them, except
@@ -102,7 +101,7 @@ Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
 `invalid_lab` (the file cannot be read as a lab), `edit_conflict` (see `set_source`), `lab_changed`
 (the operation names a lab that is no longer open), `lab_open_elsewhere` (`open_lab` of a lab
 another running Workspace of this checkout has open; the message names it and its address),
-`no_lab` (`copy_lab` while no lab is open), `invalid_port` (`add_port` of a number that is no
+`no_lab` (`copy_lab` while no lab is open), `not_workspace_answers` (see `open_lab`), `invalid_port` (`add_port` of a number that is no
 port, or Workspace's own), `solution_not_placed`, `bad_request`, `unknown_operation`,
 `internal_error`.
 
@@ -151,7 +150,7 @@ A cell in `cells`:
 | `form` | `null`, or `{title, description, fields}` for a form cell. |
 | `form_broken` | The cell has form fields but its code does not parse just now, which is why `form` is `null`. The interface keeps showing the last form, disabled. |
 | `has_solution` | A reference solution can be shown. |
-| `has_original` | The cell can be reset to how it was handed out (`reset_cell`). |
+| `has_original` | The cell can be reset to how the handed-out lab has it now (`reset_cell`). |
 | `status` | `idle`, `queued` or `running`. |
 | `outputs` | Outputs in Jupyter notebook (nbformat) form. |
 | `outputs_are_old` | The outputs were restored from an earlier run of Workspace; the cell has not run in the current kernel. |

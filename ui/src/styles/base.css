@@ -435,6 +435,11 @@ a.link {
   font: 11.5px var(--mono);
 }
 
+/* Someone's own copy, below the lab it is of. */
+.lab-list .lab.copy {
+  padding-left: 26px;
+}
+
 .lab-list .lab.current .lab-title {
   font-weight: 600;
 }

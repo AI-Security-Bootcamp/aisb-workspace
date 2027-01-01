@@ -128,10 +128,12 @@ class LabTelemetry:
     Subscribed to the session like a browser tab (see `LabSession.subscribe`).
     """
 
-    def __init__(self, events: EventLog, session: LabSession, lab: str):
+    def __init__(self, events: EventLog, session: LabSession, lab: str, file: str | None = None):
         self._events = events
         self._session = session
+        # The handed-out lab, the same for everyone working on it, and the file their work is in.
         self._lab = lab
+        self._file = file or lab
         self._last_edit: dict[str, float] = {}
         self._chat_seen: set[str] = set()
         # Cells seen running: only their next idle event is a finished run.
@@ -147,7 +149,7 @@ class LabTelemetry:
         """Record an event of this lab; `cell` adds the cell and its exercise."""
         if cell is not None:
             fields = {"cell": cell, "exercise": exercise_of(self._session.notebook, cell), **fields}
-        self._events.write(type, lab=self._lab, **fields)
+        self._events.write(type, lab=self._lab, file=self._file, **fields)
 
     def __call__(self, event: dict[str, Any]) -> None:
         try:

@@ -7,9 +7,9 @@ import { Icon } from "../ui/Icon";
 import { LabTitle } from "./LabTitle";
 
 interface LabListProps {
-  /** The open lab's path, marked in the list; null if none is open. */
+  /** The open file's path, whose lab is marked in the list; null if none is open. */
   current: string | null;
-  onChoose(path: string): void;
+  onChoose(lab: LabEntry): void;
 }
 
 export function LabList({ current, onChoose }: LabListProps) {
@@ -33,23 +33,27 @@ export function LabList({ current, onChoose }: LabListProps) {
 
   return (
     <div role="menu" className="lab-list">
-      {labs.map(({ path, title }) => (
-        <button
-          key={path}
-          type="button"
-          role="menuitem"
-          className={path === current ? "lab current" : "lab"}
-          aria-current={path === current ? "true" : undefined}
-          title={path}
-          onClick={() => onChoose(path)}
-        >
-          <span className="lab-name">
-            <LabTitle title={title ?? path.split("/").at(-1) ?? path} />
-            <span className="lab-path">{path}</span>
-          </span>
-          {path === current && <Icon name="check" size={13} />}
-        </button>
-      ))}
+      {labs.map((lab) => {
+        const { path, title, opens, copy } = lab;
+        const open = opens === current;
+        return (
+          <button
+            key={path}
+            type="button"
+            role="menuitem"
+            className={`lab${open ? " current" : ""}${copy ? " copy" : ""}`}
+            aria-current={open ? "true" : undefined}
+            title={`The work is in ${opens}`}
+            onClick={() => onChoose(lab)}
+          >
+            <span className="lab-name">
+              <LabTitle title={title ?? path.split("/").at(-1) ?? path} />
+              <span className="lab-path">{path}</span>
+            </span>
+            {open && <Icon name="check" size={13} />}
+          </button>
+        );
+      })}
     </div>
   );
 }

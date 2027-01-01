@@ -27,13 +27,24 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.types import Message as ASGIMessage
 
 from ..assistant.agent import Assistant
+from ..core.answers import (
+    ANSWERS_SUFFIX,
+    LAB_SUFFIX,
+    NotWorkspaceAnswers,
+    answers_path,
+    handed_out_lab,
+    is_handed_out,
+    prepare_work_file,
+    settings_of,
+    work_file,
+)
 from ..core.files import STATE_FOLDER
 from ..core.instance import DEFAULT, name_for
 from ..core.ports import Ports, as_event
 from ..core.session import LabSession
 from ..core.telemetry import EventLog, LabTelemetry, NoLog, repository_commit
 from ..core.terminal import Terminal, TerminalUnavailable
-from ..labfile import LabFileError, parse_lab
+from ..labfile import LabFileError
 from .operations import (
     Message,
     Operation,
@@ -47,7 +58,6 @@ from .presence import Presence
 
 log = logging.getLogger(__name__)
 
-LAB_SUFFIX = "_workspace.py"
 # Folders never searched for labs: environments, caches and Workspace's own state.
 _SKIPPED_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages"}
 
@@ -82,6 +92,7 @@ class Workspace:
         events: EventLog | None = None,
         instance: str = DEFAULT,
         open_elsewhere: OpenElsewhere = lambda lab: None,
+        authoring: bool = False,
     ):
         self.root = root.resolve()
         # Which of the checkout's Workspaces this is (see core/instance.py).
@@ -89,6 +100,8 @@ class Workspace:
         # A lab file is open in one instance at a time: two would each take the other's saves
         # for changes made outside Workspace.
         self._open_elsewhere = open_elsewhere
+        # Content authors open the handed-out labs themselves, not a participant's copy.
+        self._authoring = authoring
         self._started_at = datetime.now(UTC).isoformat(timespec="seconds")
         self._port = port
         # The event log for the instructors; NoLog when recording is off (see core/telemetry.py).
@@ -204,35 +217,67 @@ class Workspace:
 
     # ---- labs ----
 
-    def labs(self) -> list[dict[str, str | None]]:
-        """Every lab under the root, sorted by path (relative to the root), with its title."""
-        found = []
+    def labs(self) -> list[dict[str, Any]]:
+        """Every lab under the root, sorted by path, each followed by the personal copies of it.
+
+        `path` is what to open, `opens` the file the work is in (see core/answers.py), which does
+        not exist before the lab is first opened. Both are relative to the root.
+        """
+        found: list[Path] = []
         for folder, subfolders, names in os.walk(self.root):
             # Pruned in place, so os.walk does not descend. Symlinked folders are not followed.
             subfolders[:] = [s for s in subfolders if not s.startswith(".") and s not in _SKIPPED_FOLDERS]
-            found += [Path(folder, name) for name in names if name.endswith(LAB_SUFFIX)]
+            found += [Path(folder, name) for name in names if name.endswith((LAB_SUFFIX, ANSWERS_SUFFIX))]
         # A symlinked lab is listed only if it leads to a file inside the root: only those open.
-        found = [path for path in found if path.resolve().is_relative_to(self.root)]
-        return [
-            {"path": path.relative_to(self.root).as_posix(), "title": _title(path)} for path in sorted(found)
-        ]
+        found = sorted(path for path in found if path.resolve().is_relative_to(self.root))
+        labs = [path for path in found if is_handed_out(path)]
+        # The answers files of each lab. Files that only have such a name are not Workspace's.
+        answers: dict[Path, list[Path]] = {lab: [] for lab in labs}
+        for path in found:
+            settings = None if is_handed_out(path) else settings_of(path)
+            if settings and (lab := handed_out_lab(path, settings)):
+                # Also for a lab that is gone (on this git branch, say): the work still opens.
+                answers.setdefault(lab, []).append(path)
+        entries = []
+        for lab, copies in sorted(answers.items()):
+            main = lab if lab in labs else answers_path(lab)
+            if main == lab or main in copies:
+                entries.append(self._lab_entry(main, copy=False))
+            entries += [self._lab_entry(path, copy=True) for path in copies if path != answers_path(lab)]
+        return entries
+
+    def _lab_entry(self, path: Path, copy: bool) -> dict[str, Any]:
+        settings = settings_of(path)
+        return {
+            "path": path.relative_to(self.root).as_posix(),
+            "title": settings.title if settings else None,
+            "opens": work_file(path, self._authoring).relative_to(self.root).as_posix(),
+            "copy": copy,
+        }
 
     def lab_path(self, path: str) -> Path:
         """The lab a browser names, refused unless it is a lab file inside the root."""
         resolved = (self.root / path).resolve()
         if not (
-            resolved.is_relative_to(self.root) and resolved.name.endswith(LAB_SUFFIX) and resolved.is_file()
+            resolved.is_relative_to(self.root)
+            and resolved.name.endswith((LAB_SUFFIX, ANSWERS_SUFFIX))
+            and resolved.is_file()
         ):
             raise OperationError("lab_not_found", f"There is no lab {path!r} in {self.root}.")
         return resolved
 
     async def open(self, path: Path) -> None:
-        """Close the open lab and open `path` instead; every tab is sent the new lab."""
+        """Close the open lab and open `path` instead; every tab is sent the new lab.
+
+        For a handed-out lab, the participant's copy of it opens (see core/answers.py).
+        """
         async with self._switching:
-            if self.lab and self.lab.session.files.lab_path == path:
+            if self.lab and self.lab.session.files.lab_path == work_file(path, self._authoring):
                 return
             try:
-                new = self._open_lab(path)
+                new = self._open_lab(prepare_work_file(path, self._authoring))
+            except NotWorkspaceAnswers as error:
+                raise OperationError("not_workspace_answers", str(error)) from error
             except LabFileError as error:
                 raise OperationError(
                     "invalid_lab", f"{path.name} is not a valid lab file: {error}"
@@ -261,7 +306,9 @@ class Workspace:
             self._files_app = _no_files
             return
         if self.lab.telemetry is None:
-            self.lab.telemetry = LabTelemetry(self.events, self.lab.session, self._relative(self.lab))
+            self.lab.telemetry = LabTelemetry(
+                self.events, self.lab.session, self._handed_out(self.lab), self._relative(self.lab)
+            )
             self.lab.session.subscribe(self.lab.telemetry)
         on_lab = _recorded(session_operations(self.lab.session, self.spawn), self.lab.telemetry)
         if self.lab.assistant:
@@ -278,8 +325,9 @@ class Workspace:
 
         async def open_lab(message: Message, tab: str) -> Reply:
             path = self.lab_path(field(message, "path", str))
-            relative = path.relative_to(self.root).as_posix()
-            already_open = self.lab is not None and self.lab.session.files.lab_path == path
+            opens = work_file(path, self._authoring)
+            relative = opens.relative_to(self.root).as_posix()
+            already_open = self.lab is not None and self.lab.session.files.lab_path == opens
             if not already_open and (elsewhere := await asyncio.to_thread(self._open_elsewhere, relative)):
                 raise OperationError("lab_open_elsewhere", open_elsewhere_message(relative, *elsewhere))
             await self.open(path)
@@ -347,7 +395,14 @@ class Workspace:
         }
 
     def _relative(self, lab: OpenLab) -> str:
-        path = lab.session.files.lab_path
+        return self._in_root(lab.session.files.lab_path)
+
+    def _handed_out(self, lab: OpenLab) -> str:
+        """The handed-out lab that is being worked on, whoever's copy of it is open."""
+        opened = lab.session.files.lab_path
+        return self._in_root(handed_out_lab(opened, lab.session.notebook.settings) or opened)
+
+    def _in_root(self, path: Path) -> str:
         return path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else str(path)
 
     # ---- the terminal's Python environment ----
@@ -367,7 +422,7 @@ class Workspace:
     # ---- copies, to work on alone ----
 
     def copy(self, owner: str) -> dict[str, Any]:
-        """Copy the open lab, as it is on screen, to `<lab>_<owner>_workspace.py` next to it.
+        """Copy the open lab, as it is on screen, to `<lab>_<owner>_answers.py` next to it.
 
         Replies with the copy's path and the command that opens it in a second Workspace.
         """
@@ -378,17 +433,19 @@ class Workspace:
         if not name:
             raise OperationError("bad_request", "Give a name with letters or digits for the copy.")
         session = self.lab.session
-        original = session.files.lab_path
-        stem = original.name.removesuffix(LAB_SUFFIX) if original.name.endswith(LAB_SUFFIX) else original.stem
-        path = original.with_name(f"{stem}_{name}{LAB_SUFFIX}")
+        opened = session.files.lab_path
+        # Named after the handed-out lab, so a copy of a copy is another copy of the lab.
+        lab = handed_out_lab(opened, session.notebook.settings) or opened
+        path = answers_path(lab if is_handed_out(lab) else lab.with_suffix(""), name)
         # Numbered as file managers number copies: "Monitoring (2)", then "Monitoring (3)".
-        taken = {_title(lab) for lab in original.parent.glob(f"*{LAB_SUFFIX}")}
+        settings = [settings_of(answers) for answers in opened.parent.glob(f"*{ANSWERS_SUFFIX}")]
+        taken = {found.title for found in settings if found}
         title = _copy_title(session.snapshot()["title"], taken)
         try:
             session.copy_to(path, title)
         except FileExistsError:
             raise OperationError("lab_exists", f"{path.name} already exists; choose another name.") from None
-        relative = path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else str(path)
+        relative = self._in_root(path)
         # A Workspace of its own, named after the copy's owner: its own port, terminal and Python.
         return {"path": relative, "command": f"aisb-workspace --name {name} {relative}"}
 
@@ -503,14 +560,6 @@ def _copy_title(title: str, taken: set[str | None]) -> str:
     while f"{base} ({number})" in taken:
         number += 1
     return f"{base} ({number})"
-
-
-def _title(lab: Path) -> str | None:
-    """The title a lab gives itself; None if it gives none or cannot be read (opening it says why)."""
-    try:
-        return parse_lab(lab.read_text()).settings.title
-    except (OSError, UnicodeDecodeError, LabFileError):
-        return None
 
 
 async def _no_files(scope: Scope, receive: Receive, send: Send) -> None:
