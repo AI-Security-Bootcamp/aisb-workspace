@@ -7,6 +7,7 @@ import { Icon } from "../ui/Icon";
 import { Popover } from "../ui/Popover";
 import { CopyLabDialog } from "./CopyLabDialog";
 import { LabList } from "./LabList";
+import { LabTitle } from "./LabTitle";
 
 interface LabsMenuProps {
   title: string;
@@ -32,7 +33,7 @@ export function LabsMenu({ title, path }: LabsMenuProps) {
             aria-expanded={open}
             onClick={toggle}
           >
-            <span className="title-text">{title}</span>
+            <LabTitle title={title} />
             <Icon name="chevronDown" size={13} />
           </button>
         )}

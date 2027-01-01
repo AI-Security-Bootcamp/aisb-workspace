@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useWorkspace } from "../context";
 import type { LabEntry } from "../protocol";
 import { Icon } from "../ui/Icon";
+import { LabTitle } from "./LabTitle";
 
 interface LabListProps {
   /** The open lab's path, marked in the list; null if none is open. */
@@ -43,7 +44,7 @@ export function LabList({ current, onChoose }: LabListProps) {
           onClick={() => onChoose(path)}
         >
           <span className="lab-name">
-            <span className="lab-title">{title ?? path.split("/").at(-1)}</span>
+            <LabTitle title={title ?? path.split("/").at(-1) ?? path} />
             <span className="lab-path">{path}</span>
           </span>
           {path === current && <Icon name="check" size={13} />}
