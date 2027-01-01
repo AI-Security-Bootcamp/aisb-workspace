@@ -90,6 +90,21 @@ async def test_reset_to_original_gives_the_handed_out_lab_as_it_is_now(lab):
     await session.close()
 
 
+async def test_running_an_exercise_as_it_was_handed_out_is_no_progress(lab):
+    """Starter code may run without an error, such as a form that saves an unchanged prompt."""
+    session = session_of(prepare_work_file(lab))
+    await session.start()
+    cell = session.notebook.get("c02")
+
+    await session.run_cells(["c02"], "participant")
+    assert cell.run_ok and cell.worked_source is None
+
+    session.set_source("c02", "def double(x):\n    return 2 * x", "participant")
+    await session.run_cells(["c02"], "participant")
+    assert cell.worked_source == cell.source
+    await session.close()
+
+
 async def test_without_the_handed_out_lab_there_is_nothing_to_reset_to(lab):
     """On another git branch, say."""
     session = session_of(prepare_work_file(lab))

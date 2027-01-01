@@ -50,6 +50,8 @@ function cell(id: string, fields: Partial<Cell> = {}): Cell {
     run_ok: null,
     run_by: null,
     run_started_at: null,
+    has_run: false,
+    worked_source: null,
     ...fields,
   };
 }
@@ -565,6 +567,8 @@ describe("cell_run", () => {
     run_ok: null,
     run_by: "participant",
     run_started_at: null,
+    has_run: false,
+    worked_source: null,
     ...fields,
   });
 

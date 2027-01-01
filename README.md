@@ -70,6 +70,10 @@ was updated**. Your answers stay as they are until you have the assistant merge 
 
 `--foreground` runs it in the terminal instead, until Ctrl+C, for development.
 
+**Outline** in the top bar lists the lab's sections and marks each exercise as not started, started or
+done. An exercise is done once its tests pass and its written answers are filled in; changing the code
+afterwards makes it started again until it has been run.
+
 Click the lab's title to open another. Workspace opens labs (files named `*_workspace.py`)
 only from the git repository it started in: the lab's, or else the current folder's (the
 current folder itself outside a repository). One lab is open at a time; opening another

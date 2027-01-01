@@ -117,6 +117,10 @@ export interface Cell {
   run_by: Actor | null;
   /** When the last run started, in seconds since the epoch by the server's clock; null if the cell has not run. */
   run_started_at: number | null;
+  /** The cell was ever run, also in an earlier kernel. */
+  has_run: boolean;
+  /** The source that last ran without an error, also in an earlier kernel; null if there is none. */
+  worked_source: string | null;
 }
 
 export interface Diagnostic {
@@ -359,6 +363,8 @@ export interface CellRunEvent {
   run_ok: boolean | null;
   run_by: Actor | null;
   run_started_at: number | null;
+  has_run: boolean;
+  worked_source: string | null;
 }
 
 export interface CellOutputEvent {

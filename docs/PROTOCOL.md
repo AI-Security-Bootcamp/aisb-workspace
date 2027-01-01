@@ -124,7 +124,7 @@ Every event has a `type`.
 | `cell_source` | `id`, `source`, `review_baseline`, `form`, `form_broken`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
 | `lab_reloaded` | `changed`, `added` (cell ids), `removed` (a count), `conflicts` (ids of changed cells that were also being edited here) | Another program changed the lab file and Workspace took the change in, as one undo step. The `notebook` event before it carries the cells; each changed or added cell awaits review with `review_by` `outside` or `outside_conflict`. |
 | `lab_update` | `lab_update`: `{version, restart}`, or null | The handed-out lab was updated after this copy of it was made, or the update was merged or put off (null). `restart`: its tests or helper files changed since Python started. |
-| `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by`, `run_started_at` | A cell was queued, started or finished. |
+| `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by`, `run_started_at`, `has_run`, `worked_source` | A cell was queued, started or finished. |
 | `cell_output` | `id`, `changes` | A cell's outputs changed. |
 | `input_request` | `id`, `prompt`, `password` | Running code called `input()`. Answer with `input_reply`. |
 | `input_answered` | `id` | The waiting `input()` call of that cell was answered (by any tab). |
@@ -163,6 +163,8 @@ A cell in `cells`:
 | `run_started_at` | When the last run started, in seconds since the epoch; `null` if the cell has not run. |
 | `executed_source` | The source that last ran in this kernel; `null` if the cell has not run. Differs from `source` once the cell is edited. |
 | `run_ok` | Whether that run finished without error; `null` while running or if not run. |
+| `has_run` | The cell was ever run, also in an earlier kernel. |
+| `worked_source` | The source that last ran without an error, also in an earlier kernel; `null` if none did, or if it then failed. An exercise run as it was handed out does not count. |
 
 ### Chat items
 

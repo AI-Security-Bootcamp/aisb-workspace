@@ -67,6 +67,7 @@ class CellRunner:
         state: KernelState,
         broadcast: Broadcast,
         on_finished: Callable[[], None],
+        is_as_handed_out: Callable[[Cell], bool],
         output_delay: float,
     ):
         self._notebook = notebook
@@ -75,6 +76,7 @@ class CellRunner:
         self._state = state
         self._broadcast = broadcast
         self._on_finished = on_finished
+        self._is_as_handed_out = is_as_handed_out
         self._turn = asyncio.Lock()
         # Raised by an interrupt or a restart; a run queued before that is dropped at its turn.
         self._interrupts = 0
@@ -204,7 +206,7 @@ class CellRunner:
         cell.status, cell.run_by, cell.outputs_are_old = "running", actor, False
         cell.outputs = []
         cell.executed_source, cell.run_ok, cell.run_sequence = cell.source, None, sequence
-        cell.run_started_at = time.time()
+        cell.run_started_at, cell.has_run = time.time(), True
         folder = outputs.Folder(cell.outputs)
         self._pending_output[cell.id] = [{"kind": "clear"}]
         self.flush_output()
@@ -240,6 +242,10 @@ class CellRunner:
             self.input_request = None
         if cell.run_sequence == sequence:  # not if the kernel was restarted under the run
             cell.status, cell.run_ok = "idle", reply.get("status") == "ok"
+            if cell.run_ok and not self._is_as_handed_out(cell):
+                cell.worked_source = cell.executed_source
+            elif not cell.run_ok and cell.worked_source == cell.executed_source:
+                cell.worked_source = None
             self.flush_output()
             self._broadcast_run(cell)
         if self._state.status == "busy":  # not if the kernel is restarting or has failed
@@ -288,6 +294,8 @@ class CellRunner:
                 "run_ok": cell.run_ok,
                 "run_by": cell.run_by,
                 "run_started_at": cell.run_started_at,
+                "has_run": cell.has_run,
+                "worked_source": cell.worked_source,
             }
         )
 

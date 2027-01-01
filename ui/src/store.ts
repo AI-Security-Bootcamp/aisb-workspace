@@ -380,6 +380,8 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         run_ok: event.run_ok,
         run_by: event.run_by,
         run_started_at: event.run_started_at,
+        has_run: event.has_run,
+        worked_source: event.worked_source,
         // A run seen to start began just now, whatever the two clocks say.
         runStartedAt: event.status !== "running" ? null : cell.status === "running" ? cell.runStartedAt : at,
         // Outputs kept from an earlier session are replaced as soon as the cell runs in this one.
