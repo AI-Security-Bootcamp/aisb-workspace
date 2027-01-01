@@ -74,6 +74,12 @@ def forwarded_port(host: str) -> int | None:
     return port if 0 < port < 65536 else None
 
 
+# The page asks for this on a `<port>.localhost` address to learn whether the browser opens
+# such names at all (ui/src/ports/check.ts): any answer says it does. An empty one, so a
+# browser that does not log nothing.
+RELAY_CHECK_PATH = "/.aisb-workspace-check"
+
+
 class ForwardedPorts:
     """ASGI middleware that relays requests for `<port>.localhost` and passes the rest on to Workspace."""
 
@@ -88,7 +94,11 @@ class ForwardedPorts:
         if port is None:
             await self._app(scope, receive, send)
         elif not self._is_forwarded(port):
-            await _refuse(scope, receive, send, 404, _not_forwarded_page(scope, port))
+            if scope["type"] == "http" and scope["path"] == RELAY_CHECK_PATH:
+                await send({"type": "http.response.start", "status": 204, "headers": []})
+                await send({"type": "http.response.body", "body": b""})
+            else:
+                await _refuse(scope, receive, send, 404, _not_forwarded_page(scope, port))
         elif scope["type"] == "http":
             await self._relay_http(scope, receive, send, port)
         else:

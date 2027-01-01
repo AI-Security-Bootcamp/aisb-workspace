@@ -9,6 +9,19 @@ export function portUrl(port: number, path = "/", page: Location = window.locati
   return `${page.protocol}//${port}.localhost${workspacePort}${path}`;
 }
 
+/**
+ * Where `port` opens once forwarded over SSH by hand: for a browser that does not open
+ * relayed addresses (see check.ts).
+ */
+export function forwardedByHandUrl(port: number): string {
+  return `http://localhost:${port}/`;
+}
+
+/** The command that forwards `port` from the participant's laptop; `<host>` is the SSH host they connect to. */
+export function sshForwardCommand(port: number): string {
+  return `ssh -N -L ${port}:localhost:${port} <host>`;
+}
+
 // http://localhost:7575/…, http://127.0.0.1:7575, http://0.0.0.0:7575 or http://[::1]:7575: the machine itself.
 const MACHINE_ADDRESS = /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{1,5})(\/.*)?$/i;
 

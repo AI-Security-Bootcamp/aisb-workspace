@@ -650,9 +650,32 @@ a.link {
 
 .port-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 1px 4px 1px 10px;
+}
+
+/* Where relayed addresses do not open (ports/check.ts): how to forward the port, under its row. */
+.port-by-hand {
+  flex-basis: 100%;
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.forward-by-hand code {
+  font: 11.5px var(--mono);
+  overflow-wrap: anywhere;
+}
+
+/* Words in the sentence, not the menu's full-width buttons. */
+.forward-by-hand .link {
+  display: inline;
+  width: auto;
+  margin: 0;
+  padding: 0;
 }
 
 .port-link {

@@ -34,14 +34,18 @@ interface TerminalPanelProps {
   uses: number;
   /** The page's connection to Workspace: when it comes back after being lost, so does the terminal's. */
   connection: ConnectionStatus;
+  /** False in a browser that does not open relayed addresses (ports/check.ts): links then open as printed. */
+  relayWorks: boolean;
   onClose(): void;
 }
 
-export default function TerminalPanel({ forwards, uses, connection, onClose }: TerminalPanelProps) {
+export default function TerminalPanel({ forwards, uses, connection, relayWorks, onClose }: TerminalPanelProps) {
   const workspace = useWorkspace();
   // Read when a link is clicked, which is long after the terminal was set up.
   const forwarded = useRef(forwards);
   forwarded.current = forwards;
+  const relaying = useRef(relayWorks);
+  relaying.current = relayWorks;
   const host = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>({ kind: "connecting" });
   // Bumped to connect again: after the session ended, or the connection was lost.
@@ -65,7 +69,9 @@ export default function TerminalPanel({ forwards, uses, connection, onClose }: T
      * it is not forwarded yet.
      */
     const openLink = (uri: string) => {
-      const relayed = relayedLink(uri);
+      // Where relayed addresses do not open, the address as printed is the one that works,
+      // once the participant has forwarded the port over SSH.
+      const relayed = relaying.current ? relayedLink(uri) : null;
       if (relayed === null || forwarded.current?.some((forward) => forward.port === relayed.port)) {
         window.open(relayed?.url ?? uri, "_blank", "noopener,noreferrer");
         return;
