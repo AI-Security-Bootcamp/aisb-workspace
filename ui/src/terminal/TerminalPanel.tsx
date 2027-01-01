@@ -8,7 +8,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
-import { serverUrl } from "../connection";
+import { type ConnectionStatus, serverUrl } from "../connection";
 import { useWorkspace } from "../context";
 import { relayedLink } from "../ports/address";
 import type { Forward } from "../protocol";
@@ -32,10 +32,12 @@ interface TerminalPanelProps {
   forwards: Forward[] | null;
   /** Goes up with every Run or Paste from the page: the panel reconnects then if it is not attached. */
   uses: number;
+  /** The page's connection to Workspace: when it comes back after being lost, so does the terminal's. */
+  connection: ConnectionStatus;
   onClose(): void;
 }
 
-export default function TerminalPanel({ forwards, uses, onClose }: TerminalPanelProps) {
+export default function TerminalPanel({ forwards, uses, connection, onClose }: TerminalPanelProps) {
   const workspace = useWorkspace();
   // Read when a link is clicked, which is long after the terminal was set up.
   const forwarded = useRef(forwards);
@@ -152,6 +154,16 @@ export default function TerminalPanel({ forwards, uses, onClose }: TerminalPanel
     lastUses.current = uses;
     if (status.kind === "ended" || status.kind === "disconnected") again();
   }, [uses, status.kind]);
+
+  // The terminal's own socket cannot tell that it stalled (see connection.ts); the page's
+  // connection can. When that one was lost and is back, attach again on a fresh socket,
+  // unless the participant ended the session.
+  const lastConnection = useRef(connection);
+  useEffect(() => {
+    const before = lastConnection.current;
+    lastConnection.current = connection;
+    if (before === "reconnecting" && connection === "open" && status.kind !== "ended") again();
+  }, [connection, status.kind]);
 
   return (
     <section className="terminal-panel" style={{ height }} aria-label="Terminal">

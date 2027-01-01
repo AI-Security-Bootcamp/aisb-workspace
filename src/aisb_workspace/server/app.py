@@ -64,18 +64,37 @@ def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
             while True:
                 await socket.send_json(await outbox.get())
 
-        sender = asyncio.create_task(send_events())
-        workspace.attach(tab, outbox.put_nowait)
-        try:
-            while True:
-                message = await socket.receive_json()
+        # Operations are carried out one at a time, in the order the tab sent them: edits to a
+        # cell must not overtake each other. A `ping` is answered as it arrives instead, so a
+        # slow operation (opening a lab) never makes a live connection look dead.
+        waiting: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        disconnected = asyncio.Event()
+
+        async def perform_in_order() -> None:
+            while (message := await waiting.get()) is not None and not disconnected.is_set():
                 # Looked up for each message: opening another lab replaces the operations.
                 reply = await _perform(workspace.operations, message, tab)
                 if "req" in message:
                     outbox.put_nowait({"type": "reply", "req": message["req"], **reply})
+
+        sender = asyncio.create_task(send_events())
+        performer = asyncio.create_task(perform_in_order())
+        workspace.attach(tab, outbox.put_nowait)
+        try:
+            while True:
+                message = await socket.receive_json()
+                if message.get("op") == "ping":
+                    outbox.put_nowait({"type": "reply", "req": message.get("req")})
+                else:
+                    waiting.put_nowait(message)
         except WebSocketDisconnect:
             pass
         finally:
+            # The operation under way finishes, as it would have before; those still waiting are
+            # dropped, as unread messages of a closed connection always were.
+            disconnected.set()
+            waiting.put_nowait(None)
+            await performer
             workspace.detach(tab)
             sender.cancel()
 

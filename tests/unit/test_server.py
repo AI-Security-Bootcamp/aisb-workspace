@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -198,6 +200,37 @@ def test_requests_get_replies(workspace):
 
     assert inserted["id"] == "c03"
     assert completion["matches"] == ["print"]
+
+
+def test_a_ping_is_answered_at_once_while_operations_keep_their_order(tmp_path):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    static = tmp_path / "static"
+    static.mkdir()
+    session = LabSession.open(LabFiles(path), FakeKernel(), delays=Delays(save=0, lint=0, output=0))
+    workspace = Workspace(session.files.root, lambda path: None, OpenLab(session, assistant=None))
+    finished = []
+
+    async def slow(message, tab):  # opening a lab, say, while its old kernel is still starting
+        await asyncio.sleep(0.5)
+        finished.append("slow")
+
+    async def quick(message, tab):
+        finished.append("quick")
+
+    with TestClient(create_app(workspace, static_dir=static), base_url=ADDRESS) as client:
+        workspace.operations |= {"slow": slow, "quick": quick}
+        with client.websocket_connect(SOCKET) as socket:
+            socket.receive_json()
+            for req, op in enumerate(["slow", "quick", "ping"], start=1):
+                socket.send_json({"op": op, "req": req})
+            replies = []
+            while len(replies) < 3:
+                if (message := socket.receive_json())["type"] == "reply":
+                    replies.append(message["req"])
+
+    assert replies == [3, 1, 2], "the ping first; the others in the order sent"
+    assert finished == ["slow", "quick"]
 
 
 @pytest.mark.parametrize(
