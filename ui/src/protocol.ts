@@ -510,7 +510,6 @@ export interface CopiedLab {
   /** Opens the copy in a second Workspace (run in the repository). */
   command: string;
   /** This Workspace has a fixed port (--port or the config file): a second one needs --port too. */
-  port_fixed: boolean;
 }
 
 export interface FileLinks {

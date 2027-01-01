@@ -167,8 +167,8 @@ def test_a_copy_holds_the_lab_as_on_screen_under_its_own_name(repository, opened
         "type": "reply",
         "req": 1,
         "path": "2.2-monitoring/day2_sam_smith_answers.py",
-        "command": "aisb-workspace 2.2-monitoring/day2_sam_smith_answers.py",
-        "port_fixed": False,
+        # A Workspace of its own, named after the owner: its own port, terminal and Python.
+        "command": "aisb-workspace --name sam_smith 2.2-monitoring/day2_sam_smith_answers.py",
     }
     copy = repository / "2.2-monitoring/day2_sam_smith_answers.py"
     assert "typed, not saved yet" in copy.read_text()

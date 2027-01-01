@@ -77,7 +77,6 @@ class Workspace:
         root: Path,
         open_lab: LabOpener,
         initial: OpenLab | None = None,
-        fixed_port: bool = False,
         terminal: Terminal | None = None,
         port: int | None = None,
         events: EventLog | None = None,
@@ -94,8 +93,6 @@ class Workspace:
         self._port = port
         # The event log for the instructors; NoLog when recording is off (see core/telemetry.py).
         self.events = events or NoLog()
-        # A port from --port or the config file: a second Workspace then needs --port of its own.
-        self._fixed_port = fixed_port
         self._open_lab = open_lab
         self.lab = initial
         self._tabs: dict[str, Outbox] = {}
@@ -375,7 +372,8 @@ class Workspace:
         except FileExistsError:
             raise OperationError("lab_exists", f"{path.name} already exists; choose another name.") from None
         relative = path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else str(path)
-        return {"path": relative, "command": f"aisb-workspace {relative}", "port_fixed": self._fixed_port}
+        # A Workspace of its own, named after the copy's owner: its own port, terminal and Python.
+        return {"path": relative, "command": f"aisb-workspace --name {slug} {relative}"}
 
     # ---- files next to the open lab, so instructions can show `![](resources/plot.png)` ----
 

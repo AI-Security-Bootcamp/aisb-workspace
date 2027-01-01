@@ -52,10 +52,31 @@ aisb-workspace path/to/day2_answers.py   # open this lab
 aisb-workspace                           # choose a lab in the page
 ```
 
+Workspace starts in the background, prints its address and returns: closing the terminal, or
+losing the SSH connection or the VS Code window, does not stop it, nor the lab's Python and what
+it is running. Forward the port again and reload the page. The server's output goes to
+`~/.local/state/aisb-workspace/logs/`.
+
+Running `aisb-workspace` again (the next morning, or your partner) prints the address of the one
+that is running; it never starts a second one, nor switches its lab. Each checkout has one such
+Workspace, which a pair shares; `--name <name>` starts another one of its own (see "Working
+alone on a copy"). After a reboot or a crash, `aisb-workspace` starts it again at the same
+address, with the same terminal session; the lab's Python starts afresh.
+
+```bash
+aisb-workspace list          # this checkout's Workspaces: address, open lab, running or not
+aisb-workspace stop          # stop it: the lab is saved, Python stops, the terminal session ends
+aisb-workspace stop alice    # the one started with --name alice
+```
+
+`--foreground` runs it in the terminal instead, until Ctrl+C, for development.
+
 Click the lab's title to open another. Workspace opens labs (files named `*_answers.py`)
 only from the git repository it started in: the lab's, or else the current folder's (the
 current folder itself outside a repository). One lab is open at a time; opening another
-saves the current one and stops its Python.
+saves the current one and stops its Python. A lab open in another Workspace of the checkout
+cannot be opened too: each would take the other's saves for outside changes. The top bar shows
+the checkout, and the name of a Workspace started with `--name`.
 
 From a checkout of this repository, use `uv run aisb-workspace …` after building the interface
 (`cd ui && npm install && npm run build`).
@@ -117,9 +138,10 @@ pauses saving until it is.
 ### The terminal
 
 **Terminal** in the top bar (or Ctrl+\`) opens a terminal at the bottom of the page, in the
-repository's folder. It is a tmux session (`workspace-<repository>`): closing the panel, or
-Workspace, leaves it running, and the next terminal opened shows it again; only **End session**
-ends it. Shell snippets in the instructions have **Run** (runs them in the terminal) and **Paste**
+repository's folder. It is a tmux session (`workspace-<repository>`, or
+`workspace-<repository>@<name>` for a Workspace started with `--name`): closing the panel leaves
+it running, and the next terminal opened shows it again; **End session** or
+`aisb-workspace stop` ends it. Shell snippets in the instructions have **Run** (runs them in the terminal) and **Paste**
 (puts them there to edit first, e.g. a placeholder) buttons. The terminal needs `tmux`.
 
 The assistant can read the terminal (what ran and what it printed), so you can ask it about an
@@ -161,9 +183,11 @@ screen to `<lab>_<name>_answers.py` next to it, and shows the command that opens
 second Workspace, with its own Python and assistant. Files the lab itself writes next to it
 (in Day 2, `prompts/` and `logs/`) are shared with the original.
 
-A Workspace started with `--name <name>` is one of its own in the same checkout: it has its own
-terminal session (`workspace-aisb@<name>`) and its own list of forwarded ports, so two of them do
-not paste into each other's shell or forward each other's servers.
+The command it shows is `aisb-workspace --name <name> <copy>`. A Workspace started with
+`--name <name>` is one of its own in the same checkout: its own address, terminal session
+(`workspace-aisb@<name>`) and list of forwarded ports, so two of them do not paste into each
+other's shell or forward each other's servers. Run the command again to find it later, and
+`aisb-workspace stop <name>` to stop it.
 
 ## The assistant
 

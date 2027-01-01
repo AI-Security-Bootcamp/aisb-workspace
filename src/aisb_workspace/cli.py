@@ -1,14 +1,27 @@
-"""The `aisb-workspace` command: open one lab file in the browser."""
+"""The `aisb-workspace` command.
+
+    aisb-workspace [lab]          start this checkout's Workspace in the background, or
+                                  say where it is running already
+    aisb-workspace --name <name>  the same, for a Workspace of its own in this checkout
+    aisb-workspace list           this checkout's Workspaces, running or not
+    aisb-workspace stop [name]    stop one, and end its terminal session
+
+Each Workspace is an instance: the checkout plus a name (see core/instance.py). It keeps
+its port, its terminal session and its forwarded ports from one start to the next.
+"""
 
 import argparse
 import logging
 import os
+import signal
 import socket
 import sys
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 
+from . import background
 from .assistant.agent import Assistant, AssistantSettings
 from .config import CONFIG_FILE, ConfigError, is_valid_port, load_config
 from .core.document import Notebook
@@ -16,29 +29,125 @@ from .core.files import LabFiles, repository_root
 from .core.instance import DEFAULT, check_name
 from .core.kernel import JupyterKernel
 from .core.ports import holder_of
-from .core.registry import FIRST_PORT, Registry, lab_open_elsewhere, starting_port
+from .core.registry import FIRST_PORT, Record, Registry, lab_open_elsewhere, running, starting_port
 from .core.session import LabSession
 from .core.static_help import StaticHelp
 from .core.telemetry import LOG_NAME, ErrorRecorder, EventLog, state_directory
-from .core.terminal import Terminal
+from .core.terminal import Terminal, session_name
 from .labfile import LabFileError, parse_lab
 from .server.access import LOOPBACK
 from .server.app import create_app
 from .server.workspace import OpenLab, Workspace, open_elsewhere_message
 
+# How long `aisb-workspace` waits for a Workspace it started to answer, and for one to stop.
+START_TIMEOUT = 60.0
+STOP_TIMEOUT = 60.0
+
 
 def main() -> None:
-    arguments = _parse_arguments()
-    if arguments.lab and not arguments.lab.is_file():
-        sys.exit(f"No such lab file: {arguments.lab}")
-    try:
-        config = load_config(Path.home() / CONFIG_FILE)
-    except ConfigError as error:
-        sys.exit(str(error))
+    command = sys.argv[1:2]
+    if command == ["list"]:
+        _list(_parse_list(sys.argv[2:]))
+    elif command == ["stop"]:
+        _stop(_parse_stop(sys.argv[2:]))
+    else:
+        arguments = _parse_arguments(sys.argv[1:])
+        if arguments.foreground:
+            _serve(arguments)
+        else:
+            _start(arguments)
 
+
+# ---- starting ----
+
+
+def _start(arguments: argparse.Namespace) -> None:
+    """Start the instance in the background and print its address; if it runs, just the address."""
+    config = _config()
+    root, instance = _root(arguments), arguments.name or DEFAULT
+    lab = _relative_lab(arguments.lab, root)
+    registry = Registry(state_directory())
+
+    record = registry.find(root, instance)
+    if record and (identity := running(record)):
+        # Never a second one, and never another lab: that would stop the partner's Python.
+        _print_running(record, identity, asked_for=lab, started=False)
+        return
+    if lab:
+        _check_lab(arguments.lab, lab, registry, root, instance)
+
+    record, identity = _start_server(
+        arguments, registry, root, instance, _fixed_port(arguments, config, instance)
+    )
+    _print_running(record, identity, asked_for=lab, started=True)
+
+
+def _start_server(
+    arguments: argparse.Namespace, registry: Registry, root: Path, instance: str, fixed: int | None
+) -> tuple[Record, dict[str, Any]]:
+    """Start the server in the background, and wait until it answers at its port."""
+    log = _log_file(root, instance)
+    for attempt in range(2):
+        port = _choose_port(registry, root, instance, fixed)
+        record = Record(str(root.resolve()), instance, port)
+        server = [sys.executable, "-m", "aisb_workspace.cli", *_server_options(arguments, port)]
+        if identity := background.wait_until_running(record, background.start(server, log), START_TIMEOUT):
+            return record, identity
+        # Another program (another checkout's Workspace starting at the same moment, say) took
+        # the port between the choice and the start: choose again, once.
+        if attempt == 0 and fixed is None and not _is_free(port):
+            continue
+        break
+    sys.exit(f"Workspace did not start. The end of its log ({log}):\n\n{background.tail(log)}")
+
+
+def _server_options(arguments: argparse.Namespace, port: int) -> list[str]:
+    """The command line of the server that `_start` runs in the background: the same choices."""
+    options = ["--foreground", "--port", str(port), "--model", arguments.model, "--effort", arguments.effort]
+    if arguments.lab:
+        options.append(str(arguments.lab.resolve()))
+    if arguments.name:
+        options += ["--name", arguments.name]
+    if arguments.python:
+        options += ["--python", arguments.python]
+    options += [
+        flag
+        for flag, on in (("--authoring", arguments.authoring), ("--no-assistant", arguments.no_assistant))
+        if on
+    ]
+    return options
+
+
+def _print_running(record: Record, identity: dict[str, Any], asked_for: str | None, started: bool) -> None:
+    which = f"Workspace “{record.name}”" if record.name else "Workspace"
+    open_lab = identity.get("lab")
+    print(f"\n  AISB {which}: {open_lab or 'no lab open yet'}")
+    if not started:
+        print(f"  Already running, since {identity.get('started_at')} (version {identity.get('version')}).")
+    if asked_for and asked_for != open_lab:
+        print(f"  {asked_for} is not the lab open in it: open another lab from the page (click its title).")
+    print(f"\n  Open  http://localhost:{record.port}/\n")
+    print("  On a remote machine, forward the port first (VS Code does this for you):")
+    print(f"    ssh -N -L {record.port}:localhost:{record.port} <host>\n")
+    stop = f"aisb-workspace stop {record.name}".rstrip()
+    print(
+        f"  It runs in the background: closing this terminal does not stop it. `{stop}` does.\n", flush=True
+    )
+
+
+# ---- the server itself ----
+
+
+def _serve(arguments: argparse.Namespace) -> None:
+    """Run the server in this process until it is stopped (Ctrl+C, or `aisb-workspace stop`)."""
+    config = _config()
     # Labs can be opened from the page too, but only from the repository Workspace starts in.
-    root = repository_root(arguments.lab.parent if arguments.lab else Path.cwd())
-    instance = arguments.name or DEFAULT
+    root, instance = _root(arguments), arguments.name or DEFAULT
+    registry = Registry(state_directory())
+    if (record := registry.find(root, instance)) and (identity := running(record)):
+        sys.exit(
+            f"This Workspace runs already, at http://localhost:{record.port}/ (pid {identity.get('pid')})."
+        )
     # The participant's terminal: the page shows it, and the assistant can read it.
     terminal = Terminal(root, instance)
 
@@ -53,30 +162,20 @@ def main() -> None:
             assistant = Assistant(session, settings, terminal)
         return OpenLab(session, assistant)
 
-    registry = Registry(state_directory())
-
     def open_elsewhere(lab: str) -> tuple[str, int] | None:
         return lab_open_elsewhere(registry, root, instance, lab)
 
     initial = None
     if arguments.lab:
-        relative = arguments.lab.resolve().relative_to(root).as_posix()
-        if elsewhere := open_elsewhere(relative):
-            sys.exit(open_elsewhere_message(relative, *elsewhere))
-        try:
-            initial = open_lab(arguments.lab.resolve())
-        except LabFileError as error:
-            sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
-    # The config file's port is the default instance's; a named one has a port of its own.
-    fixed = arguments.port or (config.port if instance == DEFAULT else None)
-    port = _choose_port(registry, root, instance, fixed)
+        _check_lab(arguments.lab, _relative_lab(arguments.lab, root) or "", registry, root, instance)
+        initial = open_lab(arguments.lab.resolve())
+    port = _choose_port(registry, root, instance, _fixed_port(arguments, config, instance))
     # Events for the instructors, unless the config file turns them off (see core/telemetry.py).
     events = EventLog(state_directory() / LOG_NAME, root, instance=instance) if config.telemetry else None
     workspace = Workspace(
         root,
         open_lab,
         initial,
-        fixed_port=fixed is not None,
         terminal=terminal,
         port=port,
         events=events,
@@ -99,6 +198,93 @@ def main() -> None:
         for name in ("aisb_workspace", "uvicorn.error"):
             logging.getLogger(name).addHandler(recorder)
     uvicorn.Server(server).run()
+
+
+# ---- list and stop ----
+
+
+def _list(arguments: argparse.Namespace) -> None:
+    root = repository_root(Path.cwd())
+    records = [r for r in Registry(state_directory()).records() if r.root == str(root.resolve())]
+    if not records:
+        print(f"No Workspace has run in {root} yet. `aisb-workspace` starts one.")
+        return
+    rows = [("NAME", "ADDRESS", "STATE", "LAB", "STARTED", "VERSION", "TABS")]
+    for record in sorted(records, key=lambda r: r.name):
+        identity = running(record) or {}
+        rows.append(
+            (
+                record.name or "(main)",
+                f"http://localhost:{record.port}/",
+                "running" if identity else "stopped",
+                str(identity.get("lab") or "–"),
+                str(identity.get("started_at") or "–"),
+                str(identity.get("version") or "–"),
+                str(identity.get("tabs", "–")),
+            )
+        )
+    widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
+    for row in rows:
+        print("  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip())
+
+
+def _stop(arguments: argparse.Namespace) -> None:
+    """Stop the instance cleanly (the lab saved, Python and the assistant stopped), and end its terminal.
+
+    Its record stays, so its port stays reserved and it starts again at the same address.
+    """
+    root, instance = repository_root(Path.cwd()), arguments.name or DEFAULT
+    which = f"Workspace “{instance}”" if instance else "This checkout's Workspace"
+    record = Registry(state_directory()).find(root, instance)
+    if record and (identity := running(record)):
+        os.kill(int(identity["pid"]), signal.SIGTERM)  # the pid it gave just now, at its own port
+        if not background.wait_until_stopped(record, STOP_TIMEOUT):
+            sys.exit(f"{which} did not stop within {STOP_TIMEOUT:.0f} s (pid {identity['pid']}).")
+        print(f"{which} stopped; its lab is saved.")
+    else:
+        print(f"{which} was not running.")
+    Terminal(root, instance).end()
+
+
+# ---- shared ----
+
+
+def _config() -> Any:
+    try:
+        return load_config(Path.home() / CONFIG_FILE)
+    except ConfigError as error:
+        sys.exit(str(error))
+
+
+def _root(arguments: argparse.Namespace) -> Path:
+    if arguments.lab and not arguments.lab.is_file():
+        sys.exit(f"No such lab file: {arguments.lab}")
+    return repository_root(arguments.lab.parent if arguments.lab else Path.cwd())
+
+
+def _relative_lab(lab: Path | None, root: Path) -> str | None:
+    """The lab's path in the checkout, as the page and other instances name it."""
+    return lab.resolve().relative_to(root.resolve()).as_posix() if lab else None
+
+
+def _check_lab(lab: Path, relative: str, registry: Registry, root: Path, instance: str) -> None:
+    """Stop here, with the reason, if the lab cannot be opened in this instance."""
+    if elsewhere := lab_open_elsewhere(registry, root, instance, relative):
+        sys.exit(open_elsewhere_message(relative, *elsewhere))
+    try:
+        parse_lab(lab.read_text(encoding="utf-8"))
+    except LabFileError as error:
+        sys.exit(f"{lab} is not a valid lab file: {error}")
+
+
+def _fixed_port(arguments: argparse.Namespace, config: Any, instance: str) -> int | None:
+    # The config file's port is the default instance's; a named one has a port of its own.
+    return arguments.port or (config.port if instance == DEFAULT else None)
+
+
+def _log_file(root: Path, instance: str) -> Path:
+    """Where a Workspace running in the background writes its output: in the state folder."""
+    return state_directory() / "logs" / f"{session_name(root, instance)}.log"
 
 
 def _open_session(files: LabFiles, python_override: str | None, authoring: bool) -> LabSession:
@@ -157,7 +343,7 @@ def _is_free(port: int) -> bool:
         return True
 
 
-def _parse_arguments() -> argparse.Namespace:
+def _parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="aisb-workspace", description="Work through an AI Security Bootcamp lab in the browser."
     )
@@ -199,7 +385,30 @@ def _parse_arguments() -> argparse.Namespace:
         help=f"how hard the assistant thinks (default: {defaults.effort})",
     )
     parser.add_argument("--no-assistant", action="store_true", help="run without the built-in assistant")
-    return parser.parse_args()
+    parser.add_argument(
+        "--foreground",
+        action="store_true",
+        help="run in this terminal until Ctrl+C, instead of in the background (for development)",
+    )
+    return parser.parse_args(argv)
+
+
+def _parse_list(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="aisb-workspace list", description="List this checkout's Workspaces, running or not."
+    )
+    return parser.parse_args(argv)
+
+
+def _parse_stop(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="aisb-workspace stop",
+        description="Stop one of this checkout's Workspaces (its lab is saved) and end its terminal session.",
+    )
+    parser.add_argument(
+        "name", nargs="?", type=_name_argument, help="its name (default: the checkout's main one)"
+    )
+    return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
