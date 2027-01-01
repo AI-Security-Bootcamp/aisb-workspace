@@ -13,7 +13,7 @@ import asyncio
 import json
 import os
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from claude_agent_sdk import (
@@ -71,11 +71,13 @@ REOPENED = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass
 class AssistantSettings:
-    # "opus" lets Claude Code pick its current Opus model, and lets a host map
-    # the name to its provider's model id (ANTHROPIC_DEFAULT_OPUS_MODEL).
-    model: str = "opus"
+    """The model that answers, chosen at the start or in the chat panel. All labs share it."""
+
+    # One version, so that the default is the same with a Claude login and through a gateway such
+    # as OpenRouter; "opus" would mean something different in each.
+    model: str = "claude-opus-5-5"
     effort: str = "medium"
 
 
@@ -103,7 +105,12 @@ class Assistant:
 
     def snapshot(self) -> dict[str, Any]:
         """What a newly connected browser needs to draw the chat panel."""
-        return {"chat": self._transcript.items, "running": self.running, "model": self._settings.model}
+        return {"chat": self._transcript.items, **self._state()}
+
+    def configure(self, model: str, effort: str) -> None:
+        """Choose the model and its effort, from the next message on."""
+        self._settings.model, self._settings.effort = model, effort
+        self._broadcast_state()
 
     async def merge_lab_update(self) -> None:
         """Have the update of the handed-out lab merged into the participant's copy (see merge_update.py)."""
@@ -157,29 +164,41 @@ class Assistant:
     # ---- the conversation ----
 
     async def _converse(self) -> None:
-        """Own the Claude Code subprocess for the life of the conversation.
+        """Answer the participant's messages for the life of the conversation.
 
         One task connects, sends prompts, reads replies and disconnects: the
         SDK expects all of that to happen in a single task.
         """
         self._remember_chat()  # even if Workspace is stopped mid-turn, the conversation can be resumed
         try:
-            async with ClaudeSDKClient(self._options()) as client:
-                self._client = client
-                while (prompt := await self._prompts.get()) is not None:
-                    self._relay.begin_turn()
-                    await client.query(prompt)
-                    async for message in client.receive_response():
-                        self._relay.handle(message)
-                    self._remember_chat()
-                    if self._prompts.empty():
-                        self._set_running(False)
+            prompt = await self._prompts.get()
+            while prompt is not None:
+                prompt = await self._answer(prompt)
         except Exception as error:  # show SDK and CLI failures where the participant is looking
             self._relay.abandon_turn()
             self._transcript.add(kind="error", text=_explain(error))
         finally:
             self._client = None
             self._set_running(False)
+
+    async def _answer(self, prompt: str | None) -> str | None:
+        """Answer messages with one Claude Code subprocess, until another model or effort is chosen.
+
+        Returns the message that waits for the next one, which resumes the conversation; None at the end.
+        """
+        settings = replace(self._settings)
+        async with ClaudeSDKClient(self._options()) as client:
+            self._client = client
+            while prompt is not None and self._settings == settings:
+                self._relay.begin_turn()
+                await client.query(prompt)
+                async for message in client.receive_response():
+                    self._relay.handle(message)
+                self._remember_chat()
+                if self._prompts.empty():
+                    self._set_running(False)
+                prompt = await self._prompts.get()
+        return prompt
 
     def _can_resume(self) -> bool:
         """Whether Claude Code still has this conversation (it deletes old ones after a while)."""
@@ -268,7 +287,13 @@ class Assistant:
     def _set_running(self, running: bool) -> None:
         if running != self.running:
             self.running = running
-            self._session.broadcast({"type": "assistant_state", "running": running})
+            self._broadcast_state()
+
+    def _state(self) -> dict[str, Any]:
+        return {"running": self.running, "model": self._settings.model, "effort": self._settings.effort}
+
+    def _broadcast_state(self) -> None:
+        self._session.broadcast({"type": "assistant_state", **self._state()})
 
 
 def _sdk_tool(spec: ToolSpec) -> Any:

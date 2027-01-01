@@ -23,6 +23,7 @@ import uvicorn
 
 from . import background
 from .assistant.agent import Assistant, AssistantSettings
+from .assistant.models import EFFORTS
 from .config import CONFIG_FILE, ConfigError, is_valid_port, load_config
 from .core.answers import NotWorkspaceAnswers, prepare_work_file, work_file
 from .core.document import Notebook
@@ -153,6 +154,8 @@ def _serve(arguments: argparse.Namespace) -> None:
     # The participant's terminal: the page shows it, and the assistant can read it.
     terminal = Terminal(root, instance)
 
+    settings = AssistantSettings(model=arguments.model, effort=arguments.effort)
+
     def open_lab(lab_path: Path) -> OpenLab:
         files = LabFiles(lab_path)
         # Like --port, a Python chosen on the command line wins over the config file.
@@ -160,7 +163,6 @@ def _serve(arguments: argparse.Namespace) -> None:
         session = _open_session(files, python, arguments.authoring)
         assistant = None
         if not arguments.no_assistant:
-            settings = AssistantSettings(model=arguments.model, effort=arguments.effort)
             assistant = Assistant(session, settings, terminal)
         return OpenLab(session, assistant)
 
@@ -414,7 +416,7 @@ def _parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--effort",
         default=defaults.effort,
-        choices=["low", "medium", "high", "xhigh", "max"],
+        choices=EFFORTS,
         help=f"how hard the assistant thinks (default: {defaults.effort})",
     )
     parser.add_argument("--no-assistant", action="store_true", help="run without the built-in assistant")

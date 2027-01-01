@@ -9,7 +9,8 @@ import sys
 
 import pytest
 
-from aisb_workspace.assistant.agent import Assistant
+from aisb_workspace.assistant.agent import Assistant, AssistantSettings
+from aisb_workspace.assistant.models import available_models
 from aisb_workspace.core.files import LabFiles
 from aisb_workspace.core.kernel import JupyterKernel
 from aisb_workspace.core.session import LabSession
@@ -62,16 +63,17 @@ async def test_the_assistant_explains_first_and_edits_only_when_asked(tmp_path):
         await session.close()
 
 
-async def test_the_assistant_remembers_the_conversation_after_a_restart(tmp_path):
+async def test_the_assistant_remembers_the_conversation_after_a_restart_and_with_another_model(tmp_path):
     path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
 
-    async def ask(text: str) -> list[dict]:
+    async def ask(text: str, model: str) -> list[dict]:
         """Open the lab, ask, and close it again, as a Workspace started anew each time would."""
         files = LabFiles(path)
         session = LabSession.open(files, JupyterKernel(sys.executable, cwd=files.folder))
         await session.start()
         assistant = Assistant(session)
+        assistant.configure(model, "low")
         try:
             await _turn(session, assistant, text, focused="c02")
             return assistant.snapshot()["chat"]
@@ -79,11 +81,34 @@ async def test_the_assistant_remembers_the_conversation_after_a_restart(tmp_path
             await assistant.close()
             await session.close()
 
-    await ask("My favourite word is 'walnut'. Just say OK, without looking at the lab.")
-    chat = await ask("What is my favourite word? Answer without looking at the lab.")
+    await ask("My favourite word is 'walnut'. Just say OK, without looking at the lab.", "haiku")
+    chat = await ask("What is my favourite word? Answer without looking at the lab.", "sonnet")
 
     assert not [item for item in chat if item["kind"] in ("error", "notice")], chat
     assert "walnut" in [item for item in chat if item["kind"] == "assistant"][-1]["text"].lower()
+
+
+async def test_the_model_can_be_changed_during_the_conversation(tmp_path):
+    path = tmp_path / "day1_workspace.py"
+    path.write_text(LAB)
+    session = LabSession.open(LabFiles(path), JupyterKernel(sys.executable, cwd=tmp_path))
+    assistant = Assistant(session)
+    assistant.configure("haiku", "low")
+    try:
+        await _turn(session, assistant, "My favourite word is 'walnut'. Just say OK.", focused="c02")
+        assistant.configure("sonnet", "medium")
+        await _turn(session, assistant, "What is my favourite word? Just say it.", focused="c02")
+        chat = assistant.snapshot()["chat"]
+        assert not [item for item in chat if item["kind"] == "error"], chat
+        assert "walnut" in [item for item in chat if item["kind"] == "assistant"][-1]["text"].lower()
+    finally:
+        await assistant.close()
+        await session.close()
+
+
+async def test_the_models_on_offer_include_the_default():
+    models = await available_models()
+    assert [model for model in models if AssistantSettings().model in model.as_json()["aliases"]]
 
 
 async def _turn(session: LabSession, assistant: Assistant, text: str, focused: str) -> None:

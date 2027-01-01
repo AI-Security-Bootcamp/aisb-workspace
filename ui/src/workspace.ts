@@ -12,9 +12,11 @@ import { EditSync, type EditTarget } from "./editSync";
 import { relayedAddressesWork } from "./ports/check";
 import { toCharacterOffset, toUnitOffset } from "./editor/offsets";
 import type {
+  AssistantModel,
   CellType,
   CompletionReply,
   CopiedLab,
+  Effort,
   FieldValue,
   FileContent,
   FileUnchanged,
@@ -56,6 +58,7 @@ export class Workspace {
   private connectionNumber = 0;
   /** Whether this browser opens relayed port addresses is asked once, when first connected. */
   private relayChecked = false;
+  private models: Promise<AssistantModel[]> | null = null;
 
   /** The comms of the kernel's widgets (ipywidgets); the widget library itself loads when one appears. */
   private readonly comms: CommHub;
@@ -212,6 +215,19 @@ export class Workspace {
   /** Stop the assistant's current turn. */
   interruptAssistant(): void {
     void this.perform("assistant_interrupt", {});
+  }
+
+  /** The models the assistant can use; empty if they could not be looked up. Once found, they are kept. */
+  async assistantModels(): Promise<AssistantModel[]> {
+    this.models ??= this.perform("assistant_models", {}).then((reply) => reply?.models ?? []);
+    const models = await this.models;
+    if (models.length === 0) this.models = null;
+    return models;
+  }
+
+  /** Choose the assistant's model and effort, from the next message on. */
+  configureAssistant(model: string, effort: Effort): void {
+    void this.perform("assistant_configure", { model, effort });
   }
 
   /** Forget the conversation with the assistant. */
