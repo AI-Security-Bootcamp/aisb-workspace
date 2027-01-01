@@ -104,6 +104,8 @@ class Workspace:
         self._open_elsewhere = open_elsewhere
         # Content authors open the handed-out labs themselves, not a participant's copy.
         self._authoring = authoring
+        # The interface this server has, by its script's name ("" if it is not built; see app.py).
+        self.interface = ""
         self._started_at = datetime.now(UTC).isoformat(timespec="seconds")
         self._port = port
         # The event log for the instructors; NoLog when recording is off (see core/telemetry.py).
@@ -206,7 +208,7 @@ class Workspace:
         (through an old port forward, say) sees it at a glance."""
         home = Path.home().resolve()
         checkout = f"~/{self.root.relative_to(home)}" if self.root.is_relative_to(home) else str(self.root)
-        return {"checkout": checkout, "name": self.instance}
+        return {"checkout": checkout, "name": self.instance, "interface": self.interface}
 
     def identity(self) -> dict[str, Any]:
         """What this instance says it is when asked at its port (see core/registry.py)."""

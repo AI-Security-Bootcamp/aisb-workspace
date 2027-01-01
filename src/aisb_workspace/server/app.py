@@ -10,6 +10,7 @@ messages.
 import asyncio
 import itertools
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -178,6 +179,9 @@ def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
     app.mount("/files", workspace.serve_file, name="files")
 
     if (static_dir / "index.html").is_file():
+        # Its name changes with every build, so a page left open across an update can tell.
+        script = re.search(r'src="\./assets/([^"]+\.js)"', (static_dir / "index.html").read_text())
+        workspace.interface = script.group(1) if script else ""
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")
     else:
 

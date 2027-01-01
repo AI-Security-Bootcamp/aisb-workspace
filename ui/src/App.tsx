@@ -5,7 +5,14 @@ import { lazy, Suspense, type SyntheticEvent, useCallback, useEffect, useMemo, u
 import { ChatActions } from "./assistant/ChatActions";
 import { ChatPanel } from "./assistant/ChatPanel";
 import { Notebook } from "./components/Notebook";
-import { ConnectionRefused, KernelFailure, NoticeToast, ReconnectingBanner, SaveFailure } from "./components/Notices";
+import {
+  ConnectionRefused,
+  KernelFailure,
+  NoticeToast,
+  OutdatedBanner,
+  ReconnectingBanner,
+  SaveFailure,
+} from "./components/Notices";
 import { TopBar } from "./components/TopBar";
 import {
   type AskAssistant,
@@ -25,6 +32,7 @@ import { LabPicker } from "./labs/LabPicker";
 import { LabUpdated } from "./labs/LabUpdated";
 import { NameDialog, wasAskedForName } from "./people/NameDialog";
 import { useFile } from "./files/useFile";
+import { isOutdated } from "./outdated";
 import { Icon } from "./ui/Icon";
 import { SidePanel, type SidePanelTab } from "./ui/SidePanel";
 import { useStoredFlag } from "./ui/useStoredFlag";
@@ -194,9 +202,11 @@ export function App() {
     );
   }
 
+  const outdated = isOutdated(state.instance?.interface);
   if (!state.labOpen) {
     return (
       <>
+        {outdated && <OutdatedBanner />}
         <LabPicker instance={state.instance} />
         <NoticeToast state={state} />
       </>
@@ -282,6 +292,7 @@ export function App() {
                 onToggleTerminal={() => setTerminalOpen(!terminalOpen)}
               />
               {state.connection !== "open" && <ReconnectingBanner />}
+              {outdated && <OutdatedBanner />}
               {state.saveProblem && <SaveFailure message={state.saveProblem} />}
               {state.kernel.status === "failed" && <KernelFailure kernel={state.kernel} />}
               {state.labUpdate && (
