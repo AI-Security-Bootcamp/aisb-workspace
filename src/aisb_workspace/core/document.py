@@ -53,6 +53,11 @@ class Cell:
     # When that run started, as seconds since the epoch (the interface shows how long it has been).
     run_started_at: float | None = None
 
+    # ---- progress, for the marks in the outline; a restart of the kernel does not change it ----
+    has_run: bool = False
+    # The source that last ran without an error. An exercise run as it was handed out does not count.
+    worked_source: str | None = None
+
     @property
     def exercise(self) -> str | None:
         """The exercise this cell is the answer to, if any."""
@@ -73,7 +78,7 @@ class Cell:
         self.review_baseline, self.review_by, self.review_added = None, None, False
 
     def forget_run(self) -> None:
-        """Drop everything a run left behind (used when the kernel restarts)."""
+        """Drop what a run left behind (used when the kernel restarts), except the progress."""
         self.status, self.outputs, self.execution_count = "idle", [], None
         self.outputs_are_old, self.old_outputs_source = False, None
         self.executed_source, self.run_ok, self.run_sequence, self.run_by = None, None, None, None
@@ -102,6 +107,8 @@ class Cell:
             "run_ok": self.run_ok,
             "run_by": self.run_by,
             "run_started_at": self.run_started_at,
+            "has_run": self.has_run,
+            "worked_source": self.worked_source,
         }
 
 

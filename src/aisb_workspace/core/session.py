@@ -143,6 +143,7 @@ class LabSession:
             self.kernel_state,
             self.broadcast,
             on_finished=self._remember_outputs_soon.trigger,
+            is_as_handed_out=lambda cell: cell.executed_source == self._originals().get(cell.exercise or ""),
             output_delay=delays.output,
         )
         kernel.on_death = self._kernel_died
@@ -205,6 +206,7 @@ class LabSession:
             await self.settle()
             self._keep_unsaved()
             self._remember_reviews()
+            self._remember_outputs()  # also for cells edited since the last run
             self.editor.close()
         finally:
             # The kernel must not outlive its lab, whatever failed above: it may hold a model in
@@ -618,22 +620,33 @@ class LabSession:
         name = self.files.display_path(self.files.resolve(path))
         return {"name": name, "text": self.files.read_text(path), "stamp": stamp}
 
-    # ---- outputs across restarts of Workspace ----
+    # ---- outputs and progress across restarts of Workspace ----
 
     def _remember_outputs(self) -> None:
-        """Save the outputs, so they are still there when Workspace is started again."""
+        """Save the outputs and the progress, so they are still there when Workspace is started again."""
         remembered = [
             {"source": _source_of_outputs(cell), "outputs": cell.outputs}
             for cell in self.notebook.cells
             if cell.outputs
         ]
+        ran = [cell for cell in self.notebook.code_cells() if cell.has_run]
+        progress = {
+            "run": [stored_source("code", cell.source) for cell in ran],
+            "worked": [stored_source("code", cell.worked_source) for cell in ran if cell.worked_source],
+        }
         try:
             self.files.write_state("outputs", remembered)
+            self.files.write_state("progress", progress)
         except OSError:  # a full disk, say: the outputs are still on screen, just not kept
             log.exception("The outputs could not be kept")
 
     def _restore_outputs(self) -> None:
-        """Show the outputs of an earlier run for cells that have not changed since."""
+        """Show the outputs and the progress of an earlier run for cells that have not changed since."""
+        progress = self.files.read_state("progress")
+        if isinstance(progress, dict):
+            for cell in self.notebook.code_cells():
+                cell.has_run = cell.source in progress.get("run", [])
+                cell.worked_source = cell.source if cell.source in progress.get("worked", []) else None
         try:
             remembered = [
                 (entry["source"], entry["outputs"]) for entry in self.files.read_state("outputs") or []
