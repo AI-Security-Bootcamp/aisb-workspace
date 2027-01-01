@@ -106,7 +106,28 @@ async def test_the_model_can_be_changed_during_the_conversation(tmp_path):
         await session.close()
 
 
-async def test_subagents_finish_within_the_turn_and_know_the_boundaries(tmp_path):
+async def test_a_background_task_reports_by_itself_and_does_not_answer_the_next_message(tmp_path):
+    path = tmp_path / "day1_workspace.py"
+    path.write_text(LAB)
+    session = LabSession.open(LabFiles(path), JupyterKernel(sys.executable, cwd=tmp_path))
+    assistant = Assistant(session)
+    assistant.configure("sonnet", "low")
+    request = "Run `sleep 6; echo finished` with run_in_background. Say 'started' at once, without waiting."
+    try:
+        await _turn(session, assistant, request, focused="c02")
+        assert assistant.snapshot()["background_tasks"] == 1
+        async with asyncio.timeout(40):
+            while len([item for item in assistant.snapshot()["chat"] if item["kind"] == "turn_end"]) < 2:
+                await asyncio.sleep(0.2)
+        assert assistant.snapshot()["background_tasks"] == 0
+        await _turn(session, assistant, "What is 20 + 22? Just the number.", focused="c02")
+        assert "42" in assistant.snapshot()["chat"][-2]["text"]
+    finally:
+        await assistant.close()
+        await session.close()
+
+
+async def test_subagents_know_the_boundaries(tmp_path):
     path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     session = LabSession.open(LabFiles(path), JupyterKernel(sys.executable, cwd=tmp_path))

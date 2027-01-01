@@ -19,6 +19,9 @@ from typing import Any
 from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    CLIConnectionError,
+    ResultMessage,
+    SystemMessage,
     create_sdk_mcp_server,
     get_session_info,
     tool,
@@ -33,9 +36,11 @@ from .transcript import Relay, Transcript
 
 MCP_SERVER = "notebook"
 TOOL_PREFIX = f"mcp__{MCP_SERVER}__"
-# Claude Code's own tools the assistant has, besides the notebook tools: files, shell, web and
-# subagents (Agent), which have the same tools.
-BUILT_IN_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebFetch", "WebSearch", "Agent"]
+# Claude Code's own tools the assistant has, besides the notebook tools: files, shell, web,
+# subagents (Agent), which have the same tools, and TaskStop for those it left in the background.
+BUILT_IN_TOOLS = [
+    "Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebFetch", "WebSearch", "Agent", "TaskStop",
+]  # fmt: skip
 
 # What auto mode's classifier is told on top of its built-in rules ("$defaults"):
 # what this machine is for, and the one boundary it must hold even when the
@@ -68,7 +73,8 @@ MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 
 REOPENED = (
     "The lab was closed and opened again since your last turn: its Python started afresh, and cells "
-    "may have changed. Read them again before you rely on them."
+    "may have changed. Read them again before you rely on them. Tasks you left in the background "
+    "were stopped."
 )
 
 
@@ -102,6 +108,11 @@ class Assistant:
         self._prompts: asyncio.Queue[str | None] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
         self._client: ClaudeSDKClient | None = None
+        # Set while Claude Code works on nothing: a new message can be sent.
+        self._idle = asyncio.Event()
+        # Commands and subagents that go on after the reply. Claude Code starts a turn of its own
+        # when one of them finishes.
+        self._background_tasks = 0
         self.running = False
 
     def snapshot(self) -> dict[str, Any]:
@@ -176,11 +187,14 @@ class Assistant:
             while prompt is not None:
                 prompt = await self._answer(prompt)
         except Exception as error:  # show SDK and CLI failures where the participant is looking
+            if isinstance(error, ExceptionGroup):  # from the task group in _answer
+                error = error.exceptions[0]
             self._relay.abandon_turn()
             self._transcript.add(kind="error", text=_explain(error))
         finally:
-            self._client = None
+            self._client, self._background_tasks = None, 0
             self._set_running(False)
+            self._broadcast_state()
 
     async def _answer(self, prompt: str | None) -> str | None:
         """Answer messages with one Claude Code subprocess, until another model or effort is chosen.
@@ -188,18 +202,38 @@ class Assistant:
         Returns the message that waits for the next one, which resumes the conversation; None at the end.
         """
         settings = replace(self._settings)
-        async with ClaudeSDKClient(self._options()) as client:
+        async with ClaudeSDKClient(self._options()) as client, asyncio.TaskGroup() as tasks:
             self._client = client
-            while prompt is not None and self._settings == settings:
-                self._relay.begin_turn()
+            self._idle.set()
+            listening = tasks.create_task(self._listen(client))
+            # Another subprocess would end the background tasks, so the choice waits for them.
+            while prompt is not None and (self._settings == settings or self._background_tasks):
+                await self._idle.wait()  # for a turn that Claude Code started itself
+                self._idle.clear()
+                self._set_running(True)
                 await client.query(prompt)
-                async for message in client.receive_response():
-                    self._relay.handle(message)
+                await self._idle.wait()
+                prompt = await self._prompts.get()
+            listening.cancel()
+            self._client = None
+        return prompt
+
+    async def _listen(self, client: ClaudeSDKClient) -> None:
+        """Show what Claude Code does: its replies, and the turns it starts when a background task ends."""
+        async for message in client.receive_messages():
+            self._relay.handle(message)
+            if isinstance(message, ResultMessage):
                 self._remember_chat()
+                self._idle.set()
                 if self._prompts.empty():
                     self._set_running(False)
-                prompt = await self._prompts.get()
-        return prompt
+            elif isinstance(message, SystemMessage) and message.subtype == "init":  # a turn starts
+                self._idle.clear()
+                self._set_running(True)
+            elif isinstance(message, SystemMessage) and message.subtype == "background_tasks_changed":
+                self._background_tasks = len(message.data["tasks"])
+                self._broadcast_state()
+        raise CLIConnectionError("Claude Code ended")
 
     def _can_resume(self) -> bool:
         """Whether Claude Code still has this conversation (it deletes old ones after a while)."""
@@ -229,9 +263,6 @@ class Assistant:
             setting_sources=[],
             include_partial_messages=True,
             extra_args={"append-subagent-system-prompt": SUBAGENT_INSTRUCTIONS},
-            # Subagents and commands finish within the turn: what one in the background reported
-            # after it would be taken for the answer to the next message.
-            env={"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
             cwd=str(self._session.files.folder),
             resume=self._conversation if resume else None,
             session_id=None if resume else self._conversation,
@@ -295,7 +326,12 @@ class Assistant:
             self._broadcast_state()
 
     def _state(self) -> dict[str, Any]:
-        return {"running": self.running, "model": self._settings.model, "effort": self._settings.effort}
+        return {
+            "running": self.running,
+            "background_tasks": self._background_tasks,
+            "model": self._settings.model,
+            "effort": self._settings.effort,
+        }
 
     def _broadcast_state(self) -> None:
         self._session.broadcast({"type": "assistant_state", **self._state()})

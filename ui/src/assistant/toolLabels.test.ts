@@ -52,6 +52,7 @@ describe("Claude Code's own tools", () => {
       "Read day2_utils/monitoring.py",
     ],
     [call("Bash", { command: "git status\ngit diff" }), "Ran a shell command: git status"],
+    [call("TaskStop", { task_id: "b1" }), "Stopped a background task"],
     [call("WebSearch", { query: "ROC curve" }), "Searched the web for “ROC curve”"],
     [call("WebFetch", { url: "https://www.example.com/docs/roc/" }), "Fetched example.com/docs/roc"],
     [call("Grep", { pattern: "def roc_curve" }), "Searched files for “def roc_curve”"],

@@ -91,6 +91,8 @@ function iconAndLabel(item: ToolChatItem): Pick<ToolDescription, "icon" | "label
       const verb = running ? "Running a shell command" : "Ran a shell command";
       return { icon: "terminal", label: command ? [`${verb}: `, { code: command }] : [verb] };
     }
+    case "TaskStop":
+      return { icon: "stop", label: [running ? "Stopping a background task" : "Stopped a background task"] };
     case "WebSearch":
       return {
         icon: "globe",

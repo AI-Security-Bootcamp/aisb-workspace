@@ -16,6 +16,8 @@ export function ModelMenu({ assistant }: { assistant: AssistantSnapshot }) {
 
   const { model: chosen, effort } = assistant;
   const current = findModel(models ?? [], chosen);
+  // Changing either would stop them.
+  const fixed = assistant.background_tasks > 0;
   return (
     <Popover
       className="menu model-menu"
@@ -45,6 +47,7 @@ export function ModelMenu({ assistant }: { assistant: AssistantSnapshot }) {
                   type="button"
                   aria-label={model.name}
                   aria-pressed={model === current}
+                  disabled={fixed}
                   onClick={() => workspace.configureAssistant(model.id, effortFor(model, effort))}
                 >
                   {model.version}
@@ -59,14 +62,16 @@ export function ModelMenu({ assistant }: { assistant: AssistantSnapshot }) {
                 key={level}
                 type="button"
                 aria-pressed={level === effort}
-                disabled={current !== undefined && !current.efforts.includes(level)}
+                disabled={fixed || (current !== undefined && !current.efforts.includes(level))}
                 onClick={() => workspace.configureAssistant(chosen, level)}
               >
                 {label}
               </button>
             ))}
           </div>
-          <p className="menu-note">Applies from the next message.</p>
+          <p className="menu-note">
+            {fixed ? "Can be changed once the background tasks have finished." : "Applies from the next message."}
+          </p>
         </>
       )}
     </Popover>
