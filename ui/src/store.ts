@@ -123,6 +123,8 @@ export interface WorkspaceState {
   savedContent: SavedContent;
   /** Why the lab is not being saved, in the server's words; "" while saving works. */
   saveProblem: string;
+  /** The Python environment the lab's code runs in, as the server names it; "" if none. */
+  environment: string;
   /** Everyone connected to this Workspace, this tab included. */
   people: Person[];
   /** The ports Workspace forwards to the browser; null until the server has said. */
@@ -170,6 +172,7 @@ export const initialState: WorkspaceState = {
   notice: null,
   savedContent: [],
   saveProblem: "",
+  environment: "",
   people: [],
   ports: null,
   instance: null,
@@ -598,6 +601,7 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
     canRedo: snapshot.can_redo,
     input: snapshot.input_request && inputRequest(snapshot.input_request),
     saveProblem: snapshot.save_problem ?? "",
+    environment: snapshot.environment ?? "",
     notice: withoutUndoOffer(notice),
     nextOutputKey,
   };

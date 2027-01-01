@@ -3,6 +3,7 @@
 import asyncio
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,24 @@ async def shows(terminal: Terminal, text: str, timeout: float = 5) -> str:
         while text not in (shown := terminal.capture(200)):
             await asyncio.sleep(0.05)
     return shown
+
+
+async def test_a_new_session_starts_in_the_labs_python_environment(terminal, tmp_path):
+    environment = tmp_path / "venv-day2"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(environment)], check=True)
+    terminal.ensure(environment)
+    terminal.paste('echo "python=$(command -v python)"', execute=True)
+
+    shown = await shows(terminal, f"python={environment}/bin/python")
+    # The activation is run out of sight: the screen is cleared after it.
+    assert "activate" not in shown
+    assert terminal.environment() == environment
+    # A session that runs keeps its environment, whatever a lab opened later runs in.
+    terminal.ensure(None)
+    assert terminal.environment() == environment
+    terminal.end()
+    terminal.ensure(None)
+    assert terminal.environment() is None
 
 
 async def test_code_run_in_the_terminal_is_executed_in_the_repository(terminal):
@@ -179,7 +198,8 @@ def test_the_page_runs_code_and_watches_it_in_the_terminal(terminal):
         ) as client,
         client.websocket_connect("ws://localhost:8765/terminal?cols=100&rows=30") as panel,
     ):
-        assert panel.receive_json() == {"type": "ready", "session": terminal.session}
+        # No lab is open, so the session started in no Python environment of Workspace's choosing.
+        assert panel.receive_json() == {"type": "ready", "session": terminal.session, "environment": ""}
         with client.websocket_connect("ws://localhost:8765/ws") as page:
             page.send_json({"op": "terminal_run", "code": "echo from-the-page-$((5 * 5))", "req": 1})
             while page.receive_json()["type"] != "reply":

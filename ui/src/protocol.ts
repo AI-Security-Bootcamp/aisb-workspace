@@ -158,6 +158,8 @@ export interface NotebookSnapshot {
   input_request: InputRequestEvent | null;
   /** Why the lab is not being saved, in words for the participant; "" while saving works. */
   save_problem: string;
+  /** The virtual environment the lab's code runs in (relative to the repository when inside it); "" if none. */
+  environment?: string;
 }
 
 // ---- the assistant's chat ----

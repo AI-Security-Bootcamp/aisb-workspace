@@ -25,7 +25,7 @@ from . import background
 from .assistant.agent import Assistant, AssistantSettings
 from .config import CONFIG_FILE, ConfigError, is_valid_port, load_config
 from .core.document import Notebook
-from .core.files import LabFiles, repository_root
+from .core.files import LabFiles, repository_root, virtual_environment
 from .core.instance import DEFAULT, check_name
 from .core.kernel import JupyterKernel
 from .core.ports import holder_of
@@ -308,7 +308,14 @@ def _open_session(files: LabFiles, python_override: str | None, authoring: bool)
     kernel = JupyterKernel(python, cwd=files.folder, startup_code=f"__file__ = {str(files.lab_path)!r}")
     # Answers from the code, in the same environment, while the kernel cannot answer.
     static_help = StaticHelp(python, files.lab_path, files.root)
-    return LabSession(notebook, kernel, files, authoring=authoring, static_help=static_help)
+    return LabSession(
+        notebook,
+        kernel,
+        files,
+        authoring=authoring,
+        static_help=static_help,
+        environment=virtual_environment(python),
+    )
 
 
 def _choose_port(registry: Registry, root: Path, instance: str, fixed: int | None) -> int:

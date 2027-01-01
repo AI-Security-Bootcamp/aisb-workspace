@@ -233,6 +233,7 @@ export function App() {
                 <TerminalPanel
                   forwards={state.ports}
                   uses={terminalUses}
+                  labEnvironment={state.labOpen ? state.environment : null}
                   connection={state.connection}
                   relayWorks={state.relayedAddressesWork}
                   onClose={() => setTerminalOpen(false)}

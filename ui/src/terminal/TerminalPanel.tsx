@@ -20,7 +20,7 @@ import { IconButton } from "../ui/IconButton";
 /** What the server says about the session, besides its output. */
 type Status =
   | { kind: "connecting" }
-  | { kind: "ready"; session: string }
+  | { kind: "ready"; session: string; environment: string }
   | { kind: "ended" }
   | { kind: "disconnected" }
   | { kind: "unavailable"; message: string };
@@ -36,10 +36,19 @@ interface TerminalPanelProps {
   connection: ConnectionStatus;
   /** False in a browser that does not open relayed addresses (ports/check.ts): links then open as printed. */
   relayWorks: boolean;
+  /** The Python environment the open lab's code runs in ("" if none); null while no lab is open. */
+  labEnvironment: string | null;
   onClose(): void;
 }
 
-export default function TerminalPanel({ forwards, uses, connection, relayWorks, onClose }: TerminalPanelProps) {
+export default function TerminalPanel({
+  forwards,
+  uses,
+  connection,
+  relayWorks,
+  labEnvironment,
+  onClose,
+}: TerminalPanelProps) {
   const workspace = useWorkspace();
   // Read when a link is clicked, which is long after the terminal was set up.
   const forwarded = useRef(forwards);
@@ -54,6 +63,7 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
   const [attempt, setAttempt] = useState(0);
   const [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT_KEY)) || 260);
   const [confirmingEnd, setConfirmingEnd] = useState(false);
+  const [confirmingRestart, setConfirmingRestart] = useState(false);
 
   useEffect(() => {
     const terminal = new Terminal({
@@ -102,8 +112,14 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
         terminal.write(new Uint8Array(message.data));
         return;
       }
-      const event = JSON.parse(message.data as string) as { type: string; session?: string; message?: string };
-      if (event.type === "ready") setStatus({ kind: "ready", session: event.session ?? "" });
+      const event = JSON.parse(message.data as string) as {
+        type: string;
+        session?: string;
+        environment?: string;
+        message?: string;
+      };
+      if (event.type === "ready")
+        setStatus({ kind: "ready", session: event.session ?? "", environment: event.environment ?? "" });
       if (event.type === "unavailable") setStatus({ kind: "unavailable", message: event.message ?? "" });
       if (event.type === "ended") {
         ended = true;
@@ -168,6 +184,17 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
     else current.current?.focus();
   }, [uses, status.kind]);
 
+  // The session keeps the Python environment it started in; a lab opened since may run in another.
+  const otherEnvironment =
+    status.kind === "ready" && labEnvironment !== null && status.environment !== labEnvironment
+      ? { session: status.environment, lab: labEnvironment }
+      : null;
+  const restartInLabEnvironment = async () => {
+    setConfirmingRestart(false);
+    await workspace.endTerminal();
+    again(); // the new session starts in the open lab's environment
+  };
+
   // The terminal's own socket cannot tell that it stalled (see connection.ts); the page's
   // connection can. When that one was lost and is back, attach again on a fresh socket,
   // unless the participant ended the session.
@@ -192,6 +219,11 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
               tmux session {status.session}
             </span>
           )}
+          {status.kind === "ready" && status.environment && (
+            <span className="terminal-session" title="The Python environment this terminal session started in">
+              {status.environment}
+            </span>
+          )}
         </span>
         <span className="spacer" />
         {status.kind === "ready" && (
@@ -212,6 +244,17 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
           onClick={onClose}
         />
       </header>
+      {otherEnvironment && (
+        <div className="terminal-environment">
+          <span>
+            This lab&apos;s code runs <Where environment={otherEnvironment.lab} />, the terminal{" "}
+            <Where environment={otherEnvironment.session} />.
+          </span>
+          <button type="button" className="link" onClick={() => setConfirmingRestart(true)}>
+            {restartLabel(otherEnvironment)}
+          </button>
+        </div>
+      )}
       <div className="terminal-body">
         <div ref={host} className="terminal-host" />
         {status.kind !== "ready" && status.kind !== "connecting" && (
@@ -229,6 +272,16 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
           </div>
         )}
       </div>
+      {confirmingRestart && otherEnvironment && (
+        <ConfirmDialog
+          title={`${restartLabel(otherEnvironment)}?`}
+          confirmLabel="Start a new session"
+          onCancel={() => setConfirmingRestart(false)}
+          onConfirm={() => void restartInLabEnvironment()}
+        >
+          <p>This ends the current session: everything running in it stops, and its history is gone.</p>
+        </ConfirmDialog>
+      )}
       {confirmingEnd && (
         <ConfirmDialog
           title="End the terminal session?"
@@ -247,6 +300,22 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
       )}
     </section>
   );
+}
+
+/** Where code runs: in a virtual environment (its folder), or outside any. */
+function Where({ environment }: { environment: string }) {
+  return environment ? (
+    <>
+      in <code>{environment}</code>
+    </>
+  ) : (
+    <>outside any virtual environment</>
+  );
+}
+
+/** The button that starts the terminal again in the lab's environment. */
+function restartLabel({ session, lab }: { session: string; lab: string }): string {
+  return lab ? `Start a new session in ${lab}` : `Start a new session without ${session}`;
 }
 
 /** The terminal's colours, from the page's theme. */

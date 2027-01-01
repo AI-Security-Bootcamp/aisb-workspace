@@ -106,12 +106,22 @@ def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
         cols, rows = int(socket.query_params.get("cols", 80)), int(socket.query_params.get("rows", 24))
         output: asyncio.Queue[bytes | None] = asyncio.Queue()
         try:
-            client = workspace.terminal.attach(cols, rows, output.put_nowait, lambda: output.put_nowait(None))
+            client = workspace.terminal.attach(
+                cols, rows, output.put_nowait, lambda: output.put_nowait(None), workspace.lab_environment
+            )
         except TerminalUnavailable as error:
             await socket.send_json({"type": "unavailable", "message": str(error)})
             await socket.close()
             return
-        await socket.send_json({"type": "ready", "session": workspace.terminal.session})
+        # `environment`: the Python environment the session started in, for the page to compare
+        # with the open lab's and offer a new session when they differ.
+        await socket.send_json(
+            {
+                "type": "ready",
+                "session": workspace.terminal.session,
+                "environment": workspace.terminal_environment(),
+            }
+        )
 
         async def send_output() -> None:
             while (data := await output.get()) is not None:
