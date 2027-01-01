@@ -232,7 +232,10 @@ class Terminal:
 
 
 def tmux(*arguments: str, input: str | None = None, check: bool = False) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["tmux", *arguments], input=input, capture_output=True, text=True, check=check)
+    # -u: names and output are UTF-8 whatever this machine's locale says.
+    return subprocess.run(
+        ["tmux", "-u", *arguments], input=input, capture_output=True, encoding="utf-8", check=check
+    )
 
 
 def session_name(root: Path, instance: str = DEFAULT) -> str:

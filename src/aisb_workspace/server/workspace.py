@@ -124,6 +124,7 @@ class Workspace:
             on_change=self._broadcast_ports,
             skip=[port] if port else [],
         )
+        self.servers.on_started = self.ports.look_now
         self._background: set[asyncio.Task[Any]] = set()
         self._switching = asyncio.Lock()
         self.operations: dict[str, Operation] = {}

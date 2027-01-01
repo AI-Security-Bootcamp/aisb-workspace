@@ -155,6 +155,10 @@ class Ports:
                 log.exception("Checking the listening ports failed")
             await asyncio.sleep(SCAN_INTERVAL)
 
+    async def look_now(self) -> None:
+        """Check the listening ports without waiting for the next time."""
+        self._take(*await asyncio.to_thread(self._look))
+
     def scan(self) -> None:
         """Check the listening ports once."""
         self._take(*self._look())

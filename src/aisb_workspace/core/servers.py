@@ -15,11 +15,14 @@ The port a server listens on is found through its processes (core/ports.py), not
 import asyncio
 import contextlib
 import os
-import re
 import shlex
 import shutil
 import signal
+import subprocess
+import threading
 import time
+from collections import defaultdict
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -63,7 +66,7 @@ class Started:
 class _Window:
     id: str
     shell: int  # the process the window was started with
-    exited: bool
+    ended: bool
     server: Server
 
 
@@ -72,6 +75,12 @@ class Servers:
         self.root = root
         # "+" is in no name `session_name` makes, from a path or from an instance's name.
         self.session = f"{session_name(root, instance)}+servers"
+        # Awaited once a server listens, before it is offered to anyone: Workspace looks for its port.
+        self.on_started: Callable[[], Awaitable[None]] | None = None
+        # Two starts of one server take turns (subagents work at the same time).
+        self._starting: defaultdict[Server, asyncio.Lock] = defaultdict(asyncio.Lock)
+        # Windows are opened and closed one at a time, in threads.
+        self._changing = threading.Lock()
 
     @staticmethod
     def supported() -> bool:
@@ -92,38 +101,56 @@ class Servers:
         """
         if shutil.which("tmux") is None:
             raise ServerFailed("Servers need tmux, which is not installed on this machine.", "")
-        await asyncio.to_thread(self.stop, server)
-        await asyncio.to_thread(self._open_window, server, command, folder, environment)
+        async with self._starting[server]:
+            try:
+                await asyncio.to_thread(self.stop, server)
+                await asyncio.to_thread(self._open_window, server, command, folder, environment)
+                listener = await self._wait_for_port(server, limit)
+            except asyncio.CancelledError:
+                # The assistant was stopped. Not awaited: this task is being cancelled.
+                asyncio.get_running_loop().run_in_executor(None, self.stop, server)
+                raise
+            except subprocess.CalledProcessError as error:  # from tmux, which refuses a very long command
+                await asyncio.to_thread(self.stop, server)
+                raise ServerFailed(f"tmux could not run the command: {error.stderr.strip()}", "") from error
+        if self.on_started:
+            await self.on_started()
+        return Started(listener.port, listener.any_address, await _forbids_framing(listener.port))
+
+    async def _wait_for_port(self, server: Server, limit: float) -> Listener:
         give_up_at = time.monotonic() + limit
         while True:
             window = await asyncio.to_thread(self._window, server)
-            listeners = await asyncio.to_thread(self._listeners, window) if window else []
-            if listeners:
-                listener = min(listeners, key=lambda found: found.port)
-                return Started(listener.port, listener.any_address, await _forbids_framing(listener.port))
-            exited = window is None or window.exited
-            if exited or time.monotonic() > give_up_at:
+            if window and (listeners := await asyncio.to_thread(self._listeners, window)):
+                return min(listeners, key=lambda listener: listener.port)
+            ended = window is None or window.ended
+            if ended or time.monotonic() > give_up_at:
                 output = await asyncio.to_thread(self.stop, server) or ""
-                reason = "The command ended" if exited else f"It listened on no port within {limit:.0f} s"
+                reason = "The command ended" if ended else f"It listened on no port within {limit:.0f} s"
                 raise ServerFailed(f"{reason}; it is not running any more.", output)
             await asyncio.sleep(0.25)
 
     def stop(self, server: Server) -> str | None:
         """Stop the server and wait until it is gone; what it printed last, or None if it was not running."""
-        window = self._window(server)
-        if window is None:
-            return None
-        # -S: scrollback too; -J joins lines wrapped only because the window is narrow.
-        shown = tmux("capture-pane", "-p", "-J", "-S", f"-{OUTPUT_LINES}", "-t", window.id).stdout
-        processes = descendants(window.shell)
-        tmux("kill-window", "-t", window.id)
-        _wait_until_gone(processes)
+        with self._changing:
+            window = self._window(server)
+            if window is None:
+                return None
+            # -S: scrollback too; -J joins lines wrapped only because the window is narrow.
+            shown = tmux("capture-pane", "-p", "-J", "-S", f"-{OUTPUT_LINES}", "-t", window.id).stdout
+            # Once the command has ended, its process id may be another program's.
+            processes = [] if window.ended else descendants(window.shell)
+            tmux("kill-window", "-t", window.id)
+            _wait_until_gone(processes)
+        lines = [line.rstrip() for line in shown.splitlines()]
         # tmux adds a line of its own, at the bottom of the window, once the command has ended.
-        return re.sub(r"\n+Pane is dead[^\n]*\s*$", "", shown).rstrip()
+        if window.ended and lines and lines[-1].startswith("Pane is dead"):
+            lines.pop()
+        return "\n".join(lines).rstrip()
 
     def processes(self) -> dict[int, Server]:
         """The process each server was started as: whatever it runs descends from it."""
-        return {window.shell: window.server for window in self._windows() if not window.exited}
+        return {window.shell: window.server for window in self._windows() if not window.ended}
 
     def end(self) -> None:
         """Stop every server of this Workspace."""
@@ -137,21 +164,18 @@ class Servers:
         # The window waits until it is marked and keeps its output: a command that fails at once
         # would otherwise be gone, with its error, before that.
         wait = "sleep 60"
-        opened = tmux("new-window", "-t", f"{self._target}:", *where, wait)
-        if opened.returncode != 0:  # no session yet
-            opened = tmux(
-                "new-session", "-s", self.session, "-x", "200", "-y", "50", *where, wait, check=True
-            )
-        window = opened.stdout.strip()
-        for option, value in (
-            ("remain-on-exit", "on"),
-            ("@view", server.name),
-            ("@lab", server.lab),
-        ):
-            tmux("set-option", "-w", "-t", window, option, value, check=True)
         script = f"source {shlex.quote(str(environment / 'bin' / 'activate'))}\n" if environment else ""
         run = shlex.join(["bash", "-c", script + command])
-        tmux("respawn-window", "-k", "-t", window, "-c", str(folder), run, check=True)
+        with self._changing:
+            opened = tmux("new-window", "-t", f"{self._target}:", *where, wait)
+            if opened.returncode != 0:  # no session yet
+                size = ["-x", "200", "-y", "50"]
+                opened = tmux("new-session", "-s", self.session, *size, *where, wait, check=True)
+            window = opened.stdout.strip()
+            marks = {"remain-on-exit": "on", "@view": server.name, "@lab": server.lab}
+            for option, value in marks.items():
+                tmux("set-option", "-w", "-t", window, option, value, check=True)
+            tmux("respawn-window", "-k", "-t", window, "-c", str(folder), run, check=True)
 
     def _window(self, server: Server) -> _Window | None:
         return next((window for window in self._windows() if window.server == server), None)

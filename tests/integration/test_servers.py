@@ -1,5 +1,6 @@
 """The assistant's servers, with real tmux and real processes (core/servers.py)."""
 
+import asyncio
 import shutil
 import subprocess
 import sys
@@ -148,3 +149,61 @@ async def test_a_server_that_ignores_the_end_of_its_terminal_is_ended_all_the_sa
     started = descendants(shell)
     servers.stop(ROC)
     assert len(started) > 1 and not any(is_running(process) for process in started)
+
+
+async def test_servers_started_at_the_same_time_all_run(root):
+    servers = Servers(root)
+    names = [Server("answers.py", name) for name in ("a", "b", "c")]
+    started = await asyncio.gather(*(servers.start(server, serve(), root) for server in names))
+    assert len({each.port for each in started}) == 3
+    assert sorted(server.name for server in servers.processes().values()) == ["a", "b", "c"]
+
+
+async def test_two_starts_of_one_server_leave_one(root):
+    servers = Servers(root)
+    await asyncio.gather(servers.start(ROC, serve(), root), servers.start(ROC, serve(), root))
+    assert list(servers.processes().values()) == [ROC]
+
+
+async def test_a_cancelled_start_leaves_nothing(root):
+    servers = Servers(root)
+    start = asyncio.create_task(servers.start(ROC, "sleep 300", root))
+    async with asyncio.timeout(5):
+        while not servers.processes():
+            await asyncio.sleep(0.05)
+        start.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await start
+        while servers.processes():
+            await asyncio.sleep(0.05)
+
+
+async def test_a_server_that_ended_is_cleared_away_without_touching_its_old_process_id(root, monkeypatch):
+    servers = Servers(root)
+    await servers.start(ROC, serve(), root)
+    [shell] = servers.processes()
+    for process in descendants(shell):
+        subprocess.run(["kill", "-9", str(process)])
+    async with asyncio.timeout(5):
+        while servers.processes():
+            await asyncio.sleep(0.05)
+
+    looked_up = []
+    monkeypatch.setattr("aisb_workspace.core.servers.descendants", lambda pid: looked_up.append(pid) or [])
+    assert servers.stop(ROC) is not None and servers.stop(ROC) is None
+    assert looked_up == [], "another program may have that id by now"
+
+
+async def test_a_command_tmux_refuses_is_reported(root):
+    servers = Servers(root)
+    with pytest.raises(ServerFailed, match="too long"):
+        await servers.start(ROC, "echo " + "x" * 20_000, root)
+    assert servers.stop(ROC) is None
+
+
+async def test_a_labs_path_need_not_be_ascii_whatever_the_locale(root, monkeypatch):
+    monkeypatch.setenv("LC_ALL", "C")
+    day = Server("día 2/answers.py", "roc")
+    servers = Servers(root)
+    await servers.start(day, serve(), root)
+    assert list(servers.processes().values()) == [day]
