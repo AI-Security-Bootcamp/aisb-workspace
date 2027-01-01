@@ -249,3 +249,13 @@ def test_opening_a_view_is_recorded_once(served):
         client.get(path)
     events = [json.loads(line) for line in log.read_text().splitlines()]
     assert [event["kind"] for event in events if event["type"] == "view_opened"] == ["files"]
+
+
+def test_a_view_opened_through_files_is_recorded_too(served):
+    """In a browser that does not open view-<name>.localhost addresses, such as Safari."""
+    client, log = served
+    for path in ("day1_answers.py", ".aisb-workspace/views/day1_answers.py/roc/index.html"):
+        page = client.get(f"/files/{path}", headers={"host": "localhost:8765"})
+    assert "Hello" in page.text and "sandbox" in page.headers["content-security-policy"]
+    events = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [event["kind"] for event in events if event["type"] == "view_opened"] == ["files"]

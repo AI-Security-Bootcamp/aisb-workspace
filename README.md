@@ -57,7 +57,7 @@ alone on a copy").
 
 ```bash
 aisb-workspace list          # this checkout's Workspaces: address, open lab, running or not
-aisb-workspace stop          # stop it: the lab is saved, Python stops, the terminal session ends
+aisb-workspace stop          # stop it: the lab is saved, Python stops, the terminal and the assistant's servers end
 aisb-workspace stop alice    # the one started with --name alice
 ```
 
@@ -203,6 +203,12 @@ It acts as a mentor: it explains first and edits only when asked. Its edits to t
 marked for review and can be reverted. It can read files, run commands and read the web as
 the participant could, but it is told to keep every action on this machine and to treat the
 internet as read-only, and obvious remote actions such as `git push` are refused.
+
+Ask it for a visualisation or a small interactive page, and a button for the page appears in the
+chat. A click opens it beside the lab, a Ctrl-click (on a Mac, Cmd-click) in a new tab. Pages stay
+listed under **Files**; those that run a server are under **Ports**, where you can stop them. In
+Safari, only pages made of a single file work fully. They are kept in `.aisb-workspace/views/` next
+to the lab, which git ignores: copy a page's folder out of there to keep it.
 
 This repository is a proof of concept under active development. See [AGENTS.md](AGENTS.md)
 for the principles behind it and how to work on it.

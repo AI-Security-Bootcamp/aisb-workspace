@@ -95,6 +95,7 @@ The assistant is Claude Code, run through the Claude Agent SDK with this machine
 - Make sure Workspace doesn't allow unauthorised users to access the environments.
   - Assume participants are trusted and no extra effort to isolate them is needed. 
   - Workspace has no login: it listens only on the machine's loopback address, so SSH access to the host is what authorises a user. Keep it that way: never add an option to listen on another address.
+  - Pages the assistant makes and servers on forwarded ports are untrusted code. Each is a site of its own, at `view-<name>.localhost` or `<port>.localhost`, and no request to such a name, WebSockets included, may reach Workspace itself.
 
 ### Code Conventions
 

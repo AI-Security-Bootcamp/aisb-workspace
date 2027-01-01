@@ -504,6 +504,9 @@ class Workspace:
                 message = {**message, "headers": headers}
             await send(message)
 
+        # A browser that does not open view-<name>.localhost loads a view from here (ui/src/views/).
+        if self.lab and (view := self.lab.session.views.at(scope["path"].removeprefix("/files/"))):
+            self.view_requested(view)
         await self._files_app(scope, receive, sending)
 
 
