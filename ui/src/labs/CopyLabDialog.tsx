@@ -70,10 +70,7 @@ export function CopyLabDialog({ onClose }: { onClose(): void }) {
               Saved as <code>{copied.path}</code>. To work on it in a Workspace of your own (with its own Python and
               assistant), run this in a terminal in the repository:
             </p>
-            <pre className="copy-command">{copied.port_fixed ? `${copied.command} --port 8780` : copied.command}</pre>
-            {copied.port_fixed && (
-              <p>This Workspace has a fixed port, so the second one needs another free one (8780 is an example).</p>
-            )}
+            <pre className="copy-command">{copied.command}</pre>
             <p>
               Files the lab itself writes next to it (in Day 2: <code>prompts/</code> and <code>logs/</code>) are shared
               with the original: avoid running the same exercise in both at the same moment.

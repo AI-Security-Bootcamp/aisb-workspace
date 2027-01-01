@@ -66,7 +66,9 @@ async def test_nothing_is_put_into_a_program_in_the_foreground(terminal):
 
         assert busy is not None and busy.startswith("python3"), busy
     await asyncio.sleep(0.3)
-    assert "x = 41" not in terminal.capture(200) and "42" not in terminal.capture(200)
+    shown = terminal.capture(200)
+    # The output, as a line of its own: the prompt shows the host name, which can contain "42".
+    assert "x = 41" not in shown and "42" not in [line.strip() for line in shown.splitlines()], shown
 
 
 async def test_an_escape_sequence_in_pasted_code_cannot_run_it(terminal, tmp_path):

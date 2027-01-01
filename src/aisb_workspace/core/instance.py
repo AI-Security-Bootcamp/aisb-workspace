@@ -10,7 +10,8 @@ import re
 # The default instance's name: it keeps the names (terminal session, files) Workspace used
 # before instances had names, so what was running then is found again.
 DEFAULT = ""
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
+MAX_NAME = 32
+_NAME = re.compile(rf"[A-Za-z0-9][A-Za-z0-9_-]{{0,{MAX_NAME - 1}}}")
 
 
 def check_name(name: str) -> str:
@@ -21,3 +22,13 @@ def check_name(name: str) -> str:
             "starting with a letter or digit."
         )
     return name
+
+
+def name_for(owner: str) -> str:
+    """A name for the Workspace of `owner` (as typed: "Sam Smith"), always one `check_name` takes.
+
+    Lower case, with runs of anything but letters and digits as one "_", cut to the longest
+    name allowed; "" if `owner` has no letters or digits at all.
+    """
+    slug = re.sub(r"[^a-z0-9]+", "_", owner.lower()).strip("_")
+    return slug[:MAX_NAME].rstrip("_")

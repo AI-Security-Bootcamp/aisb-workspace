@@ -63,7 +63,7 @@ reply, so its `base` is the source that edit produced.
 | `assistant_reset` | | |
 | `list_labs` | | `labs`: `{path, title}` for every lab Workspace can open, sorted by path. `path` is relative to the repository Workspace started in; `title` is null if the lab names none or cannot be read. |
 | `open_lab` | `path`, as `list_labs` gives it | |
-| `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a second Workspace, `port_fixed` (this Workspace has a fixed port, so a second one needs `--port`) |
+| `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a Workspace of its own (`aisb-workspace --name <owner> <path>`) |
 | `terminal_run` | `code`, `execute` (default true) | Pastes `code` into the terminal's tmux session, starting it if need be, and presses Enter if `execute`. Only at a shell prompt: while another program runs in the foreground, nothing is pasted. Control characters other than tab and newline are left out. Replies `{ran, busy}`: `busy` names the program in the way (then nothing was pasted), or is null. |
 | `terminal_end` | | Ends the session; the next terminal opened starts a new one. |
 | `add_port` | `port` | Forwards the port (see `ports`); `invalid_port` for a number that is no port, or Workspace's own. |

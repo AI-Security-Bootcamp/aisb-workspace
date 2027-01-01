@@ -18,7 +18,7 @@ async def test_started_from_the_command_line_a_lab_can_be_run_in_the_browser(tmp
     lab.write_text(LAB)
     environment = {**os.environ, "HOME": str(tmp_path), "PYTHONUNBUFFERED": "1"}
     process = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "aisb_workspace.cli", str(lab), "--python", sys.executable,
+        sys.executable, "-m", "aisb_workspace.cli", "--foreground", str(lab), "--python", sys.executable,
         "--port", str(_free_port()),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=environment,
     )  # fmt: skip
@@ -54,7 +54,7 @@ async def test_started_without_a_lab_one_can_be_opened_from_the_page(tmp_path):
     (tmp_path / "1.1-intro" / "day1_answers.py").write_text(LAB)
     environment = {**os.environ, "HOME": str(tmp_path), "PYTHONUNBUFFERED": "1"}
     process = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "aisb_workspace.cli", "--python", sys.executable,
+        sys.executable, "-m", "aisb_workspace.cli", "--foreground", "--python", sys.executable,
         "--port", str(_free_port()),
         cwd=tmp_path, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=environment,
     )  # fmt: skip

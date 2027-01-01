@@ -14,7 +14,6 @@ import asyncio
 import importlib.metadata
 import logging
 import os
-import re
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -28,7 +27,7 @@ from starlette.types import Message as ASGIMessage
 
 from ..assistant.agent import Assistant
 from ..core.files import STATE_FOLDER
-from ..core.instance import DEFAULT
+from ..core.instance import DEFAULT, name_for
 from ..core.ports import Ports, as_event
 from ..core.session import LabSession
 from ..core.telemetry import EventLog, LabTelemetry, NoLog, repository_commit
@@ -77,7 +76,6 @@ class Workspace:
         root: Path,
         open_lab: LabOpener,
         initial: OpenLab | None = None,
-        fixed_port: bool = False,
         terminal: Terminal | None = None,
         port: int | None = None,
         events: EventLog | None = None,
@@ -94,8 +92,6 @@ class Workspace:
         self._port = port
         # The event log for the instructors; NoLog when recording is off (see core/telemetry.py).
         self.events = events or NoLog()
-        # A port from --port or the config file: a second Workspace then needs --port of its own.
-        self._fixed_port = fixed_port
         self._open_lab = open_lab
         self.lab = initial
         self._tabs: dict[str, Outbox] = {}
@@ -362,20 +358,22 @@ class Workspace:
         """
         if self.lab is None:
             raise OperationError("no_lab", "No lab is open to copy.")
-        slug = re.sub(r"[^a-z0-9]+", "_", owner.lower()).strip("_")
-        if not slug:
+        # The owner's name, made one an instance can have: the command shown must run as is.
+        name = name_for(owner)
+        if not name:
             raise OperationError("bad_request", "Give a name with letters or digits for the copy.")
         session = self.lab.session
         original = session.files.lab_path
         stem = original.name.removesuffix(LAB_SUFFIX) if original.name.endswith(LAB_SUFFIX) else original.stem
-        path = original.with_name(f"{stem}_{slug}{LAB_SUFFIX}")
+        path = original.with_name(f"{stem}_{name}{LAB_SUFFIX}")
         title = session.snapshot()["title"]
         try:
             session.copy_to(path, f"{title} ({' '.join(owner.split())}'s copy)")
         except FileExistsError:
             raise OperationError("lab_exists", f"{path.name} already exists; choose another name.") from None
         relative = path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else str(path)
-        return {"path": relative, "command": f"aisb-workspace {relative}", "port_fixed": self._fixed_port}
+        # A Workspace of its own, named after the copy's owner: its own port, terminal and Python.
+        return {"path": relative, "command": f"aisb-workspace --name {name} {relative}"}
 
     # ---- files next to the open lab, so instructions can show `![](resources/plot.png)` ----
 

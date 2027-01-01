@@ -167,8 +167,8 @@ def test_a_copy_holds_the_lab_as_on_screen_under_its_own_name(repository, opened
         "type": "reply",
         "req": 1,
         "path": "2.2-monitoring/day2_sam_smith_answers.py",
-        "command": "aisb-workspace 2.2-monitoring/day2_sam_smith_answers.py",
-        "port_fixed": False,
+        # A Workspace of its own, named after the owner: its own port, terminal and Python.
+        "command": "aisb-workspace --name sam_smith 2.2-monitoring/day2_sam_smith_answers.py",
     }
     copy = repository / "2.2-monitoring/day2_sam_smith_answers.py"
     assert "typed, not saved yet" in copy.read_text()
@@ -217,3 +217,14 @@ def test_an_edit_meant_for_the_lab_before_does_not_land_in_the_one_just_opened(r
     session, _ = opened[-1]
     assert "answer_a" not in session.notebook.get("c01").source
     assert "answer_a" not in monitoring.read_text() and monitoring.read_text() != before
+
+
+def test_a_copy_for_a_long_name_gets_a_command_that_runs(tmp_path):
+    from aisb_workspace.core.instance import MAX_NAME, check_name, name_for
+
+    long_owner = "Maria-Theresa Walburga Amalia Christina von Habsburg"
+    name = name_for(long_owner)
+
+    assert check_name(name) == name and len(name) <= MAX_NAME and not name.endswith("_")
+    assert name_for("Sam Smith") == "sam_smith", "an ordinary name is unchanged"
+    assert name_for(" -- ") == "", "no letters or digits: refused, as before"
