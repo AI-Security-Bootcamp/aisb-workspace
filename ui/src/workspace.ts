@@ -21,6 +21,7 @@ import type {
   FileLinks,
   InspectReply,
   LabEntry,
+  LabUpdateChanges,
   LocateReply,
   OperationName,
   Operations,
@@ -351,6 +352,28 @@ export class Workspace {
   /** Close this lab and open another; resolves to false if the server refused (the participant is told why). */
   async openLab(path: string): Promise<boolean> {
     return (await this.perform("open_lab", { path })) !== null;
+  }
+
+  // ---- an update of the handed-out lab ----
+
+  /** Have the assistant merge it into this copy. */
+  async mergeLabUpdate(): Promise<void> {
+    await this.perform("merge_lab_update", {});
+  }
+
+  /** What it changed; null if the server refused (the participant is told why). */
+  labUpdateChanges(): Promise<LabUpdateChanges | null> {
+    return this.perform("lab_update_changes", {});
+  }
+
+  /** Hide it until the next one. */
+  async dismissLabUpdate(): Promise<void> {
+    await this.perform("dismiss_lab_update", {});
+  }
+
+  /** The participant merged it by hand. */
+  async finishLabUpdate(): Promise<void> {
+    await this.perform("finish_lab_update", {});
   }
 
   /** The lab's files on GitHub; null if the server could not say. */

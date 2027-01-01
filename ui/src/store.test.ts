@@ -958,6 +958,13 @@ describe("a lab that cannot be saved", () => {
     const cleared = after(connected, { ...init([cell("c01")]), type: "notebook" });
     expect(cleared.saveProblem).toBe("");
   });
+
+  it("offers an update of the handed-out lab until it is merged or put off", () => {
+    const update = { version: "abc", restart: false };
+    const connected = after(initialState, init([cell("c01")], { lab_update: update }));
+    expect(connected.labUpdate).toEqual(update);
+    expect(after(connected, { type: "lab_update", lab_update: null }).labUpdate).toBeNull();
+  });
 });
 
 // ---- output that arrives after its cell has finished ----

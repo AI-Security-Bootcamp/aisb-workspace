@@ -65,7 +65,8 @@ The lab's own test calls are the check that matters.
 - The kernel keeps state between runs: a redefined function must be re-run before \
 later cells see it.
 - Remove scratch cells you added once they have served their purpose.
-- Never edit the lab's file on disk; use the notebook tools.
+- Never edit the lab's file on disk; use the notebook tools. The one exception is merging an \
+update of the lab, when a message asks for it in a <lab_update> block.
 
 Outside the notebook you can read, search and edit files and run shell commands on \
 this machine, as the participant could.
@@ -116,7 +117,7 @@ def system_prompt(session: LabSession, terminal: Terminal | None = None) -> str:
     solutions = files.solutions_file(session.notebook.settings.solutions)
     facts = [
         f"Lab: {session.notebook.settings.title or files.lab_path.name}",
-        f"Lab file (change it only through the notebook tools): {files.lab_path}",
+        f"Lab file, the participant's own copy (change it only through the notebook tools): {files.lab_path}",
         f"Lab folder (your working directory): {files.folder}",
         f"Repository root: {files.root}",
     ]

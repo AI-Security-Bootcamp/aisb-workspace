@@ -29,6 +29,7 @@ from ..labfile import (
     LabFileError,
     copied,
     is_broken_form,
+    merged,
     parse_form,
     parse_lab,
     retitled,
@@ -46,6 +47,7 @@ from .editor_help import EditorHelp
 from .files import LabChangedOutside, LabFiles
 from .history import History
 from .kernel import Kernel, KernelError
+from .lab_updates import LabUpdate, LabUpdates
 from .lint import Diagnostics, lint
 from .merge import rebase
 from .reload import Reload, merge, same_cells
@@ -146,6 +148,9 @@ class LabSession:
         )
         kernel.on_death = self._kernel_died
 
+        self.updates = LabUpdates(files)
+        # An update of the handed-out lab that the participant has not merged or put off.
+        self.lab_update: LabUpdate | None = None
         self._restore_outputs()
         self._restore_reviews()
 
@@ -164,6 +169,7 @@ class LabSession:
                 return
             await self._bring_kernel_up(self.kernel.start)
         self._start_lint()
+        self.check_lab_update()
 
     async def restart_kernel(self) -> None:
         """Replace the kernel with a fresh one. A restart requested during a restart is ignored."""
@@ -178,8 +184,10 @@ class LabSession:
                 cell.forget_run()
             self._broadcast_notebook()
             self._remember_outputs_soon.trigger()
+            self.check_lab_update()  # with a new Python, changed helper files are loaded afresh
 
     async def _bring_kernel_up(self, bring_up: Callable[[], Awaitable[None]]) -> None:
+        self.updates.python_started()
         try:
             await bring_up()
         except KernelError as error:
@@ -290,6 +298,7 @@ class LabSession:
             "input_request": self._runner.input_request,
             "save_problem": self.save_problem,
             "environment": self.files.display_path(self.environment) if self.environment else "",
+            "lab_update": self.lab_update.to_json() if self.lab_update else None,
         }
 
     # ---- editing ----
@@ -685,8 +694,11 @@ class LabSession:
         # The folder, not the file: editors and git replace a file rather than write into it,
         # and a watch on the file itself would end with the old one.
         async for changes in watchfiles.awatch(self.files.folder, recursive=False, debounce=200):
-            if any(Path(path) == self.files.lab_path for _, path in changes):
+            changed = {Path(path) for _, path in changes}
+            if self.files.lab_path in changed:
                 self.check_lab_file()
+            if self.updates.handed_out(self.notebook.settings) in changed:
+                self.check_lab_update()
 
     def check_lab_file(self) -> None:
         """Take in the lab file as another program (an editor, an agent, git) left it, if it changed.
@@ -749,11 +761,40 @@ class LabSession:
         if reload.anything:
             self.broadcast(_reload_event(reload))
         self._changed()
+        self.check_lab_update()  # the header says which version of the lab is merged
 
     def _new_cell_from(self, lab_cell: LabCell) -> Cell:
         cell = self.notebook.new_cell(lab_cell.cell_type, lab_cell.source)
         cell.options, cell.title = dict(lab_cell.options), lab_cell.title
         return cell
+
+    # ---- updates of the handed-out lab ----
+
+    def check_lab_update(self) -> None:
+        """Look whether the handed-out lab was updated, and tell the participant if that changed."""
+        update = self.updates.pending(self.notebook.settings)
+        if update != self.lab_update:
+            self.lab_update = update
+            self.broadcast({"type": "lab_update", "lab_update": update.to_json() if update else None})
+
+    def lab_update_changes(self) -> tuple[str | None, str]:
+        """What the update changed: the handed-out lab before (None if git does not have it) and now."""
+        return self.updates.texts(self.notebook.settings)
+
+    def dismiss_lab_update(self) -> None:
+        """Hide the notice until the next update."""
+        if self.lab_update:
+            self.updates.dismiss(self.lab_update.version)
+            self.check_lab_update()
+
+    def finish_lab_update(self) -> None:
+        """The participant merged the update by hand: note the new version in the header."""
+        if self.lab_update is None:
+            return
+        text = merged(serialize_lab(self.notebook.to_lab()), self.lab_update.version)
+        self.notebook.adopt_header(parse_lab(text))
+        self._changed()
+        self.check_lab_update()
 
     def _pause_saving(self, message: str) -> None:
         self._file_problem = message

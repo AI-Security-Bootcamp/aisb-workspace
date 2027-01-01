@@ -112,6 +112,11 @@ def copied(text: str, lab_name: str, version: str) -> str:
     return _with_setting(text, "copied_from", lab_name)
 
 
+def merged(text: str, version: str) -> str:
+    """The answers file `text`, now holding `version` of the lab it was copied from."""
+    return _with_setting(text, "copied_version", version)
+
+
 def _with_setting(text: str, name: str, value: str) -> str:
     """The lab file `text` with one setting of its header replaced or added; nothing else changes."""
     line = f"#   {name}: {json.dumps(value, ensure_ascii=False)}"  # a JSON string is a YAML string too
