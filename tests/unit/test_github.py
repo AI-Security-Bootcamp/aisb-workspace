@@ -16,7 +16,7 @@ def repository(tmp_path):
     """A repository with one commit on main, and the lab in a section folder."""
     root = tmp_path / "aisb"
     (root / "2.2 monitoring").mkdir(parents=True)
-    (root / "2.2 monitoring" / "day2_answers.py").write_text("# %%\n")
+    (root / "2.2 monitoring" / "day2_workspace.py").write_text("# %%\n")
     git(root.parent, "init", "-q", "-b", "main", str(root))
     git(root, "add", ".")
     git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "start")
@@ -42,8 +42,8 @@ def test_a_pushed_branch_links_each_file_to_its_page(repository, remote_url):
 
     blob = "https://github.com/AI-Security-Bootcamp/aisb/blob/day0/sam"
     assert (
-        found.url(repository / "2.2 monitoring" / "day2_answers.py")
-        == f"{blob}/2.2%20monitoring/day2_answers.py"
+        found.url(repository / "2.2 monitoring" / "day2_workspace.py")
+        == f"{blob}/2.2%20monitoring/day2_workspace.py"
     )
     assert found.url(repository / "2.2 monitoring" / "notes.md") is None  # not pushed (yet)
     assert found.url(repository.parent / "outside.py") is None  # not in the repository
@@ -56,7 +56,7 @@ def test_a_branch_that_was_never_pushed_has_no_pages_yet(repository):
 
     found = github_branch(repository)
 
-    assert found.url(repository / "2.2 monitoring" / "day2_answers.py") is None
+    assert found.url(repository / "2.2 monitoring" / "day2_workspace.py") is None
     assert found.branch == "day0/sam" and "not on GitHub yet" in found.reason
 
 

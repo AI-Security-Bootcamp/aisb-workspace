@@ -47,7 +47,7 @@ from .presence import Presence
 
 log = logging.getLogger(__name__)
 
-LAB_SUFFIX = "_answers.py"
+LAB_SUFFIX = "_workspace.py"
 # Folders never searched for labs: environments, caches and Workspace's own state.
 _SKIPPED_FOLDERS = {"node_modules", "__pycache__", "venv", "site-packages"}
 
@@ -367,7 +367,7 @@ class Workspace:
     # ---- copies, to work on alone ----
 
     def copy(self, owner: str) -> dict[str, Any]:
-        """Copy the open lab, as it is on screen, to `<lab>_<owner>_answers.py` next to it.
+        """Copy the open lab, as it is on screen, to `<lab>_<owner>_workspace.py` next to it.
 
         Replies with the copy's path and the command that opens it in a second Workspace.
         """

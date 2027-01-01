@@ -33,7 +33,7 @@ async def open_lab(path):
 
 
 async def test_outputs_are_shown_again_as_old_after_a_restart_of_workspace(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     first = await open_lab(path)
     await first.run_cells(["c02", "c03"], "participant")
@@ -53,7 +53,7 @@ async def test_outputs_are_shown_again_as_old_after_a_restart_of_workspace(tmp_p
 
 
 async def test_old_outputs_are_not_moved_to_code_edited_after_a_restart(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     first = await open_lab(path)
     await first.run_cells(["c02"], "participant")
@@ -70,7 +70,7 @@ async def test_old_outputs_are_not_moved_to_code_edited_after_a_restart(tmp_path
 
 
 async def test_outputs_come_back_for_a_cell_typed_with_a_final_newline(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     first = await open_lab(path)
     first.set_source("c03", "print two\n", "participant")  # the file keeps "print two"
@@ -83,7 +83,7 @@ async def test_outputs_come_back_for_a_cell_typed_with_a_final_newline(tmp_path)
 
 
 async def test_a_change_still_under_review_is_marked_again_when_the_lab_is_reopened(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     first = await open_lab(path)
     first.set_source("c03", "print three\n", "assistant")  # not kept or reverted yet
@@ -96,7 +96,7 @@ async def test_a_change_still_under_review_is_marked_again_when_the_lab_is_reope
 
 
 async def test_the_assistant_can_take_a_large_image_in_one_message(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
 
     options = Assistant(await open_lab(path))._options()
@@ -106,7 +106,7 @@ async def test_the_assistant_can_take_a_large_image_in_one_message(tmp_path):
 
 
 async def test_a_widget_view_is_not_restored(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     widget = {"application/vnd.jupyter.widget-view+json": {"model_id": "w1"}}
     outputs = [
@@ -127,7 +127,7 @@ async def test_a_widget_view_is_not_restored(tmp_path):
 
 
 async def test_an_exercise_can_be_reset_to_how_it_was_handed_out(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     first = await open_lab(path)
     first.set_source("c01", "def double(x):\n    return x * 3", "participant")
@@ -145,7 +145,7 @@ async def test_an_exercise_can_be_reset_to_how_it_was_handed_out(tmp_path):
 
 
 async def test_outputs_find_their_cells_after_cells_were_added_above(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     first = await open_lab(path)
     await first.run_cells(["c02", "c03"], "participant")
@@ -163,12 +163,12 @@ async def test_outputs_find_their_cells_after_cells_were_added_above(tmp_path):
 
 @pytest.mark.parametrize("state", ["{not json", '{"a": 1}', "[1, 2]", '[{"source": "print one"}]'])
 async def test_state_that_cannot_be_understood_is_ignored(tmp_path, state):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     files = LabFiles(path)
     files.write_state("outputs", [])
-    (tmp_path / ".aisb-workspace" / "day1_answers.py.outputs.json").write_text(state)
-    (tmp_path / ".aisb-workspace" / "day1_answers.py.chat.json").write_text(state)
+    (tmp_path / ".aisb-workspace" / "day1_workspace.py.outputs.json").write_text(state)
+    (tmp_path / ".aisb-workspace" / "day1_workspace.py.chat.json").write_text(state)
 
     session = await open_lab(path)
 
@@ -177,7 +177,7 @@ async def test_state_that_cannot_be_understood_is_ignored(tmp_path, state):
 
 
 def test_the_state_folder_tells_git_to_ignore_it(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
 
     LabFiles(path).write_state("outputs", [])
@@ -186,7 +186,7 @@ def test_the_state_folder_tells_git_to_ignore_it(tmp_path):
 
 
 async def test_the_earlier_chat_is_shown_with_a_notice_that_it_is_not_remembered(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     earlier = [{"id": "m1", "kind": "user", "text": "Why did this fail?", "cell": "c01"}]
     LabFiles(path).write_state("chat", earlier)
@@ -199,7 +199,7 @@ async def test_the_earlier_chat_is_shown_with_a_notice_that_it_is_not_remembered
 
 
 async def test_closing_the_assistant_stops_its_turn_first(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     assistant = Assistant(await open_lab(path))
     stopped = []

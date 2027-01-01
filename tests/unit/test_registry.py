@@ -83,7 +83,7 @@ def test_a_records_file_that_cannot_be_read_is_started_afresh(tmp_path):
 
 
 def test_an_instance_runs_only_if_its_own_port_says_it_is_that_instance(tmp_path, monkeypatch):
-    answers = {9001: {"checkout": str(tmp_path), "name": "", "lab": "a_answers.py"}}
+    answers = {9001: {"checkout": str(tmp_path), "name": "", "lab": "a_workspace.py"}}
     # 9002: after a reboot, another Workspace now holds the port of a stopped one.
     answers[9002] = {"checkout": str(tmp_path / "other"), "name": "", "lab": None}
     monkeypatch.setattr(registry_module, "identity_at", lambda port, timeout=1.0: answers.get(port))
@@ -97,7 +97,7 @@ def test_a_lab_is_found_open_in_another_running_instance_of_the_checkout(tmp_pat
     registry = Registry(tmp_path / "state")
     registry.choose_port(tmp_path, "", everything_free, start=9000, fixed=9001)
     registry.choose_port(tmp_path, "alice", everything_free, start=9000, fixed=9002)
-    labs = {9001: "a_answers.py", 9002: "b_answers.py"}
+    labs = {9001: "a_workspace.py", 9002: "b_workspace.py"}
     names = {9001: "", 9002: "alice"}
     monkeypatch.setattr(
         registry_module,
@@ -109,6 +109,6 @@ def test_a_lab_is_found_open_in_another_running_instance_of_the_checkout(tmp_pat
         },
     )
 
-    assert registry_module.lab_open_elsewhere(registry, tmp_path, "", "b_answers.py") == ("alice", 9002)
-    assert registry_module.lab_open_elsewhere(registry, tmp_path, "", "a_answers.py") is None, "open here"
-    assert registry_module.lab_open_elsewhere(registry, tmp_path, "alice", "a_answers.py") == ("", 9001)
+    assert registry_module.lab_open_elsewhere(registry, tmp_path, "", "b_workspace.py") == ("alice", 9002)
+    assert registry_module.lab_open_elsewhere(registry, tmp_path, "", "a_workspace.py") is None, "open here"
+    assert registry_module.lab_open_elsewhere(registry, tmp_path, "alice", "a_workspace.py") == ("", 9001)

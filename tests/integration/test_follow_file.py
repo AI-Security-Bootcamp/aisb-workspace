@@ -12,7 +12,7 @@ LAB = "# %%\nprint('one')\n\n# %%\nprint('two')\n"
 
 
 async def test_an_edit_by_another_program_reaches_the_session_and_stopping_is_prompt(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
 
     async def no_findings(cells):
@@ -25,7 +25,7 @@ async def test_an_edit_by_another_program_reaches_the_session_and_stopping_is_pr
     await asyncio.sleep(0.3)  # the watcher is up
 
     # An editor that saves by replacing the file, as many do.
-    replacement = tmp_path / "day1_answers.py.tmp"
+    replacement = tmp_path / "day1_workspace.py.tmp"
     replacement.write_text(LAB.replace("two", "three"))
     replacement.replace(path)
 

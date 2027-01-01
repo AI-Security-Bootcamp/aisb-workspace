@@ -29,7 +29,7 @@ export function LabList({ current, onChoose }: LabListProps) {
 
   if (labs === undefined) return <p className="menu-empty">Finding labs…</p>;
   if (labs === null) return <p className="menu-empty">Could not list the labs. Is Workspace still running?</p>;
-  if (labs.length === 0) return <p className="menu-empty">There are no labs (files named *_answers.py) here.</p>;
+  if (labs.length === 0) return <p className="menu-empty">There are no labs (files named *_workspace.py) here.</p>;
 
   return (
     <div role="menu" className="lab-list">

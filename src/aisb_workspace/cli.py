@@ -372,8 +372,8 @@ def _parse_arguments(argv: list[str]) -> argparse.Namespace:
         "lab",
         type=Path,
         nargs="?",
-        help="the lab file to open, e.g. 2.2-monitoring/day2_answers.py (default: choose one in the page "
-        "from the labs in this repository)",
+        help="the lab file to open, e.g. 2.2-monitoring/section2_workspace.py (default: choose one in the "
+        "page from the labs in this repository)",
     )
     parser.add_argument(
         "--port",

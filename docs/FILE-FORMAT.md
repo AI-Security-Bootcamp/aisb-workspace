@@ -1,6 +1,6 @@
 # Lab file format
 
-A lab is one Python file, named `*_answers.py`. Workspace shows it as a notebook
+A lab is one Python file, named `*_workspace.py`. Workspace shows it as a notebook
 of instructions and code, and saves the participant's work back into the same
 file. The file stays plain, valid Python:
 

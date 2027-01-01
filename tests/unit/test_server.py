@@ -28,7 +28,7 @@ print one
 @pytest.fixture
 def workspace(tmp_path):
     """A running app on a temporary lab, as (client, session)."""
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     (tmp_path / "plot.png").write_bytes(b"png")
     static = tmp_path / "static"
@@ -116,7 +116,7 @@ def test_files_next_to_the_lab_get_an_origin_of_their_own_except_pdfs(workspace,
 
 @pytest.mark.parametrize(("instance", "file"), [("", "ports.json"), ("alice", "ports-alice.json")])
 def test_each_instance_keeps_its_own_forwarded_ports(tmp_path, instance, file):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     session = LabSession.open(LabFiles(path), FakeKernel(), delays=Delays(save=0, lint=0, output=0))
     workspace = Workspace(tmp_path, lambda path: None, OpenLab(session, assistant=None), instance=instance)
@@ -182,7 +182,7 @@ def test_a_new_tab_receives_the_current_state(workspace):
 
     assert init["type"] == "init"
     assert [cell["id"] for cell in init["cells"]] == ["c01", "c02"]
-    assert init["title"] == "day1_answers.py"
+    assert init["title"] == "day1_workspace.py"
     assert init["instance"]["name"] == "" and init["instance"]["checkout"], "which Workspace this is"
 
 
@@ -191,7 +191,7 @@ def test_a_workspace_says_which_instance_it_is_at_its_own_address_only(workspace
 
     identity = client.get("/.aisb-workspace/instance").json()
     assert identity["checkout"] == str(session.files.root) and identity["name"] == ""
-    assert identity["lab"] == "day1_answers.py" and isinstance(identity["pid"], int)
+    assert identity["lab"] == "day1_workspace.py" and isinstance(identity["pid"], int)
     assert {"version", "started_at", "tabs"} <= identity.keys()
 
     relayed = client.get("http://8765.localhost:8765/.aisb-workspace/instance")
@@ -199,17 +199,17 @@ def test_a_workspace_says_which_instance_it_is_at_its_own_address_only(workspace
 
 
 def test_a_lab_open_in_another_instance_is_not_opened_here(tmp_path):
-    for name in ("day1_answers.py", "day2_answers.py"):
+    for name in ("day1_workspace.py", "day2_workspace.py"):
         (tmp_path / name).write_text(LAB)
     session = LabSession.open(
-        LabFiles(tmp_path / "day1_answers.py"), FakeKernel(), delays=Delays(save=0, lint=0, output=0)
+        LabFiles(tmp_path / "day1_workspace.py"), FakeKernel(), delays=Delays(save=0, lint=0, output=0)
     )
     opened = []
     workspace = Workspace(
         tmp_path,
         lambda path: opened.append(path),
         OpenLab(session, assistant=None),
-        open_elsewhere=lambda lab: ("alice", 8790) if lab == "day2_answers.py" else None,
+        open_elsewhere=lambda lab: ("alice", 8790) if lab == "day2_workspace.py" else None,
     )
     static = tmp_path / "static"
     static.mkdir()
@@ -217,7 +217,7 @@ def test_a_lab_open_in_another_instance_is_not_opened_here(tmp_path):
     app = create_app(workspace, static_dir=static)
     with TestClient(app, base_url=ADDRESS) as client, client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
-        refused = request(socket, "open_lab", path="day2_answers.py")
+        refused = request(socket, "open_lab", path="day2_workspace.py")
 
     assert refused["error"]["code"] == "lab_open_elsewhere"
     assert "alice" in refused["error"]["message"] and "8790" in refused["error"]["message"]
@@ -266,7 +266,7 @@ def test_requests_get_replies(workspace):
 
 
 def test_a_ping_is_answered_at_once_while_operations_keep_their_order(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     static = tmp_path / "static"
     static.mkdir()
@@ -297,7 +297,7 @@ def test_a_ping_is_answered_at_once_while_operations_keep_their_order(tmp_path):
 
 
 def test_a_slow_completion_does_not_hold_up_the_operations_sent_after_it(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     static = tmp_path / "static"
     static.mkdir()
@@ -350,7 +350,7 @@ def test_refused_operations_report_an_error_code(workspace, op, fields, code):
 
 
 def test_a_run_is_refused_when_the_kernel_could_not_start(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     session = LabSession.open(
         LabFiles(path), FakeKernel(fail_to_start=True), delays=Delays(save=0, lint=0, output=0)

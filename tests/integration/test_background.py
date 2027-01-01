@@ -20,7 +20,7 @@ LAB = "# %%\nprint('ran')\n"
 def checkout(tmp_path: Path, name: str = "aisb") -> Path:
     root = tmp_path / name
     (root / ".git").mkdir(parents=True)
-    (root / "day1_answers.py").write_text(LAB)
+    (root / "day1_workspace.py").write_text(LAB)
     return root
 
 
@@ -43,7 +43,7 @@ def workspace(root: Path, tmp_path: Path, *arguments: str) -> subprocess.Complet
 
 def start(root: Path, tmp_path: Path, *arguments: str) -> str:
     done = workspace(
-        root, tmp_path, "day1_answers.py", "--python", sys.executable, "--no-assistant", *arguments
+        root, tmp_path, "day1_workspace.py", "--python", sys.executable, "--no-assistant", *arguments
     )
     assert done.returncode == 0, done.stdout + done.stderr
     match = re.search(r"http://localhost:(\d+)/", done.stdout)
@@ -91,9 +91,9 @@ def test_workspace_runs_in_the_background_and_is_found_again(tmp_path):
         address = start(root, tmp_path)
         # The command has returned: the server is not its child any more, and still answers.
         first = identity(address)
-        assert first and first["checkout"] == str(root.resolve()) and first["lab"] == "day1_answers.py"
+        assert first and first["checkout"] == str(root.resolve()) and first["lab"] == "day1_workspace.py"
 
-        again = workspace(root, tmp_path, "day1_answers.py")
+        again = workspace(root, tmp_path, "day1_workspace.py")
         assert again.returncode == 0 and address in again.stdout and "Already running" in again.stdout
         assert identity(address)["pid"] == first["pid"], "no second Workspace"
 
@@ -120,7 +120,7 @@ def test_stop_saves_the_lab_leaves_no_python_behind_and_keeps_the_address(tmp_pa
         while any(alive(pid) for pid in [server, *kernels]) and time.monotonic() < deadline:
             time.sleep(0.1)
         assert not any(alive(pid) for pid in [server, *kernels]), "no server or kernel left running"
-        assert "print('edited')" in (root / "day1_answers.py").read_text(), "the lab was saved"
+        assert "print('edited')" in (root / "day1_workspace.py").read_text(), "the lab was saved"
         assert "stopped" in workspace(root, tmp_path, "list").stdout, "the record stays"
 
         assert start(root, tmp_path) == address, "started again, at the same address"
@@ -130,7 +130,7 @@ def test_stop_saves_the_lab_leaves_no_python_behind_and_keeps_the_address(tmp_pa
 
 def test_two_starts_at_the_same_moment_give_one_workspace(tmp_path):
     root = checkout(tmp_path)
-    command = [sys.executable, "-m", "aisb_workspace.cli", "day1_answers.py", "--no-assistant"]
+    command = [sys.executable, "-m", "aisb_workspace.cli", "day1_workspace.py", "--no-assistant"]
     try:
         both = [
             subprocess.Popen(command, cwd=root, env=environment(tmp_path), stdout=subprocess.PIPE, text=True)
@@ -148,15 +148,15 @@ def test_two_starts_at_the_same_moment_give_one_workspace(tmp_path):
 
 def test_a_named_workspace_is_a_second_one_with_an_address_of_its_own(tmp_path):
     root = checkout(tmp_path)
-    (root / "day2_answers.py").write_text(LAB)
+    (root / "day2_workspace.py").write_text(LAB)
     try:
         main = start(root, tmp_path)
-        done = workspace(root, tmp_path, "day2_answers.py", "--name", "alice", "--no-assistant")
+        done = workspace(root, tmp_path, "day2_workspace.py", "--name", "alice", "--no-assistant")
         assert done.returncode == 0, done.stdout + done.stderr
         alice = re.search(r"http://localhost:\d+/", done.stdout).group(0)
 
         assert alice != main and identity(alice)["name"] == "alice"
-        refused = workspace(root, tmp_path, "day1_answers.py", "--name", "bob", "--no-assistant")
+        refused = workspace(root, tmp_path, "day1_workspace.py", "--name", "bob", "--no-assistant")
         assert refused.returncode != 0 and "open in this checkout's main Workspace" in refused.stderr
     finally:
         for name in ("alice", ""):
@@ -225,7 +225,7 @@ def test_stop_waits_for_the_server_even_while_a_relayed_response_never_ends(tmp_
 
         assert stopped.returncode == 0, stopped.stdout + stopped.stderr
         assert not any(alive(pid) for pid in [server, *kernels]), "said stopped while still running"
-        assert "print('edited')" in (root / "day1_answers.py").read_text(), "said saved before saving"
+        assert "print('edited')" in (root / "day1_workspace.py").read_text(), "said saved before saving"
     finally:
         lab_server.kill()
         workspace(root, tmp_path, "stop")

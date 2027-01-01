@@ -38,7 +38,7 @@ time.sleep(60)
 
 @pytest.fixture
 async def session(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     files = LabFiles(path)
     kernel = JupyterKernel(sys.executable, cwd=files.folder, startup_code=f"__file__ = {str(path)!r}")
@@ -57,7 +57,7 @@ async def test_cells_run_in_the_lab_folder_and_know_their_file(session, tmp_path
 
     assert await session.run_cells(["c01"], "participant")
 
-    assert text_of(session.notebook.get("c01")) == f"day1_answers.py {tmp_path.name}\n"
+    assert text_of(session.notebook.get("c01")) == f"day1_workspace.py {tmp_path.name}\n"
 
 
 async def test_display_updates_and_errors(session):

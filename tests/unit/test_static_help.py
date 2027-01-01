@@ -28,7 +28,7 @@ CELLS_ABOVE = [
 def static(tmp_path):
     """Static help for a lab next to a helper module, in this test run's Python."""
     (tmp_path / "helpers.py").write_text(HELPERS)
-    help = StaticHelp(sys.executable, tmp_path / "day1_answers.py", tmp_path)
+    help = StaticHelp(sys.executable, tmp_path / "day1_workspace.py", tmp_path)
     yield help
     help.close()
 
@@ -93,7 +93,7 @@ async def test_shell_and_magic_lines_get_no_answer(static):
 
 
 async def test_an_environment_that_does_not_exist_answers_nothing(tmp_path):
-    help = StaticHelp(str(tmp_path / "no-such-python"), tmp_path / "day1_answers.py", tmp_path)
+    help = StaticHelp(str(tmp_path / "no-such-python"), tmp_path / "day1_workspace.py", tmp_path)
     try:
         assert await help.complete(Source([], "import js", 9)) is None
     finally:

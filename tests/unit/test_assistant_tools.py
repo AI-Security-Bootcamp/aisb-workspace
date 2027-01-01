@@ -28,7 +28,7 @@ print one
 
 @pytest.fixture
 async def lab(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
 
     async def findings_for_broken_code(cells):

@@ -40,7 +40,7 @@ class Lab:
     """A session on a temporary lab file, with the events it broadcast."""
 
     def __init__(self, tmp_path, text=LAB, kernel=None, **options):
-        path = tmp_path / "day1_answers.py"
+        path = tmp_path / "day1_workspace.py"
         path.write_text(text)
         (tmp_path / "day1_solution.py").write_text(SOLUTIONS)
         self.path = path

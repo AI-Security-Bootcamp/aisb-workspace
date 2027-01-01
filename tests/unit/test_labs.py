@@ -26,17 +26,17 @@ def repository(tmp_path):
     root = tmp_path / "aisb"
     (root / ".git").mkdir(parents=True)
     for path, title in [
-        ("1.1-intro/day1_answers.py", "Intro"),
-        ("2.2-monitoring/day2_answers.py", "Monitoring"),
+        ("1.1-intro/day1_workspace.py", "Intro"),
+        ("2.2-monitoring/day2_workspace.py", "Monitoring"),
     ]:
         (root / path).parent.mkdir(exist_ok=True)
         (root / path).write_text(lab(title))
     (root / "2.2-monitoring/day2_utils.py").write_text("x = 1\n")
     (root / ".venv/lib").mkdir(parents=True)
-    (root / ".venv/lib/vendored_answers.py").write_text(lab("Hidden"))
-    (root / "broken_answers.py").write_text("# ---\n# aisb:\n#   bogus: 1\n# ---\n")
-    (tmp_path / "outside_answers.py").write_text(lab("Outside"))
-    os.symlink(tmp_path / "outside_answers.py", root / "link_answers.py")
+    (root / ".venv/lib/vendored_workspace.py").write_text(lab("Hidden"))
+    (root / "broken_workspace.py").write_text("# ---\n# aisb:\n#   bogus: 1\n# ---\n")
+    (tmp_path / "outside_workspace.py").write_text(lab("Outside"))
+    os.symlink(tmp_path / "outside_workspace.py", root / "link_workspace.py")
     return root
 
 
@@ -73,28 +73,28 @@ def next_event(socket, kind):
 
 
 def test_the_labs_in_the_repository_are_listed(repository, opened):
-    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
+    client, _ = start(repository, opened, "1.1-intro/day1_workspace.py")
     with client, client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
         reply = request(socket, "list_labs")
 
     # Hidden folders such as .venv are skipped, and so is a symlink that leads out of the repository.
     assert reply["labs"] == [
-        {"path": "1.1-intro/day1_answers.py", "title": "Intro"},
-        {"path": "2.2-monitoring/day2_answers.py", "title": "Monitoring"},
-        {"path": "broken_answers.py", "title": None},
+        {"path": "1.1-intro/day1_workspace.py", "title": "Intro"},
+        {"path": "2.2-monitoring/day2_workspace.py", "title": "Monitoring"},
+        {"path": "broken_workspace.py", "title": None},
     ]
 
 
 def test_opening_a_lab_moves_every_tab_to_it_and_closes_the_old_one(repository, opened):
-    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
+    client, _ = start(repository, opened, "1.1-intro/day1_workspace.py")
     with client, client.websocket_connect(SOCKET) as first, client.websocket_connect(SOCKET) as second:
         assert first.receive_json()["title"] == "Intro"
         assert second.receive_json()["title"] == "Intro"
 
-        assert "error" not in request(first, "open_lab", path="2.2-monitoring/day2_answers.py")
+        assert "error" not in request(first, "open_lab", path="2.2-monitoring/day2_workspace.py")
         init = next_event(second, "init")
-        assert (init["title"], init["path"]) == ("Monitoring", "2.2-monitoring/day2_answers.py")
+        assert (init["title"], init["path"]) == ("Monitoring", "2.2-monitoring/day2_workspace.py")
 
         # Operations now act on the new lab.
         request(second, "set_source", id="c01", source="print('changed')")
@@ -106,10 +106,10 @@ def test_opening_a_lab_moves_every_tab_to_it_and_closes_the_old_one(repository, 
 
 
 def test_opening_the_open_lab_again_changes_nothing(repository, opened):
-    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
+    client, _ = start(repository, opened, "1.1-intro/day1_workspace.py")
     with client, client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
-        assert "error" not in request(socket, "open_lab", path="1.1-intro/day1_answers.py")
+        assert "error" not in request(socket, "open_lab", path="1.1-intro/day1_workspace.py")
 
     assert len(opened) == 1
 
@@ -117,15 +117,15 @@ def test_opening_the_open_lab_again_changes_nothing(repository, opened):
 @pytest.mark.parametrize(
     ("path", "code"),
     [
-        ("../outside_answers.py", "lab_not_found"),
-        ("link_answers.py", "lab_not_found"),  # leads outside the repository
+        ("../outside_workspace.py", "lab_not_found"),
+        ("link_workspace.py", "lab_not_found"),  # leads outside the repository
         ("2.2-monitoring/day2_utils.py", "lab_not_found"),  # not a lab
-        ("missing_answers.py", "lab_not_found"),
-        ("broken_answers.py", "invalid_lab"),
+        ("missing_workspace.py", "lab_not_found"),
+        ("broken_workspace.py", "invalid_lab"),
     ],
 )
 def test_only_valid_labs_inside_the_repository_open(repository, opened, path, code):
-    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
+    client, _ = start(repository, opened, "1.1-intro/day1_workspace.py")
     with client, client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
         reply = request(socket, "open_lab", path=path)
@@ -146,7 +146,7 @@ def test_without_a_lab_the_page_can_list_and_open_one(repository, opened):
         assert len(request(socket, "list_labs")["labs"]) == 3
 
         # The new lab arrives before the reply.
-        socket.send_json({"op": "open_lab", "path": "2.2-monitoring/day2_answers.py"})
+        socket.send_json({"op": "open_lab", "path": "2.2-monitoring/day2_workspace.py"})
         assert next_event(socket, "init")["title"] == "Monitoring"
         # Files next to the lab are served once it is open.
         assert client.get("/files/day2_utils.py").text == "x = 1\n"
@@ -156,7 +156,7 @@ def test_without_a_lab_the_page_can_list_and_open_one(repository, opened):
 
 
 def test_a_copy_holds_the_lab_as_on_screen_under_its_own_name(repository, opened):
-    client, _ = start(repository, opened, "2.2-monitoring/day2_answers.py")
+    client, _ = start(repository, opened, "2.2-monitoring/day2_workspace.py")
     with client, client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
         request(socket, "set_source", id="c01", source="print('typed, not saved yet')")
@@ -166,69 +166,69 @@ def test_a_copy_holds_the_lab_as_on_screen_under_its_own_name(repository, opened
     assert reply == {
         "type": "reply",
         "req": 1,
-        "path": "2.2-monitoring/day2_sam_smith_answers.py",
+        "path": "2.2-monitoring/day2_sam_smith_workspace.py",
         # A Workspace of its own, named after the owner: its own port, terminal and Python.
-        "command": "aisb-workspace --name sam_smith 2.2-monitoring/day2_sam_smith_answers.py",
+        "command": "aisb-workspace --name sam_smith 2.2-monitoring/day2_sam_smith_workspace.py",
     }
-    copy = repository / "2.2-monitoring/day2_sam_smith_answers.py"
+    copy = repository / "2.2-monitoring/day2_sam_smith_workspace.py"
     assert "typed, not saved yet" in copy.read_text()
     assert {
-        "path": "2.2-monitoring/day2_sam_smith_answers.py",
+        "path": "2.2-monitoring/day2_sam_smith_workspace.py",
         # Numbered, so the menu and the top bar tell it from the original.
         "title": "Monitoring (2)",
     } in labs
     # Reset to original in the copy goes back to the lab as handed out.
-    original = repository / "2.2-monitoring/.aisb-workspace/day2_sam_smith_answers.py.original.py"
+    original = repository / "2.2-monitoring/.aisb-workspace/day2_sam_smith_workspace.py.original.py"
     assert original.read_text() == lab("Monitoring")
 
 
 def test_copies_are_numbered_like_a_file_managers(repository, opened):
-    client, _ = start(repository, opened, "2.2-monitoring/day2_answers.py")
+    client, _ = start(repository, opened, "2.2-monitoring/day2_workspace.py")
     with client, client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
         request(socket, "copy_lab", owner="Sam")
         request(socket, "copy_lab", owner="Alex")
-        request(socket, "open_lab", path="2.2-monitoring/day2_sam_answers.py")
+        request(socket, "open_lab", path="2.2-monitoring/day2_sam_workspace.py")
         socket.receive_json()
         # A copy of a copy is another copy of the original, not "Monitoring (2) (2)".
         request(socket, "copy_lab", owner="Kim")
         titles = {lab["path"]: lab["title"] for lab in request(socket, "list_labs")["labs"]}
 
-    assert titles["2.2-monitoring/day2_sam_answers.py"] == "Monitoring (2)"
-    assert titles["2.2-monitoring/day2_alex_answers.py"] == "Monitoring (3)"
-    assert titles["2.2-monitoring/day2_sam_kim_answers.py"] == "Monitoring (4)"
+    assert titles["2.2-monitoring/day2_sam_workspace.py"] == "Monitoring (2)"
+    assert titles["2.2-monitoring/day2_alex_workspace.py"] == "Monitoring (3)"
+    assert titles["2.2-monitoring/day2_sam_kim_workspace.py"] == "Monitoring (4)"
 
 
 @pytest.mark.parametrize(("owner", "code"), [("sam", "lab_exists"), (" ?! ", "bad_request")])
 def test_a_copy_is_refused_over_an_existing_file_or_without_a_name(repository, opened, owner, code):
-    (repository / "2.2-monitoring/day2_sam_answers.py").write_text("# %%\nkept = True\n")
-    client, _ = start(repository, opened, "2.2-monitoring/day2_answers.py")
+    (repository / "2.2-monitoring/day2_sam_workspace.py").write_text("# %%\nkept = True\n")
+    client, _ = start(repository, opened, "2.2-monitoring/day2_workspace.py")
     with client, client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
         reply = request(socket, "copy_lab", owner=owner)
 
     assert reply["error"]["code"] == code
-    assert (repository / "2.2-monitoring/day2_sam_answers.py").read_text() == "# %%\nkept = True\n"
+    assert (repository / "2.2-monitoring/day2_sam_workspace.py").read_text() == "# %%\nkept = True\n"
 
 
 def test_an_edit_meant_for_the_lab_before_does_not_land_in_the_one_just_opened(repository, opened):
     """A partner's tab opens lab B while this tab's edit of lab A's c01 is on its way."""
-    client, _ = start(repository, opened, "1.1-intro/day1_answers.py")
-    monitoring = repository / "2.2-monitoring/day2_answers.py"
+    client, _ = start(repository, opened, "1.1-intro/day1_workspace.py")
+    monitoring = repository / "2.2-monitoring/day2_workspace.py"
     before = monitoring.read_text()
     with client, client.websocket_connect(SOCKET) as partner, client.websocket_connect(SOCKET) as this_tab:
-        request(partner, "open_lab", path="2.2-monitoring/day2_answers.py")
+        request(partner, "open_lab", path="2.2-monitoring/day2_workspace.py")
 
         reply = request(
-            this_tab, "set_source", id="c01", source="answer_a = 42", lab="1.1-intro/day1_answers.py"
+            this_tab, "set_source", id="c01", source="answer_a = 42", lab="1.1-intro/day1_workspace.py"
         )
         assert reply["error"]["code"] == "lab_changed"
-        run = request(this_tab, "run", ids=["c01"], lab="1.1-intro/day1_answers.py")
+        run = request(this_tab, "run", ids=["c01"], lab="1.1-intro/day1_workspace.py")
         assert run["error"]["code"] == "lab_changed"
 
         # Once the tab knows which lab is open, its operations go through.
         ok = request(
-            this_tab, "set_source", id="c01", source="print('B')", lab="2.2-monitoring/day2_answers.py"
+            this_tab, "set_source", id="c01", source="print('B')", lab="2.2-monitoring/day2_workspace.py"
         )
         assert "error" not in ok
 

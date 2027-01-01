@@ -29,7 +29,7 @@
 # A command in the instructions has a **Copy** button (point at the block). This one opens the lab:
 #
 # ```bash
-# uv run aisb-workspace examples/demo_answers.py
+# uv run aisb-workspace examples/demo_workspace.py
 # ```
 #
 # <details>

@@ -59,7 +59,7 @@ function init(cells: Cell[], fields: Partial<InitEvent> = {}): InitEvent {
     type: "init",
     tab: TAB,
     title: "Lab",
-    path: "lab_answers.py",
+    path: "lab_workspace.py",
     cells,
     files: [],
     kernel: { status: "idle", message: "" },
@@ -174,11 +174,11 @@ describe("opening another lab", () => {
     const state = after(
       opened(cell("c01", { source: "a" })),
       { type: "local_source", id: "c01", source: "ab" },
-      init([cell("c01", { source: "other lab" })], { path: "2.2-monitoring/day2_answers.py", title: "Monitoring" }),
+      init([cell("c01", { source: "other lab" })], { path: "2.2-monitoring/day2_workspace.py", title: "Monitoring" }),
     );
 
     expect(state.cells[0]).toMatchObject({ source: "other lab", unconfirmedSource: false });
-    expect(state).toMatchObject({ labOpen: true, title: "Monitoring", path: "2.2-monitoring/day2_answers.py" });
+    expect(state).toMatchObject({ labOpen: true, title: "Monitoring", path: "2.2-monitoring/day2_workspace.py" });
   });
 
   it("shows no lab when none is open", () => {
@@ -231,7 +231,7 @@ describe("pairing", () => {
       const state = after(opened(cell("c01")), { type: "ports", forwards: [inspect] });
 
       expect(state.ports).toEqual([inspect]);
-      expect(after(state, init([cell("c09")], { path: "other_answers.py" })).ports).toEqual([inspect]);
+      expect(after(state, init([cell("c09")], { path: "other_workspace.py" })).ports).toEqual([inspect]);
     });
 
     it("says when a server started in the terminal begins to listen", () => {
@@ -332,7 +332,7 @@ describe("pairing", () => {
       opened(cell("c01", { source: "a" })),
       { type: "local_source", id: "c01", source: "my answer" },
       { type: "local_field", id: "c01", name: "LIMIT", value: 7 },
-      init([cell("c01", { source: "another lab's cell" })], { title: "Other lab", path: "other_answers.py" }),
+      init([cell("c01", { source: "another lab's cell" })], { title: "Other lab", path: "other_workspace.py" }),
     );
 
     expect(state.cells[0].source).toBe("another lab's cell");
