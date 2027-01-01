@@ -4,8 +4,10 @@ import asyncio
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -159,3 +161,71 @@ def test_a_named_workspace_is_a_second_one_with_an_address_of_its_own(tmp_path):
     finally:
         for name in ("alice", ""):
             workspace(root, tmp_path, "stop", *([name] if name else []))
+
+
+ENDLESS_SERVER = """
+import sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class Endless(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        while True:  # a response that never ends, like server-sent events
+            self.wfile.write(b"data: tick\\n\\n")
+            self.wfile.flush()
+            time.sleep(0.2)
+HTTPServer(("127.0.0.1", int(sys.argv[1])), Endless).serve_forever()
+"""
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+async def forward(address: str, port: int) -> None:
+    async with websockets.connect(f"{address.replace('http', 'ws')}ws") as ws:
+        await ws.recv()
+        await ws.send(json.dumps({"op": "add_port", "port": port, "req": 1}))
+        while (event := json.loads(await ws.recv()))["type"] != "reply":
+            pass
+        assert "error" not in event, event
+
+
+def test_stop_waits_for_the_server_even_while_a_relayed_response_never_ends(tmp_path):
+    root = checkout(tmp_path)
+    lab_port = free_port()
+    lab_server = subprocess.Popen([sys.executable, "-c", ENDLESS_SERVER, str(lab_port)])
+    try:
+        address = start(root, tmp_path)
+        asyncio.run(run_and_edit(address))
+        asyncio.run(forward(address, lab_port))
+        server = identity(address)["pid"]
+        kernels = children(server)
+        workspace_port = int(address.rsplit(":", 1)[1].strip("/"))
+
+        # A browser tab on the relayed server: the response streams until the tab goes away.
+        def hold() -> None:
+            try:
+                with socket.create_connection(("127.0.0.1", workspace_port)) as held:
+                    held.sendall(
+                        f"GET / HTTP/1.1\r\nHost: {lab_port}.localhost:{workspace_port}\r\n\r\n".encode()
+                    )
+                    while held.recv(4096):
+                        pass
+            except OSError:
+                pass
+
+        threading.Thread(target=hold, daemon=True).start()
+        time.sleep(1)
+
+        stopped = workspace(root, tmp_path, "stop")
+
+        assert stopped.returncode == 0, stopped.stdout + stopped.stderr
+        assert not any(alive(pid) for pid in [server, *kernels]), "said stopped while still running"
+        assert "print('edited')" in (root / "day1_answers.py").read_text(), "said saved before saving"
+    finally:
+        lab_server.kill()
+        workspace(root, tmp_path, "stop")

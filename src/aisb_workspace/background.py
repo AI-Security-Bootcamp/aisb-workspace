@@ -75,12 +75,13 @@ def wait_until_running(record: Record, pid: int, timeout: float) -> dict[str, An
     return None
 
 
-def wait_until_stopped(record: Record, timeout: float) -> bool:
+def wait_until_gone(pid: int, timeout: float) -> bool:
+    """Whether the process has ended within `timeout`."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if running(record, timeout=0.5) is None:
+        if not is_alive(pid):
             return True
-        time.sleep(0.2)
+        time.sleep(0.1)
     return False
 
 

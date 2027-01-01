@@ -42,6 +42,9 @@ from .server.workspace import OpenLab, Workspace, open_elsewhere_message
 # How long `aisb-workspace` waits for a Workspace it started to answer, and for one to stop.
 START_TIMEOUT = 60.0
 STOP_TIMEOUT = 60.0
+# How long the server waits for open connections when stopping, before it cuts them: a relayed
+# response that never ends (server-sent events, say) must not keep it from saving the lab.
+GRACEFUL_SHUTDOWN = 5
 
 
 def main() -> None:
@@ -191,7 +194,13 @@ def _serve(arguments: argparse.Namespace) -> None:
     print("  Press Ctrl+C to stop.\n", flush=True)
 
     # Always the loopback address: Workspace has no login (see server/access.py).
-    server = uvicorn.Config(create_app(workspace), host=LOOPBACK, port=port, log_level="warning")
+    server = uvicorn.Config(
+        create_app(workspace),
+        host=LOOPBACK,
+        port=port,
+        log_level="warning",
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN,
+    )
     if events:
         # After uvicorn has set up its loggers, which would drop a handler added before.
         recorder = ErrorRecorder(events)
@@ -237,9 +246,14 @@ def _stop(arguments: argparse.Namespace) -> None:
     which = f"Workspace “{instance}”" if instance else "This checkout's Workspace"
     record = Registry(state_directory()).find(root, instance)
     if record and (identity := running(record)):
-        os.kill(int(identity["pid"]), signal.SIGTERM)  # the pid it gave just now, at its own port
-        if not background.wait_until_stopped(record, STOP_TIMEOUT):
-            sys.exit(f"{which} did not stop within {STOP_TIMEOUT:.0f} s (pid {identity['pid']}).")
+        pid = int(identity["pid"])  # the one it gave just now, at its own port
+        os.kill(pid, signal.SIGTERM)
+        # Gone, not merely quiet: the server closes its port first, and saves the lab last.
+        if not background.wait_until_gone(pid, STOP_TIMEOUT):
+            sys.exit(
+                f"{which} is still stopping after {STOP_TIMEOUT:.0f} s (pid {pid}). `kill -9 {pid}` "
+                "stops it at once, but without saving the lab."
+            )
         print(f"{which} stopped; its lab is saved.")
     else:
         print(f"{which} was not running.")
