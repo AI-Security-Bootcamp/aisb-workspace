@@ -269,6 +269,13 @@ def find_owners_on_this_machine(listeners: list[Listener], terminal: list[int]) 
     }
 
 
+def holder_of(port: int) -> str | None:
+    """The command line of this user's program listening on `port`, if it can be found (Linux only)."""
+    listeners = [listener for listener in find_listeners_on_this_machine() if listener.port == port]
+    owners = find_owners_on_this_machine(listeners, [])
+    return next((owner.label for owner in owners.values()), None)
+
+
 def _processes() -> list[int]:
     return [int(name) for name in os.listdir("/proc") if name.isdigit()]
 

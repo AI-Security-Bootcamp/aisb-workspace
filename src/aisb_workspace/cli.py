@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import os
 import socket
 import sys
 from pathlib import Path
@@ -14,6 +15,8 @@ from .core.document import Notebook
 from .core.files import LabFiles, repository_root
 from .core.instance import DEFAULT, check_name
 from .core.kernel import JupyterKernel
+from .core.ports import holder_of
+from .core.registry import FIRST_PORT, Registry, starting_port
 from .core.session import LabSession
 from .core.static_help import StaticHelp
 from .core.telemetry import LOG_NAME, ErrorRecorder, EventLog, state_directory
@@ -22,11 +25,6 @@ from .labfile import LabFileError, parse_lab
 from .server.access import LOOPBACK
 from .server.app import create_app
 from .server.workspace import OpenLab, Workspace
-
-DEFAULT_PORT = 8765
-# Without a configured port, Workspace takes the first free one from DEFAULT_PORT,
-# so several participants on a shared host each get their own.
-PORTS_TO_TRY = 50
 
 
 def main() -> None:
@@ -61,14 +59,16 @@ def main() -> None:
             initial = open_lab(arguments.lab.resolve())
         except LabFileError as error:
             sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
-    port = _choose_port(arguments.port or config.port)
+    # The config file's port is the default instance's; a named one has a port of its own.
+    fixed = arguments.port or (config.port if instance == DEFAULT else None)
+    port = _choose_port(Registry(state_directory()), root, instance, fixed)
     # Events for the instructors, unless the config file turns them off (see core/telemetry.py).
     events = EventLog(state_directory() / LOG_NAME, root, instance=instance) if config.telemetry else None
     workspace = Workspace(
         root,
         open_lab,
         initial,
-        fixed_port=bool(arguments.port or config.port),
+        fixed_port=fixed is not None,
         terminal=terminal,
         port=port,
         events=events,
@@ -102,19 +102,27 @@ def _open_session(files: LabFiles, python_override: str | None, authoring: bool)
     return LabSession(notebook, kernel, files, authoring=authoring, static_help=static_help)
 
 
-def _choose_port(chosen: int | None) -> int:
-    """The port chosen with --port or the config file, else the first free one from DEFAULT_PORT."""
-    if port := chosen:
-        # A port someone chose is kept: moving to another would print an address they do not expect.
-        if not _is_free(port):
-            sys.exit(f"Port {port} is in use, perhaps by another Workspace. Choose another with --port.")
-        return port
-    for port in range(DEFAULT_PORT, DEFAULT_PORT + PORTS_TO_TRY):
-        if _is_free(port):
-            return port
-    sys.exit(
-        f"No free port between {DEFAULT_PORT} and {DEFAULT_PORT + PORTS_TO_TRY - 1}; choose one with --port."
-    )
+def _choose_port(registry: Registry, root: Path, instance: str, fixed: int | None) -> int:
+    """The instance's port: `fixed` (--port, the config file) as given, else the one it had before.
+
+    A first start takes the first free port from this account's starting point (see
+    core/registry.py) that no other instance has; the port is then kept for the next start.
+    """
+    # A port someone chose is kept: moving to another would print an address they do not expect.
+    if fixed is not None and not _is_free(fixed):
+        sys.exit(f"Port {fixed} is in use, perhaps by another Workspace. Choose another with --port.")
+    try:
+        choice = registry.choose_port(root, instance, _is_free, starting_port(os.getuid()), fixed)
+    except RuntimeError as error:
+        sys.exit(f"{error} Choose a port with --port.")
+    if choice.moved_from is not None:
+        holder = holder_of(choice.moved_from) or "another program"
+        print(
+            f"\n  NOTE: this Workspace used to be at port {choice.moved_from}, which {holder} is using now."
+            f"\n  It is at port {choice.port} instead: forward that one.",
+            flush=True,
+        )
+    return choice.port
 
 
 def _port_argument(text: str) -> int:
@@ -154,8 +162,8 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--port",
         type=_port_argument,
-        help=f"port to listen on, on this machine only (default: `port` in ~/{CONFIG_FILE}, "
-        f"else the first free one from {DEFAULT_PORT})",
+        help=f"port to listen on, on this machine only (default: `port` in ~/{CONFIG_FILE}, else the "
+        f"one this Workspace had before, else the first free one from {FIRST_PORT})",
     )
     parser.add_argument(
         "--name",
