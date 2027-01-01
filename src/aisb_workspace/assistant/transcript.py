@@ -67,15 +67,16 @@ def _number(item: ChatItem) -> int:
 class Relay:
     """Feeds a conversation's SDK messages into the transcript, turn after turn."""
 
-    def __init__(self, transcript: Transcript, tool_prefix: str):
+    def __init__(self, transcript: Transcript, tool_prefix: str, cost_so_far: float = 0.0):
         self._transcript = transcript
         self._tool_prefix = tool_prefix
         self._text: ChatItem | None = None  # the text block being streamed
         self._text_was_streamed = False
         self._tools: dict[str, ChatItem] = {}  # this turn's tool_use id -> its chat item
         self._stopped = False  # the participant pressed Stop during this turn
-        # The SDK reports the conversation's running cost; we show each turn's share.
-        self._cost_so_far = 0.0
+        # Claude Code reports the conversation's running cost, which goes on when the conversation
+        # is resumed; we show each turn's share.
+        self.cost_so_far = cost_so_far
 
     def begin_turn(self) -> None:
         self._tools, self._text, self._stopped = {}, None, False
@@ -93,7 +94,6 @@ class Relay:
             if item["status"] == "running":
                 item["status"] = "cancelled"
                 self._transcript.changed(item)
-        self._cost_so_far = 0.0  # the next conversation counts its cost from zero
         self.begin_turn()
 
     def handle(self, message: Any) -> None:
@@ -163,10 +163,10 @@ class Relay:
         self._transcript.add(
             kind="turn_end",
             duration_ms=message.duration_ms,
-            cost_usd=max(total_cost - self._cost_so_far, 0.0),
+            cost_usd=max(total_cost - self.cost_so_far, 0.0),
             interrupted=interrupted,
         )
-        self._cost_so_far = total_cost
+        self.cost_so_far = total_cost
         self.begin_turn()
 
     def _tool_item(self, tool_use_id: str, name: str) -> ChatItem:

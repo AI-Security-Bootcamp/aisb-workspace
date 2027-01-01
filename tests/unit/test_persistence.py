@@ -2,6 +2,7 @@
 
 import pytest
 
+from aisb_workspace.assistant import agent
 from aisb_workspace.assistant.agent import Assistant
 from aisb_workspace.core.files import LabFiles
 from aisb_workspace.core.session import Delays, LabSession
@@ -178,6 +179,30 @@ async def test_the_earlier_chat_is_shown_with_a_notice_that_it_is_not_remembered
     chat = assistant.snapshot()["chat"]
     assert [item["kind"] for item in chat] == ["user", "notice"]
     assert chat[1]["id"] == "m2"
+
+
+async def test_a_conversation_claude_code_still_has_is_resumed(tmp_path, monkeypatch):
+    path = tmp_path / "day1_workspace.py"
+    path.write_text(LAB)
+    first = Assistant(await open_lab(path))
+    first._transcript.add(kind="user", text="Why did this fail?", cell="c01")
+    first._relay.cost_so_far = 0.25
+    first._remember_chat()
+    assert first._options().resume is None, "a new conversation has nothing to resume"
+    conversation = first._options().session_id
+    monkeypatch.setattr(agent, "get_session_info", lambda id, directory: id == conversation or None)
+
+    second = Assistant(await open_lab(path))
+
+    options = second._options()
+    assert (options.resume, options.session_id) == (conversation, None)
+    assert [item["kind"] for item in second.snapshot()["chat"]] == ["user"], "nothing was forgotten"
+    assert second._relay.cost_so_far == 0.25, "what the conversation cost before is not charged again"
+    assert agent.REOPENED in second._with_context("Go on", None)
+    assert second._with_context("Go on", None) == "Go on", "told once"
+
+    await second.reset()
+    assert second._options().resume is None
 
 
 async def test_closing_the_assistant_stops_its_turn_first(tmp_path):

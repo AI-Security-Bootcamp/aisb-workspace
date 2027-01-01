@@ -231,7 +231,7 @@ export interface TurnEndChatItem {
   interrupted: boolean;
 }
 
-/** A remark from Workspace itself, e.g. that it was restarted and the assistant starts afresh. */
+/** A remark from Workspace itself, e.g. that the assistant no longer remembers what was said. */
 export interface NoticeChatItem {
   id: string;
   kind: "notice";
