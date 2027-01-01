@@ -159,9 +159,7 @@ def _parse_cells(text: str) -> list[LabCell]:
             if source.strip():
                 cells.append(LabCell("code", _unescape_code(source)))
             return
-        # The `[markdown]` tag sits before the options; brackets inside an option's value are not it.
-        first_option = _OPTION_KEY.search(marker)
-        before_options = marker[: first_option.start()] if first_option else marker
+        before_options = _before_options(marker)
         is_markdown = bool(_MARKDOWN_TAG.search(before_options))
         untagged = _MARKDOWN_TAG.sub("", before_options, count=1) + marker[len(before_options) :]
         title, options = _parse_marker(untagged)
@@ -179,10 +177,30 @@ def _parse_cells(text: str) -> list[LabCell]:
         if match:
             flush()
             marker, body = match.group("rest"), []
+        elif _ends_markdown(marker, line):
+            # Code typed under instructions (in another editor, without a `# %%` line of its
+            # own) is a code cell, not more instructions: saving would turn it into comments.
+            flush()
+            marker, body = "", [line]
         else:
             body.append(line)
     flush()
     return cells
+
+
+def _before_options(marker: str) -> str:
+    """The part of a marker before its options, where the `[markdown]` tag sits.
+
+    Brackets inside an option's value are not the tag.
+    """
+    first_option = _OPTION_KEY.search(marker)
+    return marker[: first_option.start()] if first_option else marker
+
+
+def _ends_markdown(marker: str | None, line: str) -> bool:
+    """Whether `line` cannot belong to the Markdown cell `marker` opened: every line of one is a comment."""
+    in_markdown = marker is not None and bool(_MARKDOWN_TAG.search(_before_options(marker)))
+    return in_markdown and line.strip() != "" and not line.startswith("#")
 
 
 def _parse_marker(rest: str) -> tuple[str, dict[str, Any]]:
