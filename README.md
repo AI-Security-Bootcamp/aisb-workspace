@@ -65,6 +65,9 @@ Your work is saved to `section2_answers.py`, next to the lab. It is made the fir
 the lab, and opening the lab again opens it. The lab itself (`section2_workspace.py`)
 stays as it was handed out, and **Reset to original** in an exercise's menu takes the cell from there.
 
+If the lab is updated while you work on it (a `git pull` brought a fix, say), Workspace says **This lab
+was updated**. Your answers stay as they are until you have the assistant merge the update, or merge it yourself.
+
 `--foreground` runs it in the terminal instead, until Ctrl+C, for development.
 
 Click the lab's title to open another. Workspace opens labs (files named `*_workspace.py`)

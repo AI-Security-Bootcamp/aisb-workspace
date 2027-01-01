@@ -7,10 +7,12 @@ from .format import (
     LabFileError,
     LabSettings,
     copied,
+    merged,
     parse_lab,
     retitled,
     serialize_lab,
     stored_source,
+    with_header_of,
 )
 from .forms import FieldValue, Form, FormError, FormField, is_broken_form, parse_form, set_field_value
 
@@ -26,10 +28,12 @@ __all__ = [
     "LabSettings",
     "copied",
     "is_broken_form",
+    "merged",
     "parse_form",
     "parse_lab",
     "retitled",
     "serialize_lab",
     "set_field_value",
     "stored_source",
+    "with_header_of",
 ]

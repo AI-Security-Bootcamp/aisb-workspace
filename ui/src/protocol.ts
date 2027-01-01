@@ -160,6 +160,21 @@ export interface NotebookSnapshot {
   save_problem: string;
   /** The virtual environment the lab's code runs in (relative to the repository when inside it); "" if none. */
   environment?: string;
+  /** The handed-out lab was updated since this copy was made; null if not, or if that was put off. */
+  lab_update?: LabUpdate | null;
+}
+
+/** A version of the handed-out lab that the open copy of it does not have yet. */
+export interface LabUpdate {
+  version: string;
+  /** Its tests or helper files changed since Python loaded them. */
+  restart: boolean;
+}
+
+/** The handed-out lab when the copy was made (null if git does not have that version) and now. */
+export interface LabUpdateChanges {
+  before: string | null;
+  after: string;
 }
 
 // ---- the assistant's chat ----
@@ -291,6 +306,12 @@ export interface Forward {
 export interface PortsEvent {
   type: "ports";
   forwards: Forward[];
+}
+
+/** The handed-out lab was updated, or the update was merged or put off (then null). */
+export interface LabUpdateEvent {
+  type: "lab_update";
+  lab_update: LabUpdate | null;
 }
 
 /** An undo or redo, which may have undone someone else's change: what it changed, and which tab asked. */
@@ -435,6 +456,7 @@ export type ServerEvent =
   | InitEvent
   | NoLabEvent
   | LabReloadedEvent
+  | LabUpdateEvent
   | PresenceEvent
   | PortsEvent
   | UndoneEvent
@@ -578,6 +600,13 @@ export interface Operations {
   read_file: { fields: { path: string; if_changed?: string }; reply: FileContent | FileUnchanged };
   /** `focused`: the cell the participant is looking at. */
   chat: { fields: { text: string; focused?: string }; reply: NoReply };
+  /** Have the assistant merge the update of the handed-out lab into this copy. */
+  merge_lab_update: { fields: NoFields; reply: NoReply };
+  lab_update_changes: { fields: NoFields; reply: LabUpdateChanges };
+  /** Hide the update until the next one. */
+  dismiss_lab_update: { fields: NoFields; reply: NoReply };
+  /** The participant merged the update by hand. */
+  finish_lab_update: { fields: NoFields; reply: NoReply };
   assistant_interrupt: { fields: NoFields; reply: NoReply };
   assistant_reset: { fields: NoFields; reply: NoReply };
   /** The labs Workspace can open, sorted by path, each followed by the personal copies of it. */

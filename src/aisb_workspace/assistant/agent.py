@@ -24,6 +24,7 @@ from claude_agent_sdk import (
 
 from ..core.session import LabSession
 from ..core.terminal import Terminal
+from .merge_update import REQUEST, merge_instructions
 from .prompt import system_prompt
 from .tools import NotebookTools, ToolResult, ToolSpec
 from .transcript import Relay, Transcript
@@ -92,10 +93,19 @@ class Assistant:
         """What a newly connected browser needs to draw the chat panel."""
         return {"chat": self._transcript.items, "running": self.running, "model": self._settings.model}
 
-    def send(self, text: str, focused_cell: str | None) -> None:
-        """Queue a message from the participant; the reply arrives as chat events."""
+    async def merge_lab_update(self) -> None:
+        """Have the update of the handed-out lab merged into the participant's copy (see merge_update.py)."""
+        await self._session.settle()  # the assistant edits the file, so it must hold what is on screen
+        if (instructions := merge_instructions(self._session)) is not None:
+            self.send(REQUEST, None, instructions)
+
+    def send(self, text: str, focused_cell: str | None, instructions: str = "") -> None:
+        """Queue a message from the participant; the reply arrives as chat events.
+
+        `instructions` go to the assistant with the message, but are not shown in the chat.
+        """
         self._transcript.add(kind="user", text=text, cell=focused_cell)
-        self._prompts.put_nowait(self._with_context(text, focused_cell))
+        self._prompts.put_nowait(instructions + self._with_context(text, focused_cell))
         self._set_running(True)
         if self._worker is None or self._worker.done():
             self._worker = asyncio.create_task(self._converse())

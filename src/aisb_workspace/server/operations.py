@@ -127,6 +127,19 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         session.reset_cell(cell_id(message))
         return None
 
+    async def lab_update_changes(message: Message, tab: str) -> Reply:
+        # `before` is null if git does not have the version the copy was made from.
+        before, after = session.lab_update_changes()
+        return {"before": before, "after": after}
+
+    async def dismiss_lab_update(message: Message, tab: str) -> Reply:
+        session.dismiss_lab_update()
+        return None
+
+    async def finish_lab_update(message: Message, tab: str) -> Reply:
+        session.finish_lab_update()
+        return None
+
     def require_kernel() -> None:
         """Refuse a run outright when there is no kernel, rather than queue it for nothing."""
         if session.kernel_status == "failed":
@@ -217,6 +230,7 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
         set_source, set_form_field, insert_cell, delete_cell, move_cell, resolve_review, keep_all_reviews,
         undo, redo, get_solution, apply_solution, reset_cell, run, run_above, run_all, interrupt, restart,
         input_reply, complete, inspect, locate, signature, comm, open_widgets, file_links, read_file,
+        lab_update_changes, dismiss_lab_update, finish_lab_update,
     ]  # fmt: skip
     return {operation.__name__: operation for operation in operations}
 
@@ -228,6 +242,10 @@ def assistant_operations(assistant: Assistant, spawn: Spawn) -> dict[str, Operat
         assistant.send(field(message, "text", str), field(message, "focused", str, None))
         return None
 
+    async def merge_lab_update(message: Message, tab: str) -> Reply:
+        await assistant.merge_lab_update()
+        return None
+
     async def assistant_interrupt(message: Message, tab: str) -> Reply:
         await assistant.interrupt()
         return None
@@ -236,4 +254,5 @@ def assistant_operations(assistant: Assistant, spawn: Spawn) -> dict[str, Operat
         spawn(assistant.reset())
         return None
 
-    return {operation.__name__: operation for operation in (chat, assistant_interrupt, assistant_reset)}
+    operations = (chat, merge_lab_update, assistant_interrupt, assistant_reset)
+    return {operation.__name__: operation for operation in operations}

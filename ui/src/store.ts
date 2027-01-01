@@ -19,6 +19,7 @@ import type {
   InstanceLabel,
   KernelState,
   LabReloadedEvent,
+  LabUpdate,
   ListedFile,
   Person,
   NotebookSnapshot,
@@ -125,6 +126,8 @@ export interface WorkspaceState {
   saveProblem: string;
   /** The Python environment the lab's code runs in, as the server names it; "" if none. */
   environment: string;
+  /** An update of the handed-out lab that this copy of it does not have yet; null if there is none to show. */
+  labUpdate: LabUpdate | null;
   /** Everyone connected to this Workspace, this tab included. */
   people: Person[];
   /** The ports Workspace forwards to the browser; null until the server has said. */
@@ -173,6 +176,7 @@ export const initialState: WorkspaceState = {
   savedContent: [],
   saveProblem: "",
   environment: "",
+  labUpdate: null,
   people: [],
   ports: null,
   instance: null,
@@ -309,6 +313,8 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
           conflicts: event.conflicts,
         },
       };
+    case "lab_update":
+      return { ...state, labUpdate: event.lab_update };
     case "no_lab":
       return {
         ...freshState(state),
@@ -602,6 +608,7 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
     input: snapshot.input_request && inputRequest(snapshot.input_request),
     saveProblem: snapshot.save_problem ?? "",
     environment: snapshot.environment ?? "",
+    labUpdate: snapshot.lab_update ?? null,
     notice: withoutUndoOffer(notice),
     nextOutputKey,
   };

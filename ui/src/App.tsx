@@ -21,6 +21,7 @@ import {
 import { FileViewer } from "./files/FileViewer";
 import { instanceText } from "./labs/InstanceLabel";
 import { LabPicker } from "./labs/LabPicker";
+import { LabUpdated } from "./labs/LabUpdated";
 import { NameDialog, wasAskedForName } from "./people/NameDialog";
 import { useFile } from "./files/useFile";
 import { Icon } from "./ui/Icon";
@@ -222,6 +223,13 @@ export function App() {
             {state.connection !== "open" && <ReconnectingBanner />}
             {state.saveProblem && <SaveFailure message={state.saveProblem} />}
             {state.kernel.status === "failed" && <KernelFailure kernel={state.kernel} />}
+            {state.labUpdate && (
+              <LabUpdated
+                update={state.labUpdate}
+                onAskAssistant={hasAssistant ? showChat : null}
+                assistantRunning={state.assistant?.running ?? false}
+              />
+            )}
             <div className="workspace">
               <main className="notebook-scroll" onFocusCapture={noteCell} onPointerDownCapture={noteCell}>
                 {/* Keyed by the lab, so that editors and other local state start afresh in another lab. */}

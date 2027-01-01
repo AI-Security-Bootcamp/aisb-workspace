@@ -144,6 +144,8 @@ class LabTelemetry:
         self._denials = 0
         self._kernel_status = ""
         self._save_problem = ""
+        # The version of the lab the participant is being told about; "" for none.
+        self._offered_update = ""
 
     def record(self, type: str, cell: str | None = None, **fields: Any) -> None:
         """Record an event of this lab; `cell` adds the cell and its exercise."""
@@ -172,6 +174,8 @@ class LabTelemetry:
             self._save_problem = ""
         elif kind == "chat_item":
             self._chat(event["item"])
+        elif kind == "lab_update":
+            self._lab_update(event["lab_update"])
 
     def _edited(self, cell: str, actor: str) -> None:
         now = time.monotonic()
@@ -219,6 +223,15 @@ class LabTelemetry:
             self.record("kernel_failed", message=_short(message))
         elif status == "restarting" or (status == "starting" and previous not in ("", "starting")):
             self.record("kernel_restarted")
+
+    def _lab_update(self, update: dict[str, Any] | None) -> None:
+        """Record that an update of the lab was offered, and what became of the offer."""
+        offered, self._offered_update = self._offered_update, update["version"] if update else ""
+        if self._offered_update and self._offered_update != offered:
+            self.record("lab_update_offered", version=self._offered_update)
+        elif offered and not self._offered_update:
+            merged = self._session.notebook.settings.copied_version == offered
+            self.record("lab_update_merged" if merged else "lab_update_dismissed", version=offered)
 
     def _chat(self, item: dict[str, Any]) -> None:
         kind, item_id = item.get("kind"), str(item.get("id"))
