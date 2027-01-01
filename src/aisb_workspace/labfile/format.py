@@ -107,7 +107,7 @@ def copied(text: str, lab_name: str, version: str) -> str:
     raw_header, body = _split_header(text)
     lines = raw_header.split("\n") if raw_header else [_HEADER_FENCE, f"# {HEADER_KEY}:", _HEADER_FENCE]
     start = next((i for i, line in enumerate(lines) if i and not re.match(r"#\s+#", line)), 1)
-    lines[1:start] = [f"# # Answers for the lab {lab_name}. Your work is saved here: commit this file."]
+    lines[1:start] = [f"# # Answers for the lab {lab_name}. Your work is saved here."]
     text = _with_setting("\n".join(lines) + "\n" + body, "copied_version", version)
     return _with_setting(text, "copied_from", lab_name)
 

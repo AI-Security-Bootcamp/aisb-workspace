@@ -62,7 +62,7 @@ aisb-workspace stop alice    # the one started with --name alice
 ```
 
 Your work is saved to `section2_answers.py`, next to the lab. It is made the first time you open
-the lab, and opening the lab again opens it. Commit this file. The lab itself (`section2_workspace.py`)
+the lab, and opening the lab again opens it. The lab itself (`section2_workspace.py`)
 stays as it was handed out, and **Reset to original** in an exercise's menu takes the cell from there.
 
 `--foreground` runs it in the terminal instead, until Ctrl+C, for development.

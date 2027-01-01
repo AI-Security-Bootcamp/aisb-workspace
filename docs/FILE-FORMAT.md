@@ -198,7 +198,7 @@ An answers file is a lab file whose header also says what it was made from:
 
 ```python
 # ---
-# # Answers for the lab section2_workspace.py. Your work is saved here: commit this file.
+# # Answers for the lab section2_workspace.py. Your work is saved here.
 # aisb:
 #   copied_from: "section2_workspace.py"
 #   copied_version: "28ba61aaee62c60d92be0c6e6b2f1e3b33db2bcc"
