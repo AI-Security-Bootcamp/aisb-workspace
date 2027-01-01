@@ -29,7 +29,6 @@ from ..labfile import (
     LabFileError,
     copied,
     is_broken_form,
-    merged,
     parse_form,
     parse_lab,
     retitled,
@@ -788,10 +787,12 @@ class LabSession:
             self.check_lab_update()
 
     def finish_lab_update(self) -> None:
-        """The participant merged the update by hand: note the new version in the header."""
+        """The participant merged the update by hand: bring the header up to date too."""
         if self.lab_update is None:
             return
-        text = merged(serialize_lab(self.notebook.to_lab()), self.lab_update.version)
+        text = self.updates.merged_by_hand(
+            serialize_lab(self.notebook.to_lab()), self.notebook.settings, self.lab_update.version
+        )
         self.notebook.adopt_header(parse_lab(text))
         self._changed()
         self.check_lab_update()

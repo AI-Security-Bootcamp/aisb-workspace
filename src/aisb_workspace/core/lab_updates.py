@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..labfile import LabFileError, LabSettings, parse_lab
+from ..labfile import LabFileError, LabSettings, copied, merged, parse_lab, retitled, with_header_of
 from .answers import LAB_SUFFIX, handed_out_lab, version_of
 from .files import LabFiles
 from .git import git
@@ -52,8 +52,8 @@ class LabUpdates:
         if version in ("", settings.copied_version, self._files.read_state(_DISMISSED)):
             return None
         before, after = self.texts(settings)
-        if before is not None and _cells(before) == _cells(after):
-            return None  # only the header changed, such as the comments that say what the file is
+        if before is not None and _content(before) == _content(after):
+            return None  # nothing a copy has changed, only the comments that say what the file is
         return LabUpdate(version, restart=self._helpers_changed(lab, settings))
 
     def dismiss(self, version: str) -> None:
@@ -71,14 +71,31 @@ class LabUpdates:
         before = git(self._files.root, "cat-file", "blob", settings.copied_version or "")
         return before, lab.read_text(encoding="utf-8")
 
+    def merged_by_hand(self, text: str, settings: LabSettings, version: str) -> str:
+        """The copy `text` once the participant made the update's changes to its cells themselves.
+
+        The page does not show the header, so settings that the update changed are taken over here.
+        """
+        lab = self.handed_out(settings)
+        assert lab is not None, "only asked about a copy"
+        before, after = self.texts(settings)
+        old = parse_lab(before).settings if before is not None else None
+        if parse_lab(after).settings != old:
+            text = with_header_of(copied(after, lab.name, version), text)
+            if settings.title and (old is None or settings.title != old.title):
+                text = retitled(text, settings.title)  # a personal copy has a title of its own
+        return merged(text, version)
+
     def _helpers_changed(self, lab: Path, settings: LabSettings) -> bool:
         tests = lab.with_name(lab.name.removesuffix(LAB_SUFFIX) + "_test.py")
         helpers = {tests, *(self._files.resolve(path) for path in settings.files)}
         return any(path.is_file() and path.stat().st_mtime > self._python_started for path in helpers)
 
 
-def _cells(text: str) -> object:
+def _content(text: str) -> object:
+    """What a copy takes over from a handed-out lab: its settings and cells."""
     try:
-        return parse_lab(text).cells
+        lab = parse_lab(text)
     except LabFileError:
         return text
+    return lab.settings, lab.cells

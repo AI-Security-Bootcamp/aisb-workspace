@@ -142,11 +142,46 @@ async def test_a_merge_in_the_file_ends_the_offer(lab):
     assert "return 2 * x" in exercise.source and exercise.review_baseline is None
 
 
-async def test_a_change_to_the_header_only_is_not_offered(lab):
+async def test_a_change_to_the_header_comments_only_is_not_offered(lab):
     session, events = await started(lab)
     lab.write_text(LAB.replace("# aisb:", "# # Generated from section2_solution.py.\n# aisb:"))
     session.check_lab_update()
     assert events == []
+
+
+async def test_changed_settings_alone_are_offered_and_taken_over(lab):
+    """Another solutions file, say: the copy would keep looking in the old one."""
+    session, events = await started(lab)
+    session.set_source("c02", "def double(x):\n    return 2 * x", "participant")
+    new_settings = "# aisb:\n#   solutions: section2_new_solution.py\n#   python: .venv-new"
+    lab.write_text(LAB.replace("# aisb:", new_settings).replace("utils.py", "helpers.py"))
+    session.check_lab_update()
+    assert events[-1]["lab_update"] is not None
+
+    session.finish_lab_update()
+    await session.settle()
+
+    saved = session.files.lab_path.read_text()
+    settings = parse_lab(saved).settings
+    assert (settings.solutions, settings.python) == ("section2_new_solution.py", ".venv-new")
+    assert settings.files == ["helpers.py"] and settings.copied_from == lab.name
+    assert settings.copied_version == version_of(lab) and session.lab_update is None
+    assert "return 2 * x" in saved
+
+
+async def test_a_personal_copy_keeps_its_own_title_when_settings_change(lab):
+    session, _ = await started(lab)
+    copy = lab.with_name("section2_sam_answers.py")
+    session.copy_to(copy, "Monitoring (2)")
+    sams = LabSession.open(LabFiles(copy), FakeKernel(), delays=Delays(save=0, lint=0, output=0))
+    lab.write_text(LAB.replace('"Monitoring"', '"Monitoring agents"\n#   python: .venv-new'))
+    sams.check_lab_update()
+    sams.finish_lab_update()
+    assert (sams.notebook.settings.title, sams.notebook.settings.python) == ("Monitoring (2)", ".venv-new")
+
+    session.check_lab_update()
+    session.finish_lab_update()
+    assert session.notebook.settings.title == "Monitoring agents"
 
 
 async def test_changed_helper_files_need_a_restart_of_python(lab):

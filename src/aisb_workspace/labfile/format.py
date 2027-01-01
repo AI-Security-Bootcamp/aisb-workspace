@@ -117,6 +117,12 @@ def merged(text: str, version: str) -> str:
     return _with_setting(text, "copied_version", version)
 
 
+def with_header_of(other: str, text: str) -> str:
+    """The cells of the lab file `text` under the header of `other`."""
+    header, _ = _split_header(other)
+    return f"{header}\n{_split_header(text)[1]}"
+
+
 def _with_setting(text: str, name: str, value: str) -> str:
     """The lab file `text` with one setting of its header replaced or added; nothing else changes."""
     line = f"#   {name}: {json.dumps(value, ensure_ascii=False)}"  # a JSON string is a YAML string too

@@ -80,7 +80,8 @@ function ChangesDialog({ changes, onClose }: { changes: LabUpdateChanges; onClos
           <>
             <p>
               To merge by hand, make the same changes to the code in your answers, then choose{" "}
-              <strong>I merged it</strong>. Changed instructions are only shown here.
+              <strong>I merged it</strong>. Changed instructions are only shown here. Changed lab settings, at the top
+              of the file, are taken over for you.
             </p>
             <DiffView before={changes.before} after={changes.after} />
           </>

@@ -29,6 +29,8 @@ their code cannot be kept as it is, leave it and tell them what to change.
 5. Keep the header as it is, except for settings the update changed and this line, which says \
 that the update was merged. Set it last:
    #   copied_version: "{version}"
+If the update changed the `python` setting, tell them that it applies once Workspace is started \
+again: `aisb-workspace stop`, then `aisb-workspace`. Restarting Python is not enough.
 
 Do not run cells. Then tell the participant, in a few lines, what changed in the lab and whether \
 there is something they should do, such as running a cell again{restart}.

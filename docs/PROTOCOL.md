@@ -62,7 +62,7 @@ reply, so its `base` is the source that edit produced.
 | `merge_lab_update` | | Asks the assistant to merge the update of the handed-out lab into the open copy (see `lab_update`). Its chat shows a plain request. |
 | `lab_update_changes` | | `before` and `after`: the handed-out lab when the copy was made (null if git does not have that version) and now. |
 | `dismiss_lab_update` | | Hides the update, on this machine, until the next one. |
-| `finish_lab_update` | | The participant merged the update by hand: the copy's header names the new version. |
+| `finish_lab_update` | | The participant merged the update by hand: the copy's header names the new version, and takes over the lab settings that the update changed. |
 | `assistant_interrupt` | | |
 | `assistant_reset` | | |
 | `list_labs` | | `labs`: `{path, title, opens, copy}` for every lab Workspace can open, sorted by path, each followed by the personal copies of it (`copy: true`). `path` is relative to the repository Workspace started in; `opens` is the file the work is in: for a handed-out lab its answers file, which is made when the lab is first opened. `title` is null if the lab names none or cannot be read. |
