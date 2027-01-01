@@ -26,7 +26,8 @@ and in workspace.py:
 
 - Framing: another page (a relayed one, any site) shows Workspace in a hidden
   frame and lures clicks and keystrokes into it. Workspace's own responses say
-  only Workspace may frame it (`frame-ancestors 'self'`).
+  only Workspace may frame it (`frame-ancestors 'self'`), and VS Code's "Preview in
+  Editor", whose frames have schemes no web page can have.
 - Files next to the lab: HTML or SVG a lab wrote (model output, an exported
   report) would run with Workspace's origin. `/files` serves such documents in a
   sandbox of their own origin (see `Workspace.serve_file`).
@@ -46,9 +47,12 @@ from .proxy import forwarded_port
 LOOPBACK = "127.0.0.1"
 # WebSocket close code for "not allowed" (4000-4999 are for applications).
 WEBSOCKET_FORBIDDEN = 4403
-# Only Workspace's own pages may show Workspace in a frame (X-Frame-Options for older browsers).
+# Only Workspace's own pages may show Workspace in a frame, and VS Code's "Preview in Editor" on a
+# forwarded port: a webview (vscode-webview:) inside VS Code's window (vscode-file:), schemes no
+# site can serve a page from. Each frame above Workspace must be allowed, not only the nearest.
+# Browsers that know frame-ancestors ignore X-Frame-Options, which stays for those that do not.
 NOT_FRAMED = [
-    (b"content-security-policy", b"frame-ancestors 'self'"),
+    (b"content-security-policy", b"frame-ancestors 'self' vscode-webview: vscode-file:"),
     (b"x-frame-options", b"SAMEORIGIN"),
 ]
 
