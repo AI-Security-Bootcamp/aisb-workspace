@@ -103,6 +103,30 @@ def test_code_typed_under_instructions_without_a_marker_stays_code():
     )
 
 
+@pytest.mark.parametrize(
+    ("marker", "cell_type", "title", "options"),
+    [
+        ("# %% Train with lr=0.01 and more", "code", "Train with lr=0.01 and more", {}),
+        ('# %% exercise="a" my notes', "code", 'exercise="a" my notes', {}),
+        ("# %% check a==b", "code", "check a==b", {}),
+        ("# %% Parse the [md] tag", "code", "Parse the [md] tag", {}),  # not the tag in mid-title
+        ("# %% Notes [markdown] editable=true", "markdown", "Notes", {"editable": True}),
+        (
+            '# %% Setup hide_code=true prompts=["Why, and how?"]',
+            "code",
+            "Setup",
+            {"hide_code": True, "prompts": ["Why, and how?"]},
+        ),
+    ],
+)
+def test_free_text_on_a_marker_line_is_kept_as_written(marker, cell_type, title, options):
+    text = f"{marker}\n# body\n"
+    [cell] = parse_lab(text).cells
+
+    assert (cell.cell_type, cell.title, cell.options) == (cell_type, title, options)
+    assert serialize_lab(parse_lab(text)).split("\n")[0] == marker
+
+
 def test_brackets_inside_an_option_are_not_the_markdown_tag():
     lab = parse_lab('# %% exercise="a" prompts=["What does [markdown] mean?"]\nx = 1\n')
 
