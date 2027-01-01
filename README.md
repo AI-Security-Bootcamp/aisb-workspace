@@ -58,10 +58,9 @@ it is running. Forward the port again and reload the page. The server's output g
 `~/.local/state/aisb-workspace/logs/`.
 
 Running `aisb-workspace` again (the next morning, or your partner) prints the address of the one
-that is running; it never starts a second one, nor switches its lab. Each checkout has one such
-Workspace, which a pair shares; `--name <name>` starts another one of its own (see "Working
-alone on a copy"). After a reboot or a crash, `aisb-workspace` starts it again at the same
-address, with the same terminal session; the lab's Python starts afresh.
+that is running. Each checkout has one default
+Workspace, which a pair of participants can share; `--name <name>` starts another one of its own (see "Working
+alone on a copy").
 
 ```bash
 aisb-workspace list          # this checkout's Workspaces: address, open lab, running or not
@@ -85,16 +84,9 @@ Workspace prints its address, `http://localhost:<port>/`; open it in a browser. 
 listens on this machine only (`127.0.0.1`) and has no login, so on a remote machine forward
 the port over SSH first (VS Code Remote-SSH does this automatically). Anyone who can open a
 connection on the machine can use it; see `server/access.py` for how pages from other sites
-are kept out.
-
-Each Workspace keeps its port: started again, it is back at the same address. The first
-time, it takes the first free port from 8765 that no other Workspace of this account has had,
-so several pairs on one machine each get their own (other accounts on the machine start
-looking further up: 8775, 8785, … for uids 1001, 1002, …). The ports are remembered in
-`~/.local/state/aisb-workspace/instances.json`, by checkout and name. If something else holds a
-Workspace's port when it starts, it moves to a free one and says so. A port chosen with `--port`
-or in the config file below is never swapped for another: if it is taken, Workspace stops with
-an error.
+are kept out. Workspace starts listening on a free port starting with 8765 unless `--port` 
+is given or configured in the config file. Starting Workspace in the same checkout (and with
+the same name) reuses its original port.
 
 The lab's code runs in the Python given with `--python`, else the one in the config file,
 else the one named in the lab file, else the active virtual environment, the repository's
