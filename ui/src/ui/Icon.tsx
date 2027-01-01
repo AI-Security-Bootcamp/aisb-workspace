@@ -13,6 +13,8 @@ const OUTLINES = {
   undo: "M9 6L4 11l5 5M4 11h10.5a4.5 4.5 0 0 1 0 9H11",
   redo: "M15 6l5 5-5 5M20 11H9.5a4.5 4.5 0 0 0 0 9H13",
   circle: "M12 5.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z",
+  // Half full: two strokes fill the circle's right half.
+  circleHalf: "M12 5.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM12 5.5v13M13.6 7.5v9M15.4 8.5v7M17 10.5v3",
   clock: "M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15zM12 8v4.5l3 1.5",
   chevronDown: "M6 9l6 6 6-6",
   file: "M6 3h8l4 4v14H6zM14 3v4h4",

@@ -1,17 +1,32 @@
 import { type Heading, outlineOf } from "../markdown/parse";
 import type { CellState } from "../store";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { Popover } from "../ui/Popover";
+import { isExercise, type Progress, progressOf } from "./progress";
 
 interface OutlineEntry extends Heading {
   cellId: string;
+  /** For an exercise: how far the participant is with it. */
+  progress: Progress | null;
 }
 
-/** The headings of the instructions, in order. */
-function outlineOfNotebook(cells: CellState[]): OutlineEntry[] {
-  return cells
-    .filter((cell) => cell.cell_type === "markdown")
-    .flatMap((cell) => outlineOf(cell.source).map((heading) => ({ ...heading, cellId: cell.id })));
+const PROGRESS_MARKS: Record<Progress, { icon: IconName; label: string }> = {
+  not_started: { icon: "circle", label: "Not started" },
+  started: { icon: "circleHalf", label: "Started" },
+  done: { icon: "check", label: "Done" },
+};
+
+/** The headings of the instructions, in order, with the progress of each exercise. */
+export function outlineOfNotebook(cells: CellState[]): OutlineEntry[] {
+  const headings = cells.flatMap((cell, index) =>
+    cell.cell_type === "markdown" ? outlineOf(cell.source).map((heading) => ({ ...heading, cell, index })) : [],
+  );
+  return headings.map(({ cell, index, ...heading }, position) => {
+    // An exercise reaches to the next heading that is not below its own.
+    const next = headings.slice(position + 1).find((other) => other.level <= heading.level);
+    const section = isExercise(heading.text) ? cells.slice(index + 1, next?.index) : [];
+    return { ...heading, cellId: cell.id, progress: progressOf(section) };
+  });
 }
 
 function scrollToHeading(entry: OutlineEntry): void {
@@ -54,6 +69,7 @@ export function OutlineMenu({ cells }: { cells: CellState[] }) {
                   scrollToHeading(entry);
                 }}
               >
+                {entry.progress && <ProgressMark progress={entry.progress} />}
                 {entry.text}
               </button>
             ))}
@@ -61,5 +77,14 @@ export function OutlineMenu({ cells }: { cells: CellState[] }) {
         );
       }}
     </Popover>
+  );
+}
+
+function ProgressMark({ progress }: { progress: Progress }) {
+  const { icon, label } = PROGRESS_MARKS[progress];
+  return (
+    <span className={`progress-mark ${progress}`} role="img" aria-label={label} title={label}>
+      <Icon name={icon} size={14} />
+    </span>
   );
 }

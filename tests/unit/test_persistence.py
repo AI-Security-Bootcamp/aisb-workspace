@@ -196,3 +196,37 @@ async def test_closing_the_assistant_stops_its_turn_first(tmp_path):
     await assistant.close()
 
     assert stopped == [True] and not assistant.running
+
+
+async def test_progress_is_remembered_across_restarts(tmp_path):
+    path = tmp_path / "day1_workspace.py"
+    path.write_text(LAB)
+    first = await open_lab(path)
+    await first.run_cells(["c02", "c03"], "participant")
+    await first.restart_kernel()
+    assert first.notebook.get("c02").worked_source == "print one" and first.notebook.get("c02").has_run
+    await first.settle()  # what was remembered so far does not know of the edit
+    first.set_source("c03", "print changed", "participant")
+    await first.close()
+
+    second = await open_lab(path)
+
+    unchanged, edited = second.notebook.get("c02"), second.notebook.get("c03")
+    assert unchanged.has_run and unchanged.worked_source == "print one"
+    assert edited.has_run and edited.worked_source is None
+
+
+async def test_code_that_worked_and_then_fails_no_longer_counts(tmp_path):
+    path = tmp_path / "day1_workspace.py"
+    path.write_text(LAB)
+    session = await open_lab(path)
+    await session.run_cells(["c02"], "participant")
+    session.set_source("c02", "fail", "participant")
+    await session.run_cells(["c02"], "participant")
+    cell = session.notebook.get("c02")
+    assert cell.worked_source == "print one"  # an undo brings back code that worked
+
+    cell.worked_source = "fail"  # it worked before, with other code above it, say
+    await session.run_cells(["c02"], "participant")
+    assert cell.worked_source is None
+    await session.close()

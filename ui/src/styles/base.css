@@ -245,6 +245,25 @@ a.link {
   color: var(--muted);
 }
 
+/* An exercise's progress, in the space left of its title: the titles stay aligned. */
+.menu .outline-entry:has(.progress-mark) {
+  position: relative;
+}
+
+.progress-mark {
+  position: absolute;
+  margin-left: -19px;
+  color: var(--faint);
+}
+
+.progress-mark.started {
+  color: var(--stale);
+}
+
+.progress-mark.done {
+  color: var(--ok);
+}
+
 /* A part of the page that could not be drawn (see PartBoundary). */
 .broken-part {
   display: flex;
