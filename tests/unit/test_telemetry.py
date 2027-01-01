@@ -156,7 +156,7 @@ def test_an_error_is_recorded_by_type_with_only_safe_details(ename, evalue, reco
 
 async def test_runs_edits_and_kernel_trouble_are_recorded(tmp_path, log):
     lab = await Lab(tmp_path, text=LAB).start()
-    telemetry = LabTelemetry(log, lab.session, "2.2-monitoring/day2_answers.py")
+    telemetry = LabTelemetry(log, lab.session, "2.2-monitoring/day2_workspace.py")
     lab.session.subscribe(telemetry)
     ids = [cell.id for cell in lab.session.notebook.cells]
 
@@ -168,7 +168,7 @@ async def test_runs_edits_and_kernel_trouble_are_recorded(tmp_path, log):
 
     events = read(log)
     passed, failed = of_type(events, "cell_run")
-    assert passed["lab"] == "2.2-monitoring/day2_answers.py" and passed["exercise"] == "2.2.1"
+    assert passed["lab"] == "2.2-monitoring/day2_workspace.py" and passed["exercise"] == "2.2.1"
     assert passed["ok"] and passed["tests"] == [{"name": "test_monitor", "passed": True}]
     assert passed["by"] == "participant" and passed["duration_s"] >= 0
     assert not failed["ok"] and failed["exercise"] == "2.2.1a" and failed["error"] == {"type": "Boom"}
@@ -179,7 +179,7 @@ async def test_runs_edits_and_kernel_trouble_are_recorded(tmp_path, log):
 
 async def test_a_cancelled_queued_run_is_not_recorded_as_a_run(tmp_path, log):
     lab = await Lab(tmp_path, text=LAB).start()
-    telemetry = LabTelemetry(log, lab.session, "day2_answers.py")
+    telemetry = LabTelemetry(log, lab.session, "day2_workspace.py")
     cell = lab.session.notebook.cells[3].id
     last_run = {"type": "cell_run", "id": cell, "run_ok": True, "run_started_at": None}
 
@@ -194,7 +194,7 @@ async def test_a_cancelled_queued_run_is_not_recorded_as_a_run(tmp_path, log):
 
 async def test_prompts_and_the_assistants_turns_are_recorded(tmp_path, log):
     lab = await Lab(tmp_path, text=LAB).start()
-    telemetry = LabTelemetry(log, lab.session, "day2_answers.py")
+    telemetry = LabTelemetry(log, lab.session, "day2_workspace.py")
     ids = [cell.id for cell in lab.session.notebook.cells]
 
     def item(**fields):
@@ -232,7 +232,7 @@ def test_help_hints_tabs_and_the_lab_opened_are_recorded(tmp_path, log):
 
     from .fakes import FakeKernel
 
-    path = tmp_path / "day2_answers.py"
+    path = tmp_path / "day2_workspace.py"
     path.write_text(LAB)
     session = LabSession.open(LabFiles(path), FakeKernel(), delays=Delays(save=0, lint=0, output=0))
 
@@ -260,7 +260,7 @@ def test_help_hints_tabs_and_the_lab_opened_are_recorded(tmp_path, log):
     events = read(log)
     kinds = [event["type"] for event in events]
     assert kinds[0] == "workspace_started" and kinds[-1] == "workspace_stopped"
-    assert of_type(events, "lab_opened")[0]["lab"] == "day2_answers.py"
+    assert of_type(events, "lab_opened")[0]["lab"] == "day2_workspace.py"
     assert of_type(events, "cell_reset")[0]["exercise"] == "2.2.1"
     assert (
         of_type(events, "hint_opened")[0] | {"summary": "Hint 1", "exercise": "2.2.1"}

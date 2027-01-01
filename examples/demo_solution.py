@@ -1,4 +1,4 @@
-"""Reference solutions for the Workspace demo lab (`demo_answers.py`)."""
+"""Reference solutions for the Workspace demo lab (`demo_workspace.py`)."""
 
 
 def precision_recall(scores: list[float], labels: list[int], threshold: float) -> tuple[float, float]:

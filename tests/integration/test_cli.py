@@ -14,7 +14,7 @@ LAB = "# %%\nimport os\nprint('ran in', os.path.basename(os.getcwd()))\n"
 
 
 async def test_started_from_the_command_line_a_lab_can_be_run_in_the_browser(tmp_path):
-    lab = tmp_path / "day1_answers.py"
+    lab = tmp_path / "day1_workspace.py"
     lab.write_text(LAB)
     environment = {**os.environ, "HOME": str(tmp_path), "PYTHONUNBUFFERED": "1"}
     process = await asyncio.create_subprocess_exec(
@@ -51,7 +51,7 @@ async def test_started_from_the_command_line_a_lab_can_be_run_in_the_browser(tmp
 async def test_started_without_a_lab_one_can_be_opened_from_the_page(tmp_path):
     (tmp_path / ".git").mkdir()
     (tmp_path / "1.1-intro").mkdir()
-    (tmp_path / "1.1-intro" / "day1_answers.py").write_text(LAB)
+    (tmp_path / "1.1-intro" / "day1_workspace.py").write_text(LAB)
     environment = {**os.environ, "HOME": str(tmp_path), "PYTHONUNBUFFERED": "1"}
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "aisb_workspace.cli", "--foreground", "--python", sys.executable,
@@ -70,9 +70,9 @@ async def test_started_without_a_lab_one_can_be_opened_from_the_page(tmp_path):
                 while (reply := json.loads(await ws.recv()))["type"] != "reply":
                     pass  # who is connected, announced on joining
                 labs = reply["labs"]
-                assert [lab["path"] for lab in labs] == ["1.1-intro/day1_answers.py"]
+                assert [lab["path"] for lab in labs] == ["1.1-intro/day1_workspace.py"]
 
-                await ws.send(json.dumps({"op": "open_lab", "path": "1.1-intro/day1_answers.py"}))
+                await ws.send(json.dumps({"op": "open_lab", "path": "1.1-intro/day1_workspace.py"}))
                 while (event := json.loads(await ws.recv()))["type"] != "init":
                     pass
                 await ws.send(json.dumps({"op": "run", "ids": [event["cells"][0]["id"]]}))

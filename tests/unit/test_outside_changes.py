@@ -230,7 +230,7 @@ async def test_typing_done_while_saving_is_paused_is_kept_when_the_lab_closes(la
 
     await lab.session.close()
 
-    kept = list((lab.path.parent / ".aisb-workspace").glob("day1_answers.py.unsaved-*.py"))
+    kept = list((lab.path.parent / ".aisb-workspace").glob("day1_workspace.py.unsaved-*.py"))
     assert len(kept) == 1 and "typed_while_paused" in kept[0].read_text()
 
 

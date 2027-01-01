@@ -21,7 +21,7 @@ The labs that open in Workspace are on its
 
 For now, while Workspace is a proof of concept:
 
-- The lab files (`*_answers.py`) on that branch are written by hand, not generated from the
+- The lab files (`*_workspace.py`) on that branch are written by hand, not generated from the
   sections' `*_solution.py` files, so they can take whatever form suits Workspace. They still use
   the generated `*_test.py` files and the shared utilities.
 - Everything else on the branch must keep working without Workspace: each section's
@@ -48,8 +48,8 @@ The wheel contains the interface, and its dependencies include Claude Code for t
 ## Running a lab
 
 ```bash
-aisb-workspace path/to/day2_answers.py   # open this lab
-aisb-workspace                           # choose a lab in the page
+aisb-workspace path/to/section2_workspace.py   # open this lab
+aisb-workspace                                 # choose a lab in the page
 ```
 
 Workspace starts in the background, prints its address and returns: closing the terminal, or
@@ -70,7 +70,7 @@ aisb-workspace stop alice    # the one started with --name alice
 
 `--foreground` runs it in the terminal instead, until Ctrl+C, for development.
 
-Click the lab's title to open another. Workspace opens labs (files named `*_answers.py`)
+Click the lab's title to open another. Workspace opens labs (files named `*_workspace.py`)
 only from the git repository it started in: the lab's, or else the current folder's (the
 current folder itself outside a repository). One lab is open at a time; opening another
 saves the current one and stops its Python. A lab open in another Workspace of the checkout
@@ -175,7 +175,7 @@ notice then offers to restore what you typed.
 
 One Workspace has one lab open for everyone connected to it. To work on your own, choose
 **Copy this lab…** in the labs menu (click the lab's title): it writes the lab as it is on
-screen to `<lab>_<name>_answers.py` next to it, and shows the command that opens the copy in a
+screen to `<lab>_<name>_workspace.py` next to it, and shows the command that opens the copy in a
 second Workspace, with its own Python and assistant. Files the lab itself writes next to it
 (in Day 2, `prompts/` and `logs/`) are shared with the original.
 

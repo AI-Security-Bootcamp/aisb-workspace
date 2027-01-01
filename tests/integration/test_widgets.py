@@ -32,7 +32,7 @@ interact(lambda n: print("n is", n), n=slider);
 
 @pytest.fixture
 async def lab(tmp_path):
-    path = tmp_path / "day1_answers.py"
+    path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)
     files = LabFiles(path)
     session = LabSession.open(

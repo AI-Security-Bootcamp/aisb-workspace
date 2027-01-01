@@ -7,7 +7,7 @@ def lab_in_repository(tmp_path):
     (tmp_path / ".git").mkdir()
     section = tmp_path / "2.2-monitoring"
     section.mkdir()
-    lab = section / "day2_answers.py"
+    lab = section / "day2_workspace.py"
     lab.write_text("")
     return LabFiles(lab)
 
@@ -23,7 +23,7 @@ def test_the_repository_root_is_where_dot_git_is(tmp_path):
     files = lab_in_repository(tmp_path)
 
     assert files.root == tmp_path
-    assert files.display_path(files.lab_path) == "2.2-monitoring/day2_answers.py"
+    assert files.display_path(files.lab_path) == "2.2-monitoring/day2_workspace.py"
 
 
 def test_python_prefers_the_command_line_then_the_lab_then_the_active_environment(tmp_path, monkeypatch):

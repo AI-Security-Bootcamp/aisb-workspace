@@ -1,4 +1,4 @@
-"""Helpers for the Workspace demo lab (`demo_answers.py`).
+"""Helpers for the Workspace demo lab (`demo_workspace.py`).
 
 The lab links to this file, so it also serves to try the file viewer.
 """

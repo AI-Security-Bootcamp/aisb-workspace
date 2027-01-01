@@ -7,12 +7,12 @@ while retaining the option to complete all exercises entirely manually and surfa
 
 ## Lab files
 - The bootcamp content is structured into labs: series of exercises that participants complete in pairs. Most exercises are coding exercises but can also be conceptual or something in between.
-- Instructions for each lab are provided as one Python `*_answers.py` file in format documented in [FILE-FORMAT.md](./docs/FILE-FORMAT.md).
+- Instructions for each lab are provided as one Python `*_workspace.py` file in format documented in [FILE-FORMAT.md](./docs/FILE-FORMAT.md).
 - The content lives in [aisb](https://github.com/AI-Security-Bootcamp/aisb) repository. The single source of truth are `*_solution.py` files located there.
-  The build system generates other files from them including the `*_answers.py` files (see also [Writing *_solution.py files](https://github.com/AI-Security-Bootcamp/aisb/blob/main/CLAUDE.md#writing-_solutionpy-files)).
+  The build system generates other files from them including the `*_workspace.py` files (see also [Writing *_solution.py files](https://github.com/AI-Security-Bootcamp/aisb/blob/main/CLAUDE.md#writing-_solutionpy-files)).
 
-**Important note:** This is currently a PoC. The public version on `AI-Security-Bootcamp/aisb` `main` doesn't currently support `*_answers.py` files in the format accepted by Workspace. 
-Instead, any code relevant for AISB workspace lives in the `aisb-workspace` branch of `AI-Security-Bootcamp/aisb` for now. `*_answers.py` files there are not generated from a `*_solution.py` file in order to give us maximal freedom in what answer files look like and so that we don't need to worry about instructions that apply only in the old or the new context. The new `*_answers.py` files in `aisb-workspace` branch still rely on the same generated `_test.py` and utility files. Changes in `aisb-workspace` must be backwards compatible: `*_instructions.md` files there must be still usable without AISB Workspace.
+**Important note:** This is currently a PoC. The public version on `AI-Security-Bootcamp/aisb` `main` doesn't currently support `*_workspace.py` files in the format accepted by Workspace. 
+Instead, any code relevant for AISB workspace lives in the `aisb-workspace` branch of `AI-Security-Bootcamp/aisb` for now. `*_workspace.py` files there are not generated from a `*_solution.py` file in order to give us maximal freedom in what these files look like and so that we don't need to worry about instructions that apply only in the old or the new context. The new `*_workspace.py` files in `aisb-workspace` branch still rely on the same generated `_test.py` and utility files. Changes in `aisb-workspace` must be backwards compatible: `*_instructions.md` files there must be still usable without AISB Workspace.
 
 ## Guiding principles
 When designing a non-trivial feature, follow these principles.
@@ -42,13 +42,13 @@ Python 3.11+, managed with [uv](https://docs.astral.sh/uv/). `uv sync` installs 
 | `ui/` | The interface in the browser: Vite, React and TypeScript. `src/protocol.ts` mirrors `docs/PROTOCOL.md`; `connection.ts` is the WebSocket; `store.ts` holds the tab's state and the pure function that applies each event to it; `workspace.ts` joins the two and is what components call. Components sit in folders by what they draw (`cells/`, `forms/`, `outputs/`, `files/`, `outline/`, `markdown/`, `editor/`, `assistant/` for the chat panel, its activity trail and the questions offered next to cells, `review/` for keeping or reverting the assistant's edits, `widgets/` for ipywidgets: the comm layer over the WebSocket and the widget manager, which loads with the first widget). Outputs are drawn by JupyterLab's own renderers (`outputs/jupyter.ts`). |
 | `src/aisb_workspace/server/static/` | The built interface, which the server serves. Build output: not in git, shipped in the wheel. |
 | `scripts/build.sh` | Builds the interface and then a wheel that contains it, for installing on participants' machines. |
-| `examples/` | `demo_answers.py`, a small offline lab that uses every kind of cell and output; use it to try a change to the interface. |
+| `examples/` | `demo_workspace.py`, a small offline lab that uses every kind of cell and output; use it to try a change to the interface. |
 | `docs/PROTOCOL.md` | The messages between browser and server. Update it with any change to operations or events. |
 | `docs/FILE-FORMAT.md` | Specification of the lab file format. Update it with any change to `labfile/`. |
 | `tests/unit/` | Unit tests. They use the scripted kernel in `fakes.py`, a fake clock and zero delays, so none waits for real time. |
 | `tests/integration/` | Tests that start a real kernel or run the real linter. |
 
-Run a lab with `uv run aisb-workspace --foreground path/to/day2_answers.py` and open the link it prints; without `--foreground` it starts in the background (stop it with `uv run aisb-workspace stop`).
+Run a lab with `uv run aisb-workspace --foreground path/to/section2_workspace.py` and open the link it prints; without `--foreground` it starts in the background (stop it with `uv run aisb-workspace stop`).
 A source checkout has no interface until it is built: `cd ui && npm install && npm run build` (Node 22).
 
 Checks, each run from the repository root:
@@ -78,7 +78,7 @@ While working on the interface, `npm run dev` serves it with live reload and pas
 lab files on to a Workspace you have started (`AISB_WORKSPACE_PORT`, default 8765). Open the address
 Vite prints: the dev server passes its page's WebSocket on as if it came from Workspace's own page
 (`ui/vite.config.ts`), so Workspace's access checks accept it.
-Check a change in a real browser against `examples/demo_answers.py` before calling it done.
+Check a change in a real browser against `examples/demo_workspace.py` before calling it done.
 The assistant in a Workspace started this way is the real one and costs a few cents per turn;
 `--no-assistant` starts without it, and the interface must then show no trace of one.
 
