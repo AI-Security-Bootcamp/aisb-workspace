@@ -47,6 +47,8 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
   const relaying = useRef(relayWorks);
   relaying.current = relayWorks;
   const host = useRef<HTMLDivElement>(null);
+  // The terminal now on screen: a Run or Paste from the page puts the keyboard in it.
+  const current = useRef<Terminal | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "connecting" });
   // Bumped to connect again: after the session ended, or the connection was lost.
   const [attempt, setAttempt] = useState(0);
@@ -119,8 +121,10 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
     const fitWhenResized = new ResizeObserver(() => fit.fit());
     fitWhenResized.observe(host.current!);
     terminal.focus();
+    current.current = terminal;
 
     return () => {
+      current.current = null;
       stopFollowingTheme();
       fitWhenResized.disconnect();
       typing.dispose();
@@ -152,13 +156,16 @@ export default function TerminalPanel({ forwards, uses, connection, relayWorks, 
     setAttempt((count) => count + 1);
   };
 
-  // A Run while the session had ended or the connection was lost starts the session on the server:
-  // reconnect, so what it runs is in view and nobody runs it twice thinking nothing happened.
+  // After a Run or Paste, typing goes to the terminal: a pasted command is there to be edited, and
+  // Enter must not press the button again. A Run while the session had ended or the connection was
+  // lost starts the session on the server: reconnect, so what it runs is in view and nobody runs it
+  // twice thinking nothing happened. The new terminal takes the keyboard when it is set up.
   const lastUses = useRef(uses);
   useEffect(() => {
     if (uses === lastUses.current) return;
     lastUses.current = uses;
     if (status.kind === "ended" || status.kind === "disconnected") again();
+    else current.current?.focus();
   }, [uses, status.kind]);
 
   // The terminal's own socket cannot tell that it stalled (see connection.ts); the page's
