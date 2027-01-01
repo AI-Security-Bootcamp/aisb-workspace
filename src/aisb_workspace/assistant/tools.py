@@ -336,11 +336,14 @@ class NotebookTools:
         images: list[dict[str, str]] = []
         all_ok = True
         token = secrets.token_hex(4)
-        for cell_id in arguments["cell_ids"]:
-            try:
-                cell = self._session.notebook.get(cell_id)
-            except UnknownCell as error:
-                return _error(error)
+        # Every id is checked before any cell runs: an unknown one found half way would
+        # replace the results of the cells already run, and the model would run them again.
+        try:
+            cells = [self._session.notebook.get(cell_id) for cell_id in arguments["cell_ids"]]
+        except UnknownCell as error:
+            return _error(error)
+        for cell in cells:
+            cell_id = cell.id
             if cell.cell_type != "code":
                 continue
             # The limit counts from when the cell starts, so waiting behind the
