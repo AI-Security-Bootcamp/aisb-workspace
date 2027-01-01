@@ -11,6 +11,7 @@ while retaining the option to complete all exercises entirely manually and surfa
 - The content lives in [aisb](https://github.com/AI-Security-Bootcamp/aisb) repository. The single source of truth are `*_solution.py` files located there.
   The build system generates other files from them including the `*_workspace.py` files (see also [Writing *_solution.py files](https://github.com/AI-Security-Bootcamp/aisb/blob/main/CLAUDE.md#writing-_solutionpy-files)).
 
+- CI checks that the course's current labs can be read and saved without changes (`aisb_utils/check_labs.py` in `aisb`), and the course's CI runs the same check with Workspace's `main`. A change to the format that existing labs do not fit has to keep reading them.
 - Participants never work in the handed-out `*_workspace.py` file: opening it opens their copy, `*_answers.py`.
 
 **Important note:** Any code relevant for AISB Workspace, including the `*_workspace.py` files and the build that generates them, lives in the `aisb-workspace` branch of `AI-Security-Bootcamp/aisb` for now, not on `main`. Changes there must be backwards compatible: the `*_instructions.md` files must stay usable without AISB Workspace.

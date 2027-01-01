@@ -50,7 +50,7 @@ jobs:
         run: uv run pytest -n auto
 
   lint:
-    name: Lint and types
+    name: Lint, types and the course's labs
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -74,6 +74,12 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check .
       - name: Mypy
         run: uv run mypy
+      # The bootcamp's labs as they are now: a change here must not break them. The course's CI runs
+      # the same check with this repository's main. Its branch changes to main once the labs are there.
+      - name: The course's labs can be read and saved without changes
+        run: |
+          git clone -q --depth 1 --branch aisb-workspace https://github.com/AI-Security-Bootcamp/aisb "$RUNNER_TEMP/aisb"
+          uv run python "$RUNNER_TEMP/aisb/aisb_utils/check_labs.py"
 
   interface:
     name: Interface and wheel
