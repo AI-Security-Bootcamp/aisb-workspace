@@ -103,6 +103,7 @@ The tool in this repo needs to be fit for purpose, easy to use, but not over-eng
 - Make sure to write clean and maintainable code. Think about clear purpose for APIs and apt names.
 - Make sure code is modular to avoid accumulating complexity.
 - Consider different options and their pros and cons for non-trivial changes.
+- README.md should only contain information relevant to using Workspace, not implementation details.
 
 ### Writing tests
 - Test each behaviour once, at the cheapest layer that can prove it.
