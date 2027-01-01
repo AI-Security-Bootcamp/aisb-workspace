@@ -189,12 +189,8 @@ jupytext's own `jupyter:` section) are ignored and preserved.
 
 ## Answers files
 
-Opening `section2_workspace.py` opens `section2_answers.py` next to it, which Workspace makes
-the first time from the handed-out lab. The handed-out lab itself never changes, so an update
-to it (`git pull`) cannot conflict with anyone's work. "Copy this lab…" makes another answers
-file, `section2_<name>_answers.py`, for working alone.
-
-An answers file is a lab file whose header also says what it was made from:
+An answers file (`*_answers.py`) is a participant's copy of a handed-out lab: a lab file whose header
+also says what it was made from.
 
 ```python
 # ---
@@ -206,13 +202,10 @@ An answers file is a lab file whose header also says what it was made from:
 # ---
 ```
 
-- `copied_from` is the handed-out lab, in the same folder. "Reset to original" puts a cell back
-  to how that file has it now. A file named `*_answers.py` without it is not Workspace's: it is
-  never opened or changed.
-- `copied_version` is the version of that lab, as git's own ID for its content
-  (`git hash-object`), so that git can still give the version back once the lab was updated.
-
-With `--authoring`, Workspace opens the handed-out lab itself.
+| Setting | Meaning |
+|---|---|
+| `copied_from` | The handed-out lab: the name of a file in the same folder. |
+| `copied_version` | The version of that lab the answers hold: git's ID for its content (`git hash-object`). |
 
 ## Reference solutions
 
