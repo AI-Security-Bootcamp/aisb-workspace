@@ -264,7 +264,7 @@ async def test_a_server_started_in_the_terminal_is_found_and_one_started_elsewhe
 
     from aisb_workspace.core.ports import Forward, Ports
 
-    ports = Ports(tmp_path / "ports.json", terminal.processes)
+    ports = Ports(tmp_path / "ports.json", lambda: dict.fromkeys(terminal.processes()))
     inside, outside = free_port(), free_port()
     terminal.ensure()
     terminal.paste(f"{sys.executable} -m http.server {inside} --bind 127.0.0.1", execute=True)
@@ -306,7 +306,7 @@ async def test_servers_of_a_workspace_started_in_the_terminal_are_not_the_partic
         "time.sleep(60)\n"
     )
     workspace.chmod(0o755)
-    ports = Ports(tmp_path / "ports.json", terminal.processes)
+    ports = Ports(tmp_path / "ports.json", lambda: dict.fromkeys(terminal.processes()))
     terminal.ensure()
     terminal.paste(str(workspace), execute=True)
     try:

@@ -775,8 +775,14 @@ a.link {
   white-space: nowrap;
 }
 
+/* The assistant's own mark, on the servers it started. */
+.port-label .icon {
+  color: var(--assistant);
+}
+
 /* Not stretched like the menu's other buttons. */
 .port-row .icon-button,
+.port-row .port-stop,
 .port-add .button {
   flex: none;
   width: auto;

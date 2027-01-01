@@ -27,6 +27,7 @@ from claude_agent_sdk import (
     tool,
 )
 
+from ..core.servers import Servers
 from ..core.session import LabSession
 from ..core.terminal import Terminal
 from ..core.views import View
@@ -93,13 +94,19 @@ class Assistant:
     """One ongoing conversation with Claude Code about the lab."""
 
     def __init__(
-        self, session: LabSession, settings: AssistantSettings | None = None, terminal: Terminal | None = None
+        self,
+        session: LabSession,
+        settings: AssistantSettings | None = None,
+        terminal: Terminal | None = None,
+        servers: Servers | None = None,
     ):
         self._session = session
         self._settings = settings or AssistantSettings()
         # The participant's terminal, which the assistant can read (not type into).
         self._terminal = terminal
-        self._tools = NotebookTools(session, terminal, self._offer_view)
+        # Runs the servers the assistant starts for its views.
+        self._servers = servers
+        self._tools = self._new_tools()
         # Claude Code keeps each conversation under an id, and can take it up again after a restart.
         self._conversation, cost = self._earlier_conversation()
         # Until the next message: the assistant remembers the lab from before it was closed.
@@ -171,7 +178,7 @@ class Assistant:
             self._prompts.put_nowait(None)
             await self._worker
         self._tools.close()
-        self._tools = NotebookTools(self._session, self._terminal, self._offer_view)
+        self._tools = self._new_tools()
         self._set_running(False)
 
     # ---- the conversation ----
@@ -248,7 +255,7 @@ class Assistant:
             system_prompt={
                 "type": "preset",
                 "preset": "claude_code",
-                "append": system_prompt(self._session, self._terminal),
+                "append": system_prompt(self._session, self._terminal, servers=self._servers is not None),
             },
             mcp_servers={
                 MCP_SERVER: create_sdk_mcp_server(MCP_SERVER, tools=[_sdk_tool(spec) for spec in specs])
@@ -263,7 +270,11 @@ class Assistant:
             # authoring instructions only if it chooses to.
             setting_sources=[],
             include_partial_messages=True,
-            extra_args={"append-subagent-system-prompt": subagent_prompt(self._session)},
+            extra_args={
+                "append-subagent-system-prompt": subagent_prompt(
+                    self._session, servers=self._servers is not None
+                )
+            },
             cwd=str(self._session.files.folder),
             resume=self._conversation if resume else None,
             session_id=None if resume else self._conversation,
@@ -320,6 +331,9 @@ class Assistant:
         if not notes:
             return text
         return "<lab_context>\n" + "\n".join(notes) + "\n</lab_context>\n\n" + text
+
+    def _new_tools(self) -> NotebookTools:
+        return NotebookTools(self._session, self._terminal, self._servers, self._offer_view)
 
     def _offer_view(self, view: View) -> None:
         """Put a button for the view into the chat.

@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { View } from "../protocol";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
-import { viewUrl } from "./address";
 
 /**
  * What a view may do in its frame: all an ordinary page may, in its own origin, except replace
@@ -11,26 +10,37 @@ import { viewUrl } from "./address";
 const ALLOWED =
   "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox";
 
-/** A view in the side panel. `reloads` counts the participant's Reloads. */
-export function ViewPanel({ view, reloads }: { view: View; reloads: number }) {
+interface ViewPanelProps {
+  view: View;
+  /** Null while the server it needs is not running. */
+  url: string | null;
+  /** Counts the participant's Reloads. */
+  reloads: number;
+}
+
+/** A view in the side panel. */
+export function ViewPanel({ view, url, reloads }: ViewPanelProps) {
+  if (url === null) return <p className="side-panel-message">The server for this page is not running.</p>;
+  if (view.unframed) return <p className="side-panel-message">This page only opens in a tab of its own.</p>;
   // A new key makes a new frame, which loads the page afresh.
   return (
     <iframe
-      key={`${view.name}/${view.revision}/${reloads}`}
+      key={`${url}/${view.revision}/${reloads}`}
       className="view-frame"
       title={view.title}
-      src={viewUrl(view.name)}
+      src={url}
       sandbox={ALLOWED}
     />
   );
 }
 
 /** The panel's controls while a view is in front. */
-export function ViewActions({ name, onReload }: { name: string; onReload(): void }) {
+export function ViewActions({ url, onReload }: { url: string | null; onReload(): void }) {
+  if (url === null) return null;
   return (
     <>
       <IconButton icon="restart" size={14} label="Reload the page" onClick={onReload} />
-      <a className="link" href={viewUrl(name)} target="_blank" rel="noopener noreferrer">
+      <a className="link" href={url} target="_blank" rel="noopener noreferrer">
         Open in new tab <Icon name="external" size={12} />
       </a>
     </>

@@ -1,9 +1,10 @@
 import type { MouseEvent, ReactNode } from "react";
-import { useOpenView } from "../context";
+import { useOpenView, useWorkspaceState } from "../context";
+import type { View } from "../protocol";
 import { viewUrl } from "./address";
 
 interface ViewLinkProps {
-  name: string;
+  view: View;
   className: string;
   onOpen?(): void;
   children: ReactNode;
@@ -11,23 +12,37 @@ interface ViewLinkProps {
 
 /**
  * Opens a view beside the lab. It is a link to the view's own address, so a Ctrl- or Cmd-click,
- * a middle click and the browser's own menu open it in a new tab.
+ * a middle click and the browser's own menu open it in a new tab. A view that forbids being
+ * shown in a frame opens there in any case.
  */
-export function ViewLink({ name, className, onOpen, children }: ViewLinkProps) {
+export function ViewLink({ view, className, onOpen, children }: ViewLinkProps) {
+  const state = useWorkspaceState();
   const openView = useOpenView();
-  const onClick = (event: MouseEvent) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    openView(name);
+  const url = viewUrl(view, state.path, state.ports ?? []);
+  const openBeside = () => {
+    openView(view.name);
     onOpen?.();
+  };
+  if (url === null) {
+    // Its server is not running: the panel says so.
+    return (
+      <button type="button" className={className} onClick={openBeside}>
+        {children}
+      </button>
+    );
+  }
+  const onClick = (event: MouseEvent) => {
+    if (view.unframed || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openBeside();
   };
   return (
     <a
       className={className}
-      href={viewUrl(name)}
+      href={url}
       target="_blank"
       rel="noopener noreferrer"
-      title="Open beside the lab (Ctrl- or Cmd-click: in a new tab)"
+      title={view.unframed ? "Open in a new tab" : "Open beside the lab (Ctrl- or Cmd-click: in a new tab)"}
       onClick={onClick}
     >
       {children}

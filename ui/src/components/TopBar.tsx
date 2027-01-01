@@ -111,7 +111,7 @@ export function TopBar({ state, chatOpen, onToggleChat, terminalOpen, onToggleTe
         <Icon name="restart" size={14} /> <span className="button-label">Restart</span>
       </button>
       <OutlineMenu cells={state.cells} />
-      <FilesMenu files={state.files} views={state.views} />
+      <FilesMenu files={state.files} views={state.views.filter((view) => view.kind === "files")} />
       <button
         type="button"
         className={terminalOpen ? "button active" : "button"}
@@ -121,7 +121,14 @@ export function TopBar({ state, chatOpen, onToggleChat, terminalOpen, onToggleTe
       >
         <Icon name="terminal" size={14} /> <span className="button-label">Terminal</span>
       </button>
-      {state.ports !== null && <PortsMenu forwards={state.ports} relayWorks={state.relayedAddressesWork} />}
+      {state.ports !== null && (
+        <PortsMenu
+          forwards={state.ports}
+          relayWorks={state.relayedAddressesWork}
+          lab={state.path}
+          views={state.views}
+        />
+      )}
       {state.assistant && <AssistantButton open={chatOpen} running={state.assistant.running} onToggle={onToggleChat} />}
       <ThemeButton />
 

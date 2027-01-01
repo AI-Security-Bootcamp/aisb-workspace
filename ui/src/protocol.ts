@@ -175,6 +175,10 @@ export interface View {
   title: string;
   /** Grows when the assistant shows it again: an open page is then out of date. */
   revision: number;
+  /** Files that Workspace serves, or a server the assistant started. */
+  kind: "files" | "server";
+  /** Its server forbids showing it in a frame: it opens in a new tab only. */
+  unframed: boolean;
 }
 
 /** A version of the handed-out lab that the open copy of it does not have yet. */
@@ -339,6 +343,8 @@ export interface Forward {
   added: boolean;
   /** Something listens on it now. */
   listening: boolean;
+  /** Set if the assistant started it, for the view `name` of the lab at this path. */
+  server: { lab: string; name: string } | null;
 }
 
 /** The forwarded ports: sent when a tab connects and whenever the list changes. */
@@ -681,6 +687,8 @@ export interface Operations {
   add_port: { fields: { port: number }; reply: NoReply };
   /** Stop relaying it; one found in the terminal stays removed until its port closes. */
   remove_port: { fields: { port: number }; reply: NoReply };
+  /** Stop the server the assistant started that listens on this port. */
+  stop_server: { fields: { port: number }; reply: NoReply };
   /** A hint (`<details>` in the lab's text) was opened; recorded for the instructors. */
   hint_opened: { fields: { cell: string; summary: string }; reply: NoReply };
   /** The name the others see for this tab; "" goes back to "Guest 2". */

@@ -16,9 +16,11 @@ from typing import Any
 
 from ..core import outputs
 from ..core.document import Cell, UnknownCell
+from ..core.ports import Server
+from ..core.servers import OUTPUT_LINES, START_LIMIT, ServerFailed, Servers
 from ..core.session import CellLocked, LabSession
 from ..core.terminal import Terminal
-from ..core.views import NAME_RULE, View, ViewError
+from ..core.views import NAME_RULE, View, ViewError, check_name
 from ..labfile import FormError, parse_form
 
 DEFAULT_RUN_TIMEOUT = 120.0
@@ -58,10 +60,13 @@ class NotebookTools:
         self,
         session: LabSession,
         terminal: Terminal | None = None,
+        servers: Servers | None = None,
         on_view: Callable[[View], None] = lambda view: None,
     ):
         self._session = session
         self._terminal = terminal
+        # The servers the assistant starts for its views; None where it cannot.
+        self._servers = servers
         # Called with each view shown, to offer it to the participant.
         self._on_view = on_view
         # Cells changed by someone else (the participant, an undo, the lab file) since the
@@ -79,6 +84,36 @@ class NotebookTools:
             self.changed_by_participant.update(event["changed"])
 
     def specs(self) -> list[ToolSpec]:
+        return self._notebook_specs() + (self._server_specs() if self._servers else [])
+
+    def _server_specs(self) -> list[ToolSpec]:
+        name = {"type": "string", "description": f"The view's name: {NAME_RULE}."}
+        return [
+            ToolSpec(
+                "start_server",
+                "Start a web server and offer its page to the participant, as show_view does for files. "
+                "Only for a page that needs live data or computation. The command runs in the lab's folder "
+                "with the lab's Python environment active, and keeps running after your turn. Waits up to "
+                f"{START_LIMIT:.0f} seconds for it to listen on a port, which Workspace finds by itself. If "
+                "it does not, it is stopped and you get its output. A server with the same name is replaced.",
+                _schema(
+                    ["name", "title", "command"],
+                    name=name,
+                    title={"type": "string", "description": "What the page shows, in a few words."},
+                    command={"type": "string", "description": "The shell command that runs the server."},
+                ),
+                self.start_server,
+            ),
+            ToolSpec(
+                "stop_server",
+                f"Stop a server you started with start_server, and get the last {OUTPUT_LINES} lines it "
+                "printed. To look into a page that fails, stop its server, read that and start it again.",
+                _schema(["name"], name=name),
+                self.stop_server,
+            ),
+        ]
+
+    def _notebook_specs(self) -> list[ToolSpec]:
         return [
             ToolSpec(
                 "list_cells",
@@ -398,6 +433,43 @@ class NotebookTools:
             f"http://view-{view.name}.localhost:<Workspace's port>/."
         )
 
+    async def start_server(self, arguments: dict[str, Any]) -> ToolResult:
+        assert self._servers is not None
+        try:
+            server = self._server(arguments["name"])
+            started = await self._servers.start(
+                server, arguments["command"], self._session.files.folder, self._session.environment
+            )
+        except (ViewError, ServerFailed) as error:
+            output = error.output if isinstance(error, ServerFailed) else ""
+            return _error(f"{error}{_printed(output)}")
+        view = self._session.views.show_server(server.name, arguments["title"], started.unframed)
+        self._on_view(view)
+        text = (
+            f"The server listens on port {started.port}. The participant now has a button that opens "
+            f"“{view.title}”" + (" in a new tab." if started.unframed else ".")
+        )
+        if started.any_address:
+            text += (
+                " It listens on every address of this machine, so others may reach it: start it again, "
+                "bound to 127.0.0.1."
+            )
+        return ToolResult(text)
+
+    async def stop_server(self, arguments: dict[str, Any]) -> ToolResult:
+        assert self._servers is not None
+        try:
+            output = await asyncio.to_thread(self._servers.stop, self._server(arguments["name"]))
+        except ViewError as error:
+            return _error(error)
+        if output is None:
+            return ToolResult(f"No server called {arguments['name']} was running.")
+        return ToolResult(f"Stopped.{_printed(output)}")
+
+    def _server(self, name: str) -> Server:
+        files = self._session.files
+        return Server(files.display_path(files.lab_path), check_name(name))
+
     async def read_terminal(self, arguments: dict[str, Any]) -> ToolResult:
         if self._terminal is None:
             return ToolResult("This Workspace has no terminal.", is_error=True)
@@ -425,6 +497,11 @@ class NotebookTools:
 # What `untrusted` says a block of text is.
 LAB_OUTPUT = "output of the lab's code"
 TERMINAL_OUTPUT = "text from the participant's terminal"
+SERVER_OUTPUT = "what the server printed"
+
+
+def _printed(output: str) -> str:
+    return f"\n{untrusted(output, SERVER_OUTPUT, secrets.token_hex(4))}" if output else " It printed nothing."
 
 
 def untrusted(text: str, what: str, token: str) -> str:

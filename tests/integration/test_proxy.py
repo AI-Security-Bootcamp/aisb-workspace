@@ -220,7 +220,8 @@ def test_the_page_lists_the_forwarded_ports_and_edits_the_list(workspace, client
 
         assert next_ports() == []
         page.send_json({"op": "add_port", "port": lab_port, "req": 1})
-        assert next_ports() == [{"port": lab_port, "label": "", "added": True, "listening": False}]
+        [forward] = next_ports()
+        assert (forward["port"], forward["added"], forward["listening"]) == (lab_port, True, False)
         page.send_json({"op": "add_port", "port": 0, "req": 2})
         while (reply := page.receive_json())["type"] != "reply" or reply["req"] != 2:
             pass

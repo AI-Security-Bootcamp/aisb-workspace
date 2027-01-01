@@ -2,9 +2,9 @@
 // trail of what it did in the lab, with a box to write to it underneath.
 
 import { memo, useDeferredValue, useMemo } from "react";
-import { useWorkspace } from "../context";
+import { useWorkspace, useWorkspaceState } from "../context";
 import { Markdown } from "../markdown/Markdown";
-import type { AssistantSnapshot, TurnEndChatItem, UserChatItem } from "../protocol";
+import type { AssistantSnapshot, TurnEndChatItem, UserChatItem, ViewChatItem } from "../protocol";
 import { formatDuration } from "../ui/Elapsed";
 import { PartBoundary } from "../ui/ErrorBoundary";
 import { Icon } from "../ui/Icon";
@@ -95,11 +95,7 @@ function BlockView({ block }: { block: TranscriptBlock }) {
     case "turn_end":
       return <TurnEnd item={block} />;
     case "view":
-      return (
-        <ViewLink name={block.name} className="view-chip">
-          <Icon name="chart" size={15} /> {block.title}
-        </ViewLink>
-      );
+      return <ViewChip item={block} />;
     case "notice":
       // Workspace speaking, not the assistant: a line across the conversation.
       return (
@@ -132,6 +128,22 @@ const AssistantMessage = memo(function AssistantMessage({ text, streaming }: { t
   const shown = useDeferredValue(text);
   return <Markdown source={shown} className="chat-assistant" cellMentions typeset={!streaming} />;
 });
+
+/** A page the assistant made, to open. */
+function ViewChip({ item }: { item: ViewChatItem }) {
+  const view = useWorkspaceState().views.find(({ name }) => name === item.name);
+  const label = (
+    <>
+      <Icon name="chart" size={15} /> {item.title}
+    </>
+  );
+  if (view === undefined) return <span className="view-chip">{label}</span>;
+  return (
+    <ViewLink view={view} className="view-chip">
+      {label} {view.unframed && <Icon name="external" size={12} />}
+    </ViewLink>
+  );
+}
 
 /** The quiet line that closes a turn: how long it took and what it cost. */
 function TurnEnd({ item }: { item: TurnEndChatItem }) {
