@@ -24,6 +24,7 @@ hold anything (an API error quotes the key).
 | `type` | One of the types below. |
 | `host`, `user` | The machine's host name and the system user Workspace runs as. |
 | `repo` | The repository Workspace was started in. Pairs sharing an account have one each. |
+| `instance` | Which of the repository's Workspaces: `""` for its default one, else the name it was started with (`--name`). |
 | `pid` | The Workspace process. |
 
 Events about the open lab add `lab`, its path in the repository. Events about a cell add

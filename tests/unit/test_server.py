@@ -111,6 +111,19 @@ def test_documents_next_to_the_lab_that_can_run_script_get_an_origin_of_their_ow
     assert "allow-same-origin" not in " ".join(policies)
 
 
+@pytest.mark.parametrize(("instance", "file"), [("", "ports.json"), ("alice", "ports-alice.json")])
+def test_each_instance_keeps_its_own_forwarded_ports(tmp_path, instance, file):
+    path = tmp_path / "day1_answers.py"
+    path.write_text(LAB)
+    session = LabSession.open(LabFiles(path), FakeKernel(), delays=Delays(save=0, lint=0, output=0))
+    workspace = Workspace(tmp_path, lambda path: None, OpenLab(session, assistant=None), instance=instance)
+
+    workspace.ports.add(7575)
+
+    assert (tmp_path / ".aisb-workspace" / file).is_file()
+    assert workspace.terminal.session.endswith("@alice" if instance else "")
+
+
 def test_the_page_can_ask_whether_this_browser_opens_port_addresses(workspace):
     client, _ = workspace
 

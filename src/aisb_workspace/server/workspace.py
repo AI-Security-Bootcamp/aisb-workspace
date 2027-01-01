@@ -27,6 +27,7 @@ from starlette.types import Message as ASGIMessage
 
 from ..assistant.agent import Assistant
 from ..core.files import STATE_FOLDER
+from ..core.instance import DEFAULT
 from ..core.ports import Ports, as_event
 from ..core.session import LabSession
 from ..core.telemetry import EventLog, LabTelemetry, NoLog, repository_commit
@@ -76,8 +77,11 @@ class Workspace:
         terminal: Terminal | None = None,
         port: int | None = None,
         events: EventLog | None = None,
+        instance: str = DEFAULT,
     ):
         self.root = root.resolve()
+        # Which of the checkout's Workspaces this is (see core/instance.py).
+        self.instance = instance
         self._port = port
         # The event log for the instructors; NoLog when recording is off (see core/telemetry.py).
         self.events = events or NoLog()
@@ -87,11 +91,12 @@ class Workspace:
         self.lab = initial
         self._tabs: dict[str, Outbox] = {}
         self.presence = Presence()
-        # The participant's terminal: one tmux session for this repository (see core/terminal.py).
-        self.terminal = terminal or Terminal(self.root)
+        # The participant's terminal: one tmux session for this instance (see core/terminal.py).
+        self.terminal = terminal or Terminal(self.root, instance)
         # Servers on this machine the browser opens through Workspace (see core/ports.py, proxy.py).
+        # Each instance keeps its own list; the default one the file Workspace always used.
         self.ports = Ports(
-            self.root / STATE_FOLDER / "ports.json",
+            self.root / STATE_FOLDER / (f"ports-{instance}.json" if instance else "ports.json"),
             terminal_processes=lambda: self.terminal.processes(),
             on_change=self._broadcast_ports,
             skip=[port] if port else [],

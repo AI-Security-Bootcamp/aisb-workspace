@@ -144,7 +144,17 @@ def test_each_repository_has_its_own_session():
     home = Path.home()
     assert session_name(home / "aisb") == "workspace-aisb"
     assert session_name(home / "user3" / "aisb") == "workspace-user3-aisb"
-    assert session_name(Path("/srv/labs.v2")) == "workspace-labs-v2"
+    # Outside the home directory, the whole path: two folders named alike stay apart.
+    assert session_name(Path("/srv/labs.v2")) == "workspace-srv-labs-v2"
+    assert session_name(Path("/workspace/aisb")) != session_name(Path("/data/aisb"))
+
+
+def test_each_instance_has_its_own_session():
+    home = Path.home()
+    assert session_name(home / "aisb", "alice") == "workspace-aisb@alice"
+    assert session_name(home / "aisb", "") == "workspace-aisb", "the default keeps the name it always had"
+    # No checkout's default session can be taken for another's named one.
+    assert session_name(home / "aisb-alice") != session_name(home / "aisb", "alice")
 
 
 # ---- through the server ----

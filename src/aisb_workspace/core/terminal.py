@@ -31,6 +31,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+from .instance import DEFAULT
 from .ports import short_command
 
 # What the terminal emulator in the browser (xterm.js) understands.
@@ -47,9 +48,9 @@ class TerminalUnavailable(RuntimeError):
 
 
 class Terminal:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, instance: str = DEFAULT):
         self.root = root
-        self.session = session_name(root)
+        self.session = session_name(root, instance)
 
     @property
     def available(self) -> bool:
@@ -175,14 +176,22 @@ class Terminal:
         return subprocess.run(["tmux", *arguments], input=input, capture_output=True, text=True, check=check)
 
 
-def session_name(root: Path) -> str:
+def session_name(root: Path, instance: str = DEFAULT) -> str:
     """`workspace-aisb` for ~/aisb: one session per repository, so pairs sharing an account on
-    one machine (a checkout each, as in ~/user3/aisb) do not share a terminal."""
+    one machine (a checkout each, as in ~/user3/aisb) do not share a terminal.
+
+    A checkout outside the home directory is named by its whole path, so two with the same
+    folder name do not share one either. A named instance (see core/instance.py) has a
+    session of its own: `workspace-aisb@alice`. `@` never comes from a path, so no
+    checkout's default session can take that name.
+    """
+    resolved = root.resolve()
     try:
-        where = root.resolve().relative_to(Path.home().resolve())
+        where = resolved.relative_to(Path.home().resolve())
     except ValueError:
-        where = Path(root.name)
-    return "workspace-" + (re.sub(r"[^A-Za-z0-9_-]+", "-", where.as_posix()).strip("-") or "home")
+        where = resolved
+    base = "workspace-" + (re.sub(r"[^A-Za-z0-9_-]+", "-", where.as_posix()).strip("-") or "home")
+    return f"{base}@{instance}" if instance else base
 
 
 class Pty:

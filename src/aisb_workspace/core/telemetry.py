@@ -71,13 +71,15 @@ def state_directory() -> Path:
 class EventLog:
     """An append-only JSON Lines file. Several Workspace processes may write to it at once."""
 
-    def __init__(self, path: Path, repo: Path, max_bytes: int = MAX_LOG_BYTES):
+    def __init__(self, path: Path, repo: Path, max_bytes: int = MAX_LOG_BYTES, instance: str = ""):
         self.path = path
         self._max_bytes = max_bytes
         self._context = {
             "host": socket.gethostname(),
             "user": getpass.getuser(),
             "repo": str(repo),
+            # Which of the checkout's Workspaces ("" for the default one; see core/instance.py).
+            "instance": instance,
             "pid": os.getpid(),
         }
 
