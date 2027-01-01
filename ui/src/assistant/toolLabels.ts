@@ -23,6 +23,14 @@ export function describeTool(item: ToolChatItem): ToolDescription {
   return { icon, label, outcome };
 }
 
+/** The assistant's subagents: only how many there are, not what each of them does. */
+export function describeSubagents(calls: ToolChatItem[]): string {
+  const running = calls.filter((call) => call.status === "running").length;
+  const count = running || calls.length;
+  const subagents = count === 1 ? "1 subagent" : `${count} subagents`;
+  return running > 0 ? `${subagents} running` : `Used ${subagents}`;
+}
+
 function iconAndLabel(item: ToolChatItem): Pick<ToolDescription, "icon" | "label"> {
   const input = item.input;
   const running = item.status === "running";
@@ -83,6 +91,8 @@ function iconAndLabel(item: ToolChatItem): Pick<ToolDescription, "icon" | "label
       const verb = running ? "Running a shell command" : "Ran a shell command";
       return { icon: "terminal", label: command ? [`${verb}: `, { code: command }] : [verb] };
     }
+    case "TaskStop":
+      return { icon: "stop", label: [running ? "Stopping a background task" : "Stopped a background task"] };
     case "WebSearch":
       return {
         icon: "globe",

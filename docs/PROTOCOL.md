@@ -66,7 +66,7 @@ reply, so its `base` is the source that edit produced.
 | `assistant_interrupt` | | |
 | `assistant_reset` | | |
 | `assistant_models` | | `models`: `{id, name, family, version, efforts, aliases}` for every model the assistant can use, by family, the newest first. `efforts`: the levels it has. `aliases`: other names that stand for it, such as `opus` |
-| `assistant_configure` | `model` (an `id` or one of its `aliases`), `effort` (`low`, `medium`, `high`, `xhigh` or `max`) | Applies from the next message on, in every lab opened until Workspace is restarted |
+| `assistant_configure` | `model` (an `id` or one of its `aliases`), `effort` (`low`, `medium`, `high`, `xhigh` or `max`) | Applies from the next message on (once no background task is running), in every lab opened until Workspace is restarted |
 | `list_labs` | | `labs`: `{path, title, opens, copy}` for every lab Workspace can open, sorted by path, each followed by the personal copies of it (`copy: true`). `path` is relative to the repository Workspace started in; `opens` is the file the work is in: for a handed-out lab its answers file, which is made when the lab is first opened. `title` is null if the lab names none or cannot be read. |
 | `open_lab` | `path`, as `list_labs` gives it | The answers file opens, not the handed-out lab itself (except with `--authoring`). Refused with `not_workspace_answers` if a file with that name is there that Workspace did not make. |
 | `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a Workspace of its own (`aisb-workspace --name <owner> <path>`) |
@@ -117,7 +117,7 @@ Every event has a `type`.
 
 | Type | Fields | Sent when |
 |---|---|---|
-| `init` | `tab`, `assistant`, `instance`, and everything in `notebook` below | A tab connects, or another lab was opened. `tab` identifies it. `assistant` is `{chat, running, model, effort}`, or `null` when Workspace runs without an assistant. `instance` is `{checkout, name}`: which Workspace this is, for the page to show (`checkout` as `~/aisb` in the home directory; `name` `""` for the checkout's default one). An `init` with another `path` is another lab: nothing of the last one carries over. |
+| `init` | `tab`, `assistant`, `instance`, and everything in `notebook` below | A tab connects, or another lab was opened. `tab` identifies it. `assistant` is `{chat, running, background_tasks, model, effort}`, or `null` when Workspace runs without an assistant. `instance` is `{checkout, name}`: which Workspace this is, for the page to show (`checkout` as `~/aisb` in the home directory; `name` `""` for the checkout's default one). An `init` with another `path` is another lab: nothing of the last one carries over. |
 | `no_lab` | `tab`, `instance` | A tab connects while no lab is open (Workspace was started without one). |
 | `presence` | `people`: `{tab, name, colour, cell}` for every connected tab, this one included | Someone joins, leaves, renames, or moves to another cell. `name` is `Guest N` for a tab that gave none; `colour` is an index into the interface's palette. |
 | `ports` | `forwards`: `{port, label, added, listening}` for every forwarded port, by port number | A tab connects, and whenever the list changes. `label` is the listening program's command line, shortened (`""` if unknown); `added` is true for a port the participant added rather than one found in the terminal; `listening` is whether anything listens on it now. The page opens a port at `http://<port>.localhost:<Workspace's port>/`. |
@@ -138,7 +138,7 @@ Every event has a `type`.
 | `reply` | `req`, reply fields or `error` | An operation with `req` finished. |
 | `chat_item` | `item` | A chat item was added or changed; replace the item with the same `id`. |
 | `chat_delta` | `id`, `text` | More text for the assistant message being written. |
-| `assistant_state` | `running`, `model`, `effort` | The assistant started or finished working, or its model or effort was changed. |
+| `assistant_state` | `running`, `background_tasks`, `model`, `effort` | One of them changed. `running`: the assistant is working on a reply. `background_tasks`: how many commands and subagents it left running in the background. |
 | `chat_reset` | | The conversation was cleared. |
 
 ### Cells

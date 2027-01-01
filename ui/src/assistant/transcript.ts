@@ -32,6 +32,18 @@ export function transcriptBlocks(chat: ChatItem[]): TranscriptBlock[] {
   return blocks;
 }
 
+/** One line of the activity trail: a tool call, or all the subagents of its block together. */
+export type Step = ToolChatItem | { kind: "subagents"; id: string; calls: ToolChatItem[] };
+
+export function trailSteps(calls: ToolChatItem[]): Step[] {
+  const subagents = calls.filter((call) => call.name === "Agent");
+  return calls.flatMap((call): Step[] => {
+    if (call.name !== "Agent") return [call];
+    // They share the line where the first one started.
+    return call === subagents[0] ? [{ kind: "subagents", id: call.id, calls: subagents }] : [];
+  });
+}
+
 /** Whether the assistant is working with nothing on screen to show for it yet. */
 export function isThinking(blocks: TranscriptBlock[], running: boolean): boolean {
   if (!running) return false;

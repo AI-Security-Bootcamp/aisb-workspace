@@ -27,6 +27,7 @@ interface ChatPanelProps {
 
 export function ChatPanel({ assistant, connected, focusedCell, onClearFocusedCell, focusRequest }: ChatPanelProps) {
   const workspace = useWorkspace();
+  const backgroundTasks = assistant.background_tasks;
   const blocks = useMemo(() => transcriptBlocks(assistant.chat), [assistant.chat]);
 
   // Like a messaging app: stay at the latest message, unless the participant scrolled up to read.
@@ -52,6 +53,12 @@ export function ChatPanel({ assistant, connected, focusedCell, onClearFocusedCel
           {isThinking(blocks, assistant.running) && (
             <div className="chat-thinking">
               <span className="spinner" aria-hidden="true" /> Thinking…
+            </div>
+          )}
+          {backgroundTasks > 0 && (
+            <div className="chat-thinking">
+              <span className="spinner" aria-hidden="true" />{" "}
+              {backgroundTasks === 1 ? "1 background task" : `${backgroundTasks} background tasks`} running
             </div>
           )}
         </div>

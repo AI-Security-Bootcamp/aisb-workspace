@@ -245,6 +245,8 @@ export interface AssistantSnapshot {
   chat: ChatItem[];
   /** The assistant is working on a turn. */
   running: boolean;
+  /** How many commands and subagents it left running in the background. */
+  background_tasks: number;
   /** The id of the model that answers, or a short name such as "opus". */
   model: string;
   effort: Effort;
@@ -440,6 +442,7 @@ export interface ChatDeltaEvent {
 export interface AssistantStateEvent {
   type: "assistant_state";
   running: boolean;
+  background_tasks: number;
   model: string;
   effort: Effort;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatItem, ToolChatItem } from "../protocol";
-import { isThinking, transcriptBlocks } from "./transcript";
+import { isThinking, trailSteps, transcriptBlocks } from "./transcript";
 
 const user = (id: string): ChatItem => ({ id, kind: "user", text: "Why?", cell: null });
 const says = (id: string, text = "Because.", streaming = false): ChatItem => ({
@@ -78,5 +78,18 @@ describe("isThinking", () => {
 
   it("is never true when the assistant is not running", () => {
     expect(isThinking(transcriptBlocks([user("m1")]), false)).toBe(false);
+  });
+});
+
+describe("trailSteps", () => {
+  it("puts all subagents on one line, where the first one started", () => {
+    const first = { ...tool("m2"), name: "Agent" };
+    const second = { ...tool("m4", "running"), name: "Agent" };
+
+    expect(trailSteps([tool("m1"), first, tool("m3"), second])).toEqual([
+      tool("m1"),
+      { kind: "subagents", id: "m2", calls: [first, second] },
+      tool("m3"),
+    ]);
   });
 });

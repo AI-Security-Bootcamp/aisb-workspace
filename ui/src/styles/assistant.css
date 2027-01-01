@@ -263,6 +263,10 @@
   cursor: pointer;
 }
 
+.tool-line-head.plain {
+  cursor: default;
+}
+
 .tool-icon {
   display: grid;
   place-items: center;
