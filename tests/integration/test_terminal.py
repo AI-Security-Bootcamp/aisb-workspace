@@ -50,6 +50,26 @@ async def test_a_new_session_starts_in_the_labs_python_environment(terminal, tmp
     assert terminal.environment() is None
 
 
+def test_the_environment_is_recorded_with_commands_every_tmux_has(terminal, tmp_path, monkeypatch):
+    """`new-session -e` came in tmux 3.2; Ubuntu 20.04 has 3.0."""
+    environment = tmp_path / "venv"
+    (environment / "bin").mkdir(parents=True)
+    (environment / "bin" / "activate").write_text("")
+    calls = []
+    run_tmux = terminal._tmux
+    monkeypatch.setattr(
+        terminal,
+        "_tmux",
+        lambda *arguments, **options: calls.append(arguments) or run_tmux(*arguments, **options),
+    )
+
+    terminal.ensure(environment)
+
+    created = next(arguments for arguments in calls if arguments[0] == "new-session")
+    assert "-e" not in created
+    assert terminal.environment() == environment
+
+
 async def test_code_run_in_the_terminal_is_executed_in_the_repository(terminal):
     terminal.paste("echo result-$((40 + 2))\npwd", execute=True)
 

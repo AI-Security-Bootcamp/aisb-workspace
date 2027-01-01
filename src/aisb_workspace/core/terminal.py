@@ -77,10 +77,7 @@ class Terminal:
             )
         if self._tmux("has-session", "-t", self._target).returncode == 0:
             return
-        # The session's own copy of VIRTUAL_ENV records the environment it started in
-        # (see `environment`), whatever the participant activates in it later.
-        recorded = ["-e", f"{_ENVIRONMENT}={environment}"] if environment else []
-        created = self._tmux("new-session", "-d", "-s", self.session, "-c", str(self.root), *recorded)
+        created = self._tmux("new-session", "-d", "-s", self.session, "-c", str(self.root))
         if created.returncode != 0:
             # Another request (a Run, a partner's panel) may have created it a moment ago.
             if self._tmux("has-session", "-t", self._target).returncode == 0:
@@ -92,6 +89,11 @@ class Terminal:
         self._tmux("set-option", "-t", self.session, "window-size", "latest")
         # The panel's header names the session; tmux's own status line would repeat it.
         self._tmux("set-option", "-t", self.session, "status", "off")
+        if environment:
+            # The session's own copy of VIRTUAL_ENV records the environment it started in (see
+            # `environment`), whatever the participant activates in it later. Set after the
+            # session is made, not with `new-session -e`, which tmux has only from 3.2.
+            self._tmux("set-environment", "-t", self._target, _ENVIRONMENT, str(environment))
         # Until the new shell is ready it takes a paste as plain typing, where each newline
         # runs a line: wait (briefly) for it to draw its prompt.
         for _ in range(40):
