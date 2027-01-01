@@ -14,9 +14,9 @@ export function effortLabel(effort: Effort): string {
   return EFFORTS.find(({ level }) => level === effort)?.label ?? effort;
 }
 
-/** The chosen model among those on offer: Workspace may know it by its short name ("opus"). */
+/** The chosen model among those on offer: Workspace may know it by another name ("opus"). */
 export function findModel(models: AssistantModel[], chosen: string): AssistantModel | undefined {
-  return models.find((model) => model.id === chosen || model.alias === chosen);
+  return models.find((model) => model.id === chosen || model.aliases.includes(chosen));
 }
 
 /** The models by family, in the order the server lists them. */

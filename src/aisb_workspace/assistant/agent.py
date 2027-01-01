@@ -75,9 +75,9 @@ REOPENED = (
 class AssistantSettings:
     """The model that answers, chosen at the start or in the chat panel. All labs share it."""
 
-    # "opus" lets Claude Code pick its current Opus model, and lets a host map
-    # the name to its provider's model id (ANTHROPIC_DEFAULT_OPUS_MODEL).
-    model: str = "opus"
+    # One version, so that the default is the same with a Claude login and through a gateway such
+    # as OpenRouter; "opus" would mean something different in each.
+    model: str = "claude-opus-5-5"
     effort: str = "medium"
 
 

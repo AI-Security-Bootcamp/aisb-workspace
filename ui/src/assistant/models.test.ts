@@ -3,20 +3,20 @@ import type { AssistantModel, Effort } from "../protocol";
 import { byFamily, effortFor, findModel } from "./models";
 
 const ALL: Effort[] = ["low", "medium", "high", "xhigh", "max"];
-const model = (family: string, version: string, efforts = ALL, alias: string | null = null): AssistantModel => ({
+const model = (family: string, version: string, efforts = ALL, aliases: string[] = []): AssistantModel => ({
   id: `claude-${family.toLowerCase()}-${version.replace(".", "-")}`,
   name: `${family} ${version}`,
   family,
   version,
   efforts,
-  alias,
+  aliases,
 });
-const opus55 = model("Opus", "5.5", ALL, "opus");
+const opus55 = model("Opus", "5.5", ALL, ["opus"]);
 const opus46 = model("Opus", "4.6", ["low", "medium", "high", "max"]);
 const haiku = model("Haiku", "5.5");
 
 describe("the assistant's models", () => {
-  it("finds the chosen model by its id or its short name", () => {
+  it("finds the chosen model by its id or another name", () => {
     expect(findModel([opus46, opus55], "opus")).toBe(opus55);
     expect(findModel([opus46, opus55], "claude-opus-4-6")).toBe(opus46);
     expect(findModel([opus46, opus55], "another-model")).toBeUndefined();
