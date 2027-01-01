@@ -62,6 +62,30 @@ async def test_the_assistant_explains_first_and_edits_only_when_asked(tmp_path):
         await session.close()
 
 
+async def test_the_assistant_remembers_the_conversation_after_a_restart(tmp_path):
+    path = tmp_path / "day1_workspace.py"
+    path.write_text(LAB)
+
+    async def ask(text: str) -> list[dict]:
+        """Open the lab, ask, and close it again, as a Workspace started anew each time would."""
+        files = LabFiles(path)
+        session = LabSession.open(files, JupyterKernel(sys.executable, cwd=files.folder))
+        await session.start()
+        assistant = Assistant(session)
+        try:
+            await _turn(session, assistant, text, focused="c02")
+            return assistant.snapshot()["chat"]
+        finally:
+            await assistant.close()
+            await session.close()
+
+    await ask("My favourite word is 'walnut'. Just say OK, without looking at the lab.")
+    chat = await ask("What is my favourite word? Answer without looking at the lab.")
+
+    assert not [item for item in chat if item["kind"] in ("error", "notice")], chat
+    assert "walnut" in [item for item in chat if item["kind"] == "assistant"][-1]["text"].lower()
+
+
 async def _turn(session: LabSession, assistant: Assistant, text: str, focused: str) -> None:
     done = asyncio.Event()
 

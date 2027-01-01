@@ -12,6 +12,7 @@ where its actions must stop.
 import asyncio
 import json
 import os
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,6 +20,7 @@ from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
     create_sdk_mcp_server,
+    get_session_info,
     tool,
 )
 
@@ -37,9 +39,6 @@ BUILT_IN_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebFetch", "
 # What auto mode's classifier is told on top of its built-in rules ("$defaults"):
 # what this machine is for, and the one boundary it must hold even when the
 # participant asks to cross it. The instructions (prompt.py) say the same to the assistant.
-# The largest message from Claude Code the conversation can take.
-MAX_MESSAGE_BYTES = 64 * 1024 * 1024
-
 AUTO_MODE = {
     "environment": [
         "$defaults",
@@ -63,6 +62,15 @@ AUTO_MODE = {
 }
 
 
+# The largest message from Claude Code the conversation can take.
+MAX_MESSAGE_BYTES = 64 * 1024 * 1024
+
+REOPENED = (
+    "The lab was closed and opened again since your last turn: its Python started afresh, and cells "
+    "may have changed. Read them again before you rely on them."
+)
+
+
 @dataclass(frozen=True)
 class AssistantSettings:
     # "opus" lets Claude Code pick its current Opus model, and lets a host map
@@ -82,8 +90,12 @@ class Assistant:
         # The participant's terminal, which the assistant can read (not type into).
         self._terminal = terminal
         self._tools = NotebookTools(session, terminal)
+        # Claude Code keeps each conversation under an id, and can take it up again after a restart.
+        self._conversation, cost = self._earlier_conversation()
+        # Until the next message: the assistant remembers the lab from before it was closed.
+        self._reopened = self._can_resume()
         self._transcript = Transcript(session.broadcast, self._earlier_chat())
-        self._relay = Relay(self._transcript, TOOL_PREFIX)
+        self._relay = Relay(self._transcript, TOOL_PREFIX, cost)
         self._prompts: asyncio.Queue[str | None] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
         self._client: ClaudeSDKClient | None = None
@@ -121,6 +133,7 @@ class Assistant:
     async def reset(self) -> None:
         """Forget the conversation; the next message starts a fresh one."""
         await self.close()
+        self._conversation, self._reopened = str(uuid.uuid4()), False
         self._transcript.clear()
         self._relay = Relay(self._transcript, TOOL_PREFIX)
         self._remember_chat()
@@ -149,6 +162,7 @@ class Assistant:
         One task connects, sends prompts, reads replies and disconnects: the
         SDK expects all of that to happen in a single task.
         """
+        self._remember_chat()  # even if Workspace is stopped mid-turn, the conversation can be resumed
         try:
             async with ClaudeSDKClient(self._options()) as client:
                 self._client = client
@@ -167,8 +181,14 @@ class Assistant:
             self._client = None
             self._set_running(False)
 
+    def _can_resume(self) -> bool:
+        """Whether Claude Code still has this conversation (it deletes old ones after a while)."""
+        folder = str(self._session.files.folder)
+        return get_session_info(self._conversation, directory=folder) is not None
+
     def _options(self) -> ClaudeAgentOptions:
         specs = self._tools.specs()
+        resume = self._can_resume()
         return ClaudeAgentOptions(
             system_prompt={
                 "type": "preset",
@@ -189,6 +209,8 @@ class Assistant:
             setting_sources=[],
             include_partial_messages=True,
             cwd=str(self._session.files.folder),
+            resume=self._conversation if resume else None,
+            session_id=None if resume else self._conversation,
             model=self._settings.model,
             effort=self._settings.effort,
             cli_path=os.environ.get("CLAUDE_CLI_PATH") or None,
@@ -199,29 +221,41 @@ class Assistant:
 
     # ---- the chat across restarts of Workspace ----
 
-    def _earlier_chat(self) -> list[dict[str, Any]]:
-        """The conversation from before Workspace was restarted, for the participant to reread.
+    def _earlier_conversation(self) -> tuple[str, float]:
+        """The id of the conversation from before the lab was closed and what it cost, or a new one."""
+        match self._session.files.read_state("conversation"):
+            case {"id": str(conversation), "cost_usd": int() | float() as cost}:
+                return conversation, cost
+        return str(uuid.uuid4()), 0.0
 
-        The assistant itself starts afresh, so a notice marks where its memory begins.
+    def _earlier_chat(self) -> list[dict[str, Any]]:
+        """The chat from before the lab was closed, for the participant to reread.
+
+        If the conversation cannot be resumed, a notice marks where the assistant's memory begins.
         """
         earlier = self._session.files.read_state("chat")
         if not (
             isinstance(earlier, list) and all(isinstance(item, dict) and "kind" in item for item in earlier)
         ):
             return []  # nothing saved, or not a chat we understand
-        if earlier and earlier[-1]["kind"] != "notice":
-            notice = "Workspace was restarted. The assistant does not remember the conversation above."
+        if earlier and earlier[-1]["kind"] != "notice" and not self._reopened:
+            notice = "The assistant no longer remembers the conversation above."
             earlier.append({"kind": "notice", "text": notice})  # the transcript gives it an id
         return earlier
 
     def _remember_chat(self) -> None:
         self._session.files.write_state("chat", self._transcript.items)
+        conversation = {"id": self._conversation, "cost_usd": self._relay.cost_so_far}
+        self._session.files.write_state("conversation", conversation)
 
     # ---- helpers ----
 
     def _with_context(self, text: str, focused_cell: str | None) -> str:
         """Prefix the participant's message with what they are looking at."""
         notes = []
+        if self._reopened:
+            notes.append(REOPENED)
+            self._reopened = False
         if focused_cell:
             notes.append(f"The participant is looking at: {focused_cell}")
         if self._tools.changed_by_participant:
