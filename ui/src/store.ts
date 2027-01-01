@@ -427,8 +427,11 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
       );
     case "chat_reset":
       return withChat(state, () => []);
-    case "assistant_state":
-      return state.assistant === null ? state : { ...state, assistant: { ...state.assistant, running: event.running } };
+    case "assistant_state": {
+      if (state.assistant === null) return state;
+      const { running, model, effort } = event;
+      return { ...state, assistant: { ...state.assistant, running, model, effort } };
+    }
     case "comm":
       // Widgets take these straight from the connection (see workspace.ts); they are no part of this state.
       return state;

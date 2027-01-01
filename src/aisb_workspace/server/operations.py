@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any, TypeVar
 
 from ..assistant.agent import Assistant
+from ..assistant.models import EFFORTS, available_models
 from ..core.document import UnknownCell
 from ..core.files import FileAccessError
 from ..core.github import github_branch
@@ -254,5 +255,17 @@ def assistant_operations(assistant: Assistant, spawn: Spawn) -> dict[str, Operat
         spawn(assistant.reset())
         return None
 
-    operations = (chat, merge_lab_update, assistant_interrupt, assistant_reset)
+    async def assistant_models(message: Message, tab: str) -> Reply:
+        return {"models": [model.as_json() for model in await available_models()]}
+
+    async def assistant_configure(message: Message, tab: str) -> Reply:
+        effort = field(message, "effort", str)
+        if effort not in EFFORTS:
+            raise OperationError("bad_request", "Missing or invalid field: effort")
+        assistant.configure(field(message, "model", str), effort)
+        return None
+
+    operations = (
+        chat, merge_lab_update, assistant_interrupt, assistant_reset, assistant_models, assistant_configure,
+    )  # fmt: skip
     return {operation.__name__: operation for operation in operations}
