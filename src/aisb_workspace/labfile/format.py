@@ -160,6 +160,10 @@ def _parse_settings(raw_header: str) -> LabSettings:
     for name in ("title", "solutions", "python", "copied_from", "copied_version"):
         if not isinstance(section.get(name, ""), str):
             raise LabFileError(f"The header setting '{name}' must be text.")
+    # It names a file next to the answers file. A path could lead anywhere, and is not a file name.
+    copied_from = section.get("copied_from")
+    if copied_from is not None and (copied_from in ("", ".", "..") or "/" in copied_from):
+        raise LabFileError("The header setting 'copied_from' must be the name of a file in the same folder.")
     files = section.get("files", [])
     if not (isinstance(files, list) and all(isinstance(path, str) for path in files)):
         raise LabFileError("The header setting 'files' must be a list of file names.")

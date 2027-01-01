@@ -170,3 +170,14 @@ def test_answers_for_a_lab_that_is_gone_are_still_listed(page, lab):
             "copy": False,
         }
     ]
+
+
+@pytest.mark.parametrize("copied_from", ["sub/section2_workspace.py", "/tmp/x_workspace.py", "..", ""])
+def test_answers_that_name_a_path_as_their_lab_do_not_break_the_others(page, lab, copied_from):
+    """The header is content of a file, which may come from anywhere."""
+    bad = lab.with_name("section9_answers.py")
+    bad.write_text(f'# ---\n# aisb:\n#   copied_from: "{copied_from}"\n# ---\n\n# %%\nx = 1\n')
+
+    assert [entry["path"] for entry in page("list_labs")["labs"]] == ["2.2/section2_workspace.py"]
+    assert page("open_lab", path="2.2/section9_answers.py")["error"]["code"] == "invalid_lab"
+    assert "error" not in page("open_lab", path="2.2/section2_workspace.py")
