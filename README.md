@@ -204,8 +204,5 @@ marked for review and can be reverted. It can read files, run commands and read 
 the participant could, but it is told to keep every action on this machine and to treat the
 internet as read-only, and obvious remote actions such as `git push` are refused.
 
-It remembers the conversation when Workspace is restarted or you come back to the lab later.
-**New conversation** starts afresh.
-
 This repository is a proof of concept under active development. See [AGENTS.md](AGENTS.md)
 for the principles behind it and how to work on it.
