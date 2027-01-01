@@ -5,8 +5,10 @@ import os
 import pytest
 from starlette.testclient import TestClient
 
+from aisb_workspace.core.answers import prepare_work_file
 from aisb_workspace.core.files import LabFiles
 from aisb_workspace.core.session import Delays, LabSession
+from aisb_workspace.labfile import parse_lab
 from aisb_workspace.server.app import create_app
 from aisb_workspace.server.workspace import OpenLab, Workspace
 
@@ -53,7 +55,7 @@ def start(repository, opened, first: str | None):
         opened.append((session, kernel))
         return OpenLab(session, assistant=None)
 
-    initial = open_lab(repository / first) if first else None
+    initial = open_lab(prepare_work_file(repository / first)) if first else None
     workspace = Workspace(repository, open_lab, initial)
     return TestClient(create_app(workspace, static_dir=repository), base_url=ADDRESS), workspace
 
@@ -72,6 +74,11 @@ def next_event(socket, kind):
     return message
 
 
+def entry(stem, title):
+    """A handed-out lab as `list_labs` gives it."""
+    return {"path": f"{stem}_workspace.py", "title": title, "opens": f"{stem}_answers.py", "copy": False}
+
+
 def test_the_labs_in_the_repository_are_listed(repository, opened):
     client, _ = start(repository, opened, "1.1-intro/day1_workspace.py")
     with client, client.websocket_connect(SOCKET) as socket:
@@ -79,10 +86,11 @@ def test_the_labs_in_the_repository_are_listed(repository, opened):
         reply = request(socket, "list_labs")
 
     # Hidden folders such as .venv are skipped, and so is a symlink that leads out of the repository.
+    # A lab is listed once, whether or not it was opened before.
     assert reply["labs"] == [
-        {"path": "1.1-intro/day1_workspace.py", "title": "Intro"},
-        {"path": "2.2-monitoring/day2_workspace.py", "title": "Monitoring"},
-        {"path": "broken_workspace.py", "title": None},
+        entry("1.1-intro/day1", "Intro"),
+        entry("2.2-monitoring/day2", "Monitoring"),
+        entry("broken", None),
     ]
 
 
@@ -94,7 +102,7 @@ def test_opening_a_lab_moves_every_tab_to_it_and_closes_the_old_one(repository, 
 
         assert "error" not in request(first, "open_lab", path="2.2-monitoring/day2_workspace.py")
         init = next_event(second, "init")
-        assert (init["title"], init["path"]) == ("Monitoring", "2.2-monitoring/day2_workspace.py")
+        assert (init["title"], init["path"]) == ("Monitoring", "2.2-monitoring/day2_answers.py")
 
         # Operations now act on the new lab.
         request(second, "set_source", id="c01", source="print('changed')")
@@ -166,20 +174,24 @@ def test_a_copy_holds_the_lab_as_on_screen_under_its_own_name(repository, opened
     assert reply == {
         "type": "reply",
         "req": 1,
-        "path": "2.2-monitoring/day2_sam_smith_workspace.py",
+        "path": "2.2-monitoring/day2_sam_smith_answers.py",
         # A Workspace of its own, named after the owner: its own port, terminal and Python.
-        "command": "aisb-workspace --name sam_smith 2.2-monitoring/day2_sam_smith_workspace.py",
+        "command": "aisb-workspace --name sam_smith 2.2-monitoring/day2_sam_smith_answers.py",
     }
-    copy = repository / "2.2-monitoring/day2_sam_smith_workspace.py"
+    copy = repository / "2.2-monitoring/day2_sam_smith_answers.py"
     assert "typed, not saved yet" in copy.read_text()
-    assert {
-        "path": "2.2-monitoring/day2_sam_smith_workspace.py",
-        # Numbered, so the menu and the top bar tell it from the original.
-        "title": "Monitoring (2)",
-    } in labs
-    # Reset to original in the copy goes back to the lab as handed out.
-    original = repository / "2.2-monitoring/.aisb-workspace/day2_sam_smith_workspace.py.original.py"
-    assert original.read_text() == lab("Monitoring")
+    # Listed below its lab.
+    assert labs[1:3] == [
+        entry("2.2-monitoring/day2", "Monitoring"),
+        {
+            "path": "2.2-monitoring/day2_sam_smith_answers.py",
+            # Numbered, so the menu and the top bar tell it from the original.
+            "title": "Monitoring (2)",
+            "opens": "2.2-monitoring/day2_sam_smith_answers.py",
+            "copy": True,
+        },
+    ]
+    assert parse_lab(copy.read_text()).settings.copied_from == "day2_workspace.py"
 
 
 def test_copies_are_numbered_like_a_file_managers(repository, opened):
@@ -188,53 +200,52 @@ def test_copies_are_numbered_like_a_file_managers(repository, opened):
         socket.receive_json()
         request(socket, "copy_lab", owner="Sam")
         request(socket, "copy_lab", owner="Alex")
-        request(socket, "open_lab", path="2.2-monitoring/day2_sam_workspace.py")
+        request(socket, "open_lab", path="2.2-monitoring/day2_sam_answers.py")
         socket.receive_json()
         # A copy of a copy is another copy of the original, not "Monitoring (2) (2)".
         request(socket, "copy_lab", owner="Kim")
         titles = {lab["path"]: lab["title"] for lab in request(socket, "list_labs")["labs"]}
 
-    assert titles["2.2-monitoring/day2_sam_workspace.py"] == "Monitoring (2)"
-    assert titles["2.2-monitoring/day2_alex_workspace.py"] == "Monitoring (3)"
-    assert titles["2.2-monitoring/day2_sam_kim_workspace.py"] == "Monitoring (4)"
+    assert titles["2.2-monitoring/day2_sam_answers.py"] == "Monitoring (2)"
+    assert titles["2.2-monitoring/day2_alex_answers.py"] == "Monitoring (3)"
+    assert titles["2.2-monitoring/day2_kim_answers.py"] == "Monitoring (4)"
 
 
 @pytest.mark.parametrize(("owner", "code"), [("sam", "lab_exists"), (" ?! ", "bad_request")])
 def test_a_copy_is_refused_over_an_existing_file_or_without_a_name(repository, opened, owner, code):
-    (repository / "2.2-monitoring/day2_sam_workspace.py").write_text("# %%\nkept = True\n")
+    (repository / "2.2-monitoring/day2_sam_answers.py").write_text("# %%\nkept = True\n")
     client, _ = start(repository, opened, "2.2-monitoring/day2_workspace.py")
     with client, client.websocket_connect(SOCKET) as socket:
         socket.receive_json()
         reply = request(socket, "copy_lab", owner=owner)
 
     assert reply["error"]["code"] == code
-    assert (repository / "2.2-monitoring/day2_sam_workspace.py").read_text() == "# %%\nkept = True\n"
+    assert (repository / "2.2-monitoring/day2_sam_answers.py").read_text() == "# %%\nkept = True\n"
 
 
 def test_an_edit_meant_for_the_lab_before_does_not_land_in_the_one_just_opened(repository, opened):
     """A partner's tab opens lab B while this tab's edit of lab A's c01 is on its way."""
     client, _ = start(repository, opened, "1.1-intro/day1_workspace.py")
-    monitoring = repository / "2.2-monitoring/day2_workspace.py"
-    before = monitoring.read_text()
+    monitoring = repository / "2.2-monitoring/day2_answers.py"
     with client, client.websocket_connect(SOCKET) as partner, client.websocket_connect(SOCKET) as this_tab:
         request(partner, "open_lab", path="2.2-monitoring/day2_workspace.py")
 
         reply = request(
-            this_tab, "set_source", id="c01", source="answer_a = 42", lab="1.1-intro/day1_workspace.py"
+            this_tab, "set_source", id="c01", source="answer_a = 42", lab="1.1-intro/day1_answers.py"
         )
         assert reply["error"]["code"] == "lab_changed"
-        run = request(this_tab, "run", ids=["c01"], lab="1.1-intro/day1_workspace.py")
+        run = request(this_tab, "run", ids=["c01"], lab="1.1-intro/day1_answers.py")
         assert run["error"]["code"] == "lab_changed"
 
         # Once the tab knows which lab is open, its operations go through.
         ok = request(
-            this_tab, "set_source", id="c01", source="print('B')", lab="2.2-monitoring/day2_workspace.py"
+            this_tab, "set_source", id="c01", source="print('B')", lab="2.2-monitoring/day2_answers.py"
         )
         assert "error" not in ok
 
     session, _ = opened[-1]
     assert "answer_a" not in session.notebook.get("c01").source
-    assert "answer_a" not in monitoring.read_text() and monitoring.read_text() != before
+    assert "answer_a" not in monitoring.read_text() and "print('B')" in monitoring.read_text()
 
 
 def test_a_copy_for_a_long_name_gets_a_command_that_runs(tmp_path):

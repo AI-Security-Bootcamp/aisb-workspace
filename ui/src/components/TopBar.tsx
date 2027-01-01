@@ -155,10 +155,11 @@ function SavedState({ state }: { state: WorkspaceState }) {
     );
   }
   const unsaved = hasUnsavedChanges(state);
+  const file = state.path.split("/").at(-1);
   const label = !unsaved ? "Saved" : state.connection === "open" ? "Saving…" : "Not saved";
   return (
     <span className="saved" title={`Your work is saved automatically to ${state.path}`}>
-      {label}
+      {label} <span className="saved-file">{file}</span>
     </span>
   );
 }

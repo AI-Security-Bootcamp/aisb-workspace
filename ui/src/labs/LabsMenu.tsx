@@ -44,7 +44,7 @@ export function LabsMenu({ title, path }: LabsMenuProps) {
               current={path}
               onChoose={(choice) => {
                 close();
-                if (choice !== path) setChosen(choice);
+                if (choice.opens !== path) setChosen(choice.path);
               }}
             />
             <div className="menu-separator" />

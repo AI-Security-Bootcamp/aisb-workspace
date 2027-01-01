@@ -126,24 +126,6 @@ async def test_a_widget_view_is_not_restored(tmp_path):
     ]
 
 
-async def test_an_exercise_can_be_reset_to_how_it_was_handed_out(tmp_path):
-    path = tmp_path / "day1_workspace.py"
-    path.write_text(LAB)
-    first = await open_lab(path)
-    first.set_source("c01", "def double(x):\n    return x * 3", "participant")
-    await first.close()
-
-    # Even in a later run of Workspace, "original" is the lab as first opened.
-    second = await open_lab(path)
-    cells = {cell["id"]: cell["has_original"] for cell in second.snapshot()["cells"]}
-    assert cells == {"c01": True, "c02": False, "c03": False}
-
-    second.reset_cell("c01")
-    assert second.notebook.get("c01").source == "def double(x):\n    pass"
-    second.undo()
-    assert "x * 3" in second.notebook.get("c01").source
-
-
 async def test_outputs_find_their_cells_after_cells_were_added_above(tmp_path):
     path = tmp_path / "day1_workspace.py"
     path.write_text(LAB)

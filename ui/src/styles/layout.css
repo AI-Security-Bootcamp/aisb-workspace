@@ -50,6 +50,18 @@
   font-weight: 600;
 }
 
+/* The file the work is saved to; its tooltip has the whole path. */
+.saved-file {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+@media (max-width: 1300px) {
+  .saved-file {
+    display: none;
+  }
+}
+
 .kernel {
   display: inline-flex;
   align-items: center;

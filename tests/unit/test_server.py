@@ -209,7 +209,7 @@ def test_a_lab_open_in_another_instance_is_not_opened_here(tmp_path):
         tmp_path,
         lambda path: opened.append(path),
         OpenLab(session, assistant=None),
-        open_elsewhere=lambda lab: ("alice", 8790) if lab == "day2_workspace.py" else None,
+        open_elsewhere=lambda lab: ("alice", 8790) if lab == "day2_answers.py" else None,
     )
     static = tmp_path / "static"
     static.mkdir()

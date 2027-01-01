@@ -226,5 +226,7 @@ __marimo__/
 ui/node_modules/
 src/aisb_workspace/server/static/
 
-# What Workspace remembers next to a lab file (outputs, chat, the original lab).
+# What Workspace remembers next to a lab file (outputs, chat, …).
 .aisb-workspace/
+# Answers made by opening the example labs.
+examples/*_answers.py

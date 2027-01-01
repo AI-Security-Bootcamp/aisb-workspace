@@ -9,7 +9,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ..labfile import LabFileError, LabSettings, parse_lab
 from ..labfile.solutions import solution_definitions
+from .answers import handed_out_lab
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +47,7 @@ class LabFiles:
         # Its content then: a file rewritten with the same content (git stash and pop) is still ours.
         self._lab_text: str | None = None
         self._solutions_cache: tuple[Path, int, dict[str, str]] | None = None
+        self._originals_cache: tuple[Path, int, dict[str, str]] | None = None
         # The stamp taken by the last `peek_lab`.
         self._peeked: tuple[int, int] | None = None
 
@@ -110,25 +113,6 @@ class LabFiles:
 
     # ---- what Workspace remembers between runs ----
 
-    def original_lab(self) -> str:
-        """The lab as it was when Workspace first opened it, before the participant's changes."""
-        path = self._state_path("original.py")
-        if not path.is_file():
-            self._ensure_state_folder()
-            path.write_text(self.lab_path.read_text(encoding="utf-8"), encoding="utf-8")
-        return path.read_text(encoding="utf-8")
-
-    def write_copy(self, path: Path, text: str) -> None:
-        """Write `text` as a new lab file at `path`, refusing to overwrite one (FileExistsError).
-
-        The copy is reset to the lab as handed out, not to the copy: its state gets this lab's original.
-        """
-        with path.open("x", encoding="utf-8") as file:
-            file.write(text)
-        copy = LabFiles(path)
-        copy._ensure_state_folder()
-        copy._state_path("original.py").write_text(self.original_lab(), encoding="utf-8")
-
     def read_state(self, name: str) -> Any:
         """Saved state called `name`, or None if there is none (or it cannot be read)."""
         try:
@@ -190,6 +174,28 @@ class LabFiles:
         except OSError as error:
             raise FileAccessError(f"{self.display_path(target)} does not exist.") from error
         return f"{status.st_mtime_ns}-{status.st_size}"
+
+    # ---- the lab as handed out ----
+
+    def original_exercises(self, settings: LabSettings) -> dict[str, str]:
+        """The exercise cells of the handed-out lab as it is now, by exercise, to reset a cell to.
+
+        Empty for a lab that is not a copy of one, and while the handed-out lab is gone or broken.
+        """
+        lab = handed_out_lab(self.lab_path, settings)
+        if lab is None or not lab.is_file():
+            return {}
+        # Every snapshot asks for them, so they are kept until the file changes.
+        modified = lab.stat().st_mtime_ns
+        if self._originals_cache is None or self._originals_cache[:2] != (lab, modified):
+            try:
+                cells = parse_lab(lab.read_text(encoding="utf-8")).cells
+            except (UnicodeDecodeError, LabFileError) as error:
+                log.warning("No cells to reset to: %s is not a valid lab (%s)", lab, error)
+                cells = []
+            originals = {c.options["exercise"]: c.source for c in cells if "exercise" in c.options}
+            self._originals_cache = (lab, modified, originals)
+        return self._originals_cache[2]
 
     # ---- reference solutions ----
 

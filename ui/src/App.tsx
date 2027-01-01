@@ -160,7 +160,14 @@ export function App() {
     );
   }
 
-  if (!state.labOpen) return <LabPicker instance={state.instance} />;
+  if (!state.labOpen) {
+    return (
+      <>
+        <LabPicker instance={state.instance} />
+        <NoticeToast state={state} />
+      </>
+    );
+  }
 
   const tabs: SidePanelTab[] = [];
   if (state.assistant !== null && chatOpen) {

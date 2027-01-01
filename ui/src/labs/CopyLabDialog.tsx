@@ -41,8 +41,8 @@ export function CopyLabDialog({ onClose }: { onClose(): void }) {
         >
           <div className="dialog-body">
             <p>
-              A copy of the lab as it is now, next to this one, for working on your own. Code and notes are copied;
-              outputs and the assistant's chat are not.
+              A copy of your answers as they are now, next to this file, for working on your own. Code and notes are
+              copied; outputs and the assistant's chat are not.
             </p>
             <input
               className="name-input"

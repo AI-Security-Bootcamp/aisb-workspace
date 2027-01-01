@@ -54,6 +54,10 @@ class LabSettings:
     files: list[str] = field(default_factory=list)
     # Virtual environment whose Python runs the lab, relative to the repository root.
     python: str | None = None
+    # In an answers file: the handed-out lab it was made from (a file next to it), and that lab's
+    # version, as git's ID for its content (see core/answers.py).
+    copied_from: str | None = None
+    copied_version: str | None = None
 
 
 @dataclass
@@ -92,20 +96,38 @@ def retitled(text: str, title: str) -> str:
 
     Only that line changes, so the rest of the header (comments included) stays as written.
     """
-    line = f"#   title: {json.dumps(title, ensure_ascii=False)}"  # a JSON string is a YAML string too
+    return _with_setting(text, "title", title)
+
+
+def copied(text: str, lab_name: str, version: str) -> str:
+    """The answers file for a handed-out lab with the content `text`: the lab, and where it is from.
+
+    The comments at the top of a handed-out lab's header say what that file is, so they are replaced.
+    """
+    raw_header, body = _split_header(text)
+    lines = raw_header.split("\n") if raw_header else [_HEADER_FENCE, f"# {HEADER_KEY}:", _HEADER_FENCE]
+    start = next((i for i, line in enumerate(lines) if i and not re.match(r"#\s+#", line)), 1)
+    lines[1:start] = [f"# # Answers for the lab {lab_name}. Your work is saved here."]
+    text = _with_setting("\n".join(lines) + "\n" + body, "copied_version", version)
+    return _with_setting(text, "copied_from", lab_name)
+
+
+def _with_setting(text: str, name: str, value: str) -> str:
+    """The lab file `text` with one setting of its header replaced or added; nothing else changes."""
+    line = f"#   {name}: {json.dumps(value, ensure_ascii=False)}"  # a JSON string is a YAML string too
     raw_header, body = _split_header(text)
     if not raw_header:
         return f"{_HEADER_FENCE}\n# {HEADER_KEY}:\n{line}\n{_HEADER_FENCE}\n{body}"
     lines = raw_header.split("\n")
-    titled = [i for i, existing in enumerate(lines) if re.match(r"#\s+title\s*:", existing)]
-    if titled:
-        lines[titled[0]] = line
+    there = [i for i, existing in enumerate(lines) if re.match(rf"#\s+{name}\s*:", existing)]
+    if there:
+        lines[there[0]] = line
     elif section := [i for i, existing in enumerate(lines) if existing.rstrip() == f"# {HEADER_KEY}:"]:
         lines.insert(section[0] + 1, line)
     else:
         lines.insert(len(lines) - 1, f"# {HEADER_KEY}:\n{line}")
     result = "\n".join(lines) + "\n" + body
-    assert parse_lab(result).settings.title == title
+    assert getattr(parse_lab(result).settings, name) == value
     return result
 
 
@@ -135,9 +157,13 @@ def _parse_settings(raw_header: str) -> LabSettings:
     unknown = sorted(set(section) - set(LabSettings.__dataclass_fields__))
     if unknown:
         raise LabFileError(f"Unknown header setting(s) under '{HEADER_KEY}': {', '.join(unknown)}.")
-    for name in ("title", "solutions", "python"):
+    for name in ("title", "solutions", "python", "copied_from", "copied_version"):
         if not isinstance(section.get(name, ""), str):
             raise LabFileError(f"The header setting '{name}' must be text.")
+    # It names a file next to the answers file. A path could lead anywhere, and is not a file name.
+    copied_from = section.get("copied_from")
+    if copied_from is not None and (copied_from in ("", ".", "..") or "/" in copied_from):
+        raise LabFileError("The header setting 'copied_from' must be the name of a file in the same folder.")
     files = section.get("files", [])
     if not (isinstance(files, list) and all(isinstance(path, str) for path in files)):
         raise LabFileError("The header setting 'files' must be a list of file names.")

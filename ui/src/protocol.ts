@@ -493,8 +493,12 @@ export interface FileUnchanged {
 }
 
 export interface LabEntry {
-  /** Relative to the repository Workspace started in. */
+  /** What `open_lab` takes, relative to the repository Workspace started in: a handed-out lab, or a copy. */
   path: string;
+  /** The file the work is in, which opens: the lab's answers file, made when the lab is first opened. */
+  opens: string;
+  /** Someone's personal copy of the lab listed before it. */
+  copy: boolean;
   /** Null if the lab names none, or could not be read. */
   title: string | null;
 }
@@ -576,12 +580,12 @@ export interface Operations {
   chat: { fields: { text: string; focused?: string }; reply: NoReply };
   assistant_interrupt: { fields: NoFields; reply: NoReply };
   assistant_reset: { fields: NoFields; reply: NoReply };
-  /** The labs Workspace can open, sorted by path. */
+  /** The labs Workspace can open, sorted by path, each followed by the personal copies of it. */
   list_labs: { fields: NoFields; reply: { labs: LabEntry[] } };
   ping: { fields: NoFields; reply: NoFields };
   /** Close the open lab and open this one; every tab then receives its `init`. */
   open_lab: { fields: { path: string }; reply: NoReply };
-  /** Copy the open lab, as on screen, to `<lab>_<owner>_workspace.py` next to it, to work on alone. */
+  /** Copy the open lab, as on screen, to `<lab>_<owner>_answers.py` next to it, to work on alone. */
   copy_lab: { fields: { owner: string }; reply: CopiedLab };
   /** Paste code into the terminal's tmux session, and press Enter if `execute` (the default). */
   terminal_run: {

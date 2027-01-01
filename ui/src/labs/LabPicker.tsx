@@ -11,7 +11,7 @@ export function LabPicker({ instance }: { instance: Label | null }) {
     <main className="standalone-message lab-picker">
       <h1>Open a lab</h1>
       <InstanceLabel label={instance} />
-      <LabList current={null} onChoose={(path) => void workspace.openLab(path)} />
+      <LabList current={null} onChoose={(lab) => void workspace.openLab(lab.path)} />
     </main>
   );
 }
