@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..labfile.solutions import extract_solutions
+from ..labfile.solutions import solution_definitions
 
 log = logging.getLogger(__name__)
 
@@ -198,11 +198,18 @@ class LabFiles:
         modified = path.stat().st_mtime_ns
         if self._solutions_cache is None or self._solutions_cache[:2] != (path, modified):
             try:
-                solutions = extract_solutions(path.read_text(encoding="utf-8"))
+                definitions = solution_definitions(path.read_text(encoding="utf-8"))
             except SyntaxError as error:
                 # The lab works without them; the author sees why in Workspace's log.
                 log.warning("No reference solutions: %s does not parse (%s)", path, error)
-                solutions = {}
+                definitions = []
+            names = [name for name, _ in definitions]
+            if repeated := sorted({name for name in names if names.count(name) > 1}):
+                # The last definition is shown, as Python keeps it; the author should know.
+                log.warning(
+                    "%s defines %s more than once; the last definition is used", path, ", ".join(repeated)
+                )
+            solutions = dict(definitions)
             self._solutions_cache = (path, modified, solutions)
         return self._solutions_cache[2]
 

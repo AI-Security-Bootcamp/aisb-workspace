@@ -189,9 +189,13 @@ jupytext's own `jupyter:` section) are ignored and preserved.
 
 Solutions are not stored in the lab file. For a cell marked `exercise="name"`,
 Workspace reads the solutions file and takes the top-level function, class or
-variable called `name`, with the content repository's solution markers resolved
-(`if "SOLUTION":` keeps its body and drops the `else`). See
-[Writing `*_solution.py` files](https://github.com/AI-Security-Bootcamp/aisb/blob/main/CLAUDE.md#writing-_solutionpy-files).
+variable (plain, or annotated as in `THRESHOLD: float = 0.7`) called `name`. If
+the file defines `name` more than once, the last definition is used, as Python
+would, and Workspace's log says so.
+
+The content repository's solution markers are resolved first, as
+[Writing `*_solution.py` files](https://github.com/AI-Security-Bootcamp/aisb/blob/main/CLAUDE.md#writing-_solutionpy-files)
+defines them.
 
 ## What Workspace stores elsewhere
 

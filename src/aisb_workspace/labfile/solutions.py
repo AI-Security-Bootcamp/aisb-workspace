@@ -18,6 +18,8 @@ import ast
 import io
 import tokenize
 
+from .magics import without_magics
+
 # Marker blocks whose `if` body is part of the reference solution.
 _KEEP_BODY = {"SOLUTION", "REFERENCE_ONLY", "TEST_FIXTURE"}
 # Marker blocks that are dropped entirely.
@@ -25,23 +27,27 @@ _DROP = {"SKIP"}
 
 
 def extract_solutions(solution_source: str) -> dict[str, str]:
-    """Map each top-level definition's name to its source, with solution markers resolved."""
+    """Map each top-level definition's name to its source, with solution markers resolved.
+
+    A name defined more than once maps to its last definition, the one Python keeps.
+    """
+    return dict(solution_definitions(solution_source))
+
+
+def solution_definitions(solution_source: str) -> list[tuple[str, str]]:
+    """Every top-level definition as (name, source), in file order, with solution markers resolved."""
     resolved = resolve_markers(solution_source)
     lines = resolved.split("\n")
-    solutions: dict[str, str] = {}
+    definitions: list[tuple[str, str]] = []
     for node in ast.parse(resolved).body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
-            names = [node.name]
-        elif isinstance(node, ast.Assign):
-            first = node.lineno
-            names = [target.id for target in node.targets if isinstance(target, ast.Name)]
-        else:
+        names = _defined_names(node)
+        if not names:
             continue
+        decorators = getattr(node, "decorator_list", [])
+        first = min([node.lineno, *(decorator.lineno for decorator in decorators)])
         assert node.end_lineno is not None
-        for name in names:
-            solutions[name] = "\n".join(lines[first - 1 : node.end_lineno])
-    return solutions
+        definitions += [(name, "\n".join(lines[first - 1 : node.end_lineno])) for name in names]
+    return definitions
 
 
 def resolve_markers(source: str) -> str:
@@ -100,13 +106,18 @@ def _unwrapped_body(block: ast.If, lines: list[str], inside_strings: set[int]) -
     Lines that continue a multi-line string are its text, not code: they stay as they are,
     as do lines indented less than the body (inside brackets, say).
     """
-    last = block.body[-1]
+    first, last = block.body[0], block.body[-1]
     assert last.end_lineno is not None
-    extra_indent = block.body[0].col_offset - block.col_offset
-    first = block.lineno + 1  # the body's first line, counted from 1
+    if first.lineno == block.lineno:
+        # The body starts on the marker's own line (`if "SOLUTION": return x * 2`): what
+        # follows the colon, at the `if`'s indentation, then any lines the body continues on.
+        indent = lines[block.lineno - 1][: block.col_offset]
+        after_colon = lines[block.lineno - 1].encode()[first.col_offset :].decode()  # offsets count bytes
+        return [indent + after_colon, *lines[block.lineno : last.end_lineno]]
+    extra_indent = first.col_offset - block.col_offset
     return [
         line if number in inside_strings or line[:extra_indent].strip() else line[extra_indent:]
-        for number, line in enumerate(lines[block.lineno : last.end_lineno], start=first)
+        for number, line in enumerate(lines[block.lineno : last.end_lineno], start=block.lineno + 1)
     ]
 
 
@@ -140,10 +151,11 @@ def replace_definition(source: str, name: str, definition: str) -> str:
     # Python ends lines at \r\n, \r or \n; the lines below must be the ones its line numbers count.
     source = source.replace("\r\n", "\n").replace("\r", "\n")
     try:
-        body = ast.parse(source).body
+        # Magic lines (`%matplotlib inline`) are not Python; the stand-ins keep line numbers.
+        body = ast.parse(without_magics(source)).body
     except SyntaxError as error:
         raise NoPlaceForSolution(f"the code has a syntax error on line {error.lineno}") from error
-    found = [index for index, node in enumerate(body) if _defines(node, name)]
+    found = [index for index, node in enumerate(body) if name in _defined_names(node)]
     if not found:
         raise NoPlaceForSolution(f"there is no top-level `{name}` to replace")
     if len(found) > 1:
@@ -163,16 +175,18 @@ def replace_definition(source: str, name: str, definition: str) -> str:
     lines = source.split("\n")
     result = "\n".join([*lines[: first - 1], *definition.split("\n"), *lines[last:]])
     try:
-        ast.parse(result)
+        ast.parse(without_magics(result))
     except SyntaxError as error:
         raise NoPlaceForSolution("the code would not be valid Python with the solution in it") from error
     return result
 
 
-def _defines(node: ast.stmt, name: str) -> bool:
-    """Whether a top-level statement defines `name`: as a function, a class or a plain assignment."""
+def _defined_names(node: ast.stmt) -> list[str]:
+    """The names a top-level statement defines: a function, a class, or a plain or annotated variable."""
     if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-        return node.name == name
+        return [node.name]
     if isinstance(node, ast.Assign):
-        return any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
-    return False
+        return [target.id for target in node.targets if isinstance(target, ast.Name)]
+    if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+        return [node.target.id]  # `X: int = 5`
+    return []

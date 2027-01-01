@@ -69,9 +69,9 @@ def test_solutions_are_read_again_only_when_the_file_changes(tmp_path, monkeypat
     solution = files.folder / "section2_solution.py"
     solution.write_text("def f():\n    return 1\n")
     parses = []
-    real_extract = files_module.extract_solutions
+    real_read = files_module.solution_definitions
     monkeypatch.setattr(
-        files_module, "extract_solutions", lambda text: parses.append(1) or real_extract(text)
+        files_module, "solution_definitions", lambda text: parses.append(1) or real_read(text)
     )
 
     files.load_solutions(None)
@@ -82,6 +82,16 @@ def test_solutions_are_read_again_only_when_the_file_changes(tmp_path, monkeypat
     os.utime(solution, ns=(1, 1))  # a different modification time, whatever the clock's resolution
     assert files.load_solutions(None) == {"f": "def f():\n    return 2"}
     assert len(parses) == 2
+
+
+def test_a_name_defined_twice_in_the_solutions_is_reported_and_the_last_is_used(tmp_path, caplog):
+    files = lab_in_repository(tmp_path)
+    (files.folder / "section2_solution.py").write_text(
+        "def loss():\n    return 1\n\ndef loss():\n    return 2\n"
+    )
+
+    assert files.load_solutions(None) == {"loss": "def loss():\n    return 2"}
+    assert "defines loss more than once" in caplog.text
 
 
 # ---- the kernel's environment ----
