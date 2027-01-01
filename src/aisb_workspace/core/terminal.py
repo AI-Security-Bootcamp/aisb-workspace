@@ -48,6 +48,8 @@ _TERM = "xterm-256color"
 _SHELLS = {"bash", "zsh", "sh", "dash", "fish", "ksh"}
 # Where a session records the virtual environment it started in, in tmux's environment of the session.
 _ENVIRONMENT = "VIRTUAL_ENV"
+# What `clear` writes: cursor home, then erase the screen and the scrollback (which tmux honours).
+_CLEAR = r"'\033[H\033[2J\033[3J'"
 # Control characters other than tab and newline, C1 controls included.
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
@@ -203,10 +205,13 @@ class Terminal:
         Setting PATH for the session is not enough: tmux starts a login shell, whose startup
         files (/etc/profile on Ubuntu) set PATH afresh. The leading space keeps the line out
         of the shell's history (bash's default HISTCONTROL on Ubuntu ignores such lines).
+
+        Only the shell's own commands run here (`source`, `printf`, not `clear`): a Run sent
+        meanwhile would find any other program in the foreground and be refused as busy.
         """
         shell = self._tmux("display-message", "-p", "-t", self._pane, "#{pane_current_command}")
         script = "activate.fish" if shell.stdout.strip().lstrip("-") == "fish" else "activate"
-        command = f" source {shlex.quote(str(environment / 'bin' / script))} && clear"
+        command = f" source {shlex.quote(str(environment / 'bin' / script))} && printf {_CLEAR}"
         self._tmux("send-keys", "-t", self._pane, "-l", command)
         self._tmux("send-keys", "-t", self._pane, "Enter")
 

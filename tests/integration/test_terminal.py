@@ -50,6 +50,23 @@ async def test_a_new_session_starts_in_the_labs_python_environment(terminal, tmp
     assert terminal.environment() is None
 
 
+def test_a_run_right_after_the_session_started_in_an_environment_is_not_refused(terminal, tmp_path):
+    """Activating the environment must run nothing but the shell itself, or a Run sent meanwhile
+    finds that program in the foreground and is refused as busy (seen on a slow CI runner)."""
+    environment = tmp_path / "venv"
+    (environment / "bin").mkdir(parents=True)
+    # As a real activate script does, the environment's programs come first; among them a slow one
+    # named like a command the activation might run.
+    (environment / "bin" / "activate").write_text(f'PATH="{environment}/bin:$PATH"\n')
+    for name in ("clear", "tput"):
+        (environment / "bin" / name).write_text("#!/bin/sh\nsleep 2\n")
+        (environment / "bin" / name).chmod(0o755)
+
+    terminal.ensure(environment)
+
+    assert terminal.paste("echo ready", execute=True) is None
+
+
 def test_the_environment_is_recorded_with_commands_every_tmux_has(terminal, tmp_path, monkeypatch):
     """`new-session -e` came in tmux 3.2; Ubuntu 20.04 has 3.0."""
     environment = tmp_path / "venv"
