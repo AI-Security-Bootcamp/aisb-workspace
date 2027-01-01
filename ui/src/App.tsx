@@ -253,7 +253,13 @@ export function App() {
       tooltip: view.title,
       actions: <ViewActions address={address} onReload={reloadView} />,
       content: (
-        <ViewPanel view={view} address={address} reloads={reloads} onRestart={hasAssistant ? askToRestart : null} />
+        <ViewPanel
+          view={view}
+          address={address}
+          reloads={reloads}
+          assistantBusy={state.assistant?.running ?? false}
+          onRestart={hasAssistant ? askToRestart : null}
+        />
       ),
       onClose: () => {
         setViewName(null);

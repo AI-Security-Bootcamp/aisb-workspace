@@ -206,9 +206,10 @@ internet as read-only, and obvious remote actions such as `git push` are refused
 
 Ask it for a visualisation or a small interactive page, and a button for the page appears in the
 chat. A click opens it beside the lab, a Ctrl-click (on a Mac, Cmd-click) in a new tab. Pages stay
-listed under **Files**; those that run a server are under **Ports**, where you can stop them. In
-Safari, only pages made of a single file work fully. They are kept in `.aisb-workspace/views/` next
-to the lab, which git ignores: copy a page's folder out of there to keep it.
+listed under **Files**; those that run a server are also under **Ports**, where you can stop them. In
+a browser that does not open `*.localhost` addresses, only pages made of a single file work fully.
+They are kept in `.aisb-workspace/views/` next to the lab, which git ignores: copy a page's folder
+out of there to keep it.
 
 This repository is a proof of concept under active development. See [AGENTS.md](AGENTS.md)
 for the principles behind it and how to work on it.

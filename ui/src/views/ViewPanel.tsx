@@ -17,17 +17,20 @@ interface ViewPanelProps {
   address: ViewAddress;
   /** Counts the participant's Reloads. */
   reloads: number;
+  /** The assistant is at work, perhaps starting this view's server again. */
+  assistantBusy: boolean;
   /** Has the assistant start the view's server again; null without an assistant. */
   onRestart: (() => void) | null;
 }
 
 /** A view in the side panel, or why it cannot be shown there. */
-export function ViewPanel({ view, address, reloads, onRestart }: ViewPanelProps) {
+export function ViewPanel({ view, address, reloads, assistantBusy, onRestart }: ViewPanelProps) {
   if (address.kind === "stopped") {
     return (
       <div className="side-panel-message">
         <p>The server for this page is not running.</p>
-        {onRestart && (
+        {onRestart && assistantBusy && <p>The assistant is working. If it starts the server, the page appears here.</p>}
+        {onRestart && !assistantBusy && (
           <button type="button" className="button assistant" onClick={onRestart}>
             <Icon name="sparkle" size={14} /> Ask the assistant to start it again
           </button>
