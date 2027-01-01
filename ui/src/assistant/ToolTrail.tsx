@@ -2,11 +2,11 @@
 
 import { Fragment, memo, type MouseEvent, useState } from "react";
 import type { ToolChatItem } from "../protocol";
-import { Icon } from "../ui/Icon";
+import { Icon, type IconName } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { CellChip } from "./CellChip";
-import { describeTool, type LabelPart } from "./toolLabels";
-import type { ToolBlock } from "./transcript";
+import { describeSubagents, describeTool, type LabelPart } from "./toolLabels";
+import { type ToolBlock, trailSteps } from "./transcript";
 
 /**
  * A run of tool calls. While it is the latest thing in the conversation every
@@ -16,31 +16,38 @@ import type { ToolBlock } from "./transcript";
 export function ToolTrail({ block }: { block: ToolBlock }) {
   // null: follow the conversation (open while latest); otherwise what the participant chose.
   const [choice, setChoice] = useState<boolean | null>(null);
-  const { calls } = block;
-  // A single call is its own line, with nothing to fold. It is drawn in the same place as
-  // the calls of a longer run, so that it keeps its state (details opened) when a second arrives.
-  const several = calls.length > 1;
+  const steps = trailSteps(block.calls);
+  // A single step is its own line, with nothing to fold. It is drawn in the same place as
+  // the steps of a longer run, so that it keeps its state (details opened) when a second arrives.
+  const several = steps.length > 1;
   const open = !several || (choice ?? !block.settled);
   return (
     <div className="tool-trail">
       {several && (
         <div className="tool-trail-summary">
           <button type="button" className="tool-trail-toggle" aria-expanded={open} onClick={() => setChoice(!open)}>
-            <Icon name={open ? "chevronDown" : "chevronRight"} size={13} /> {calls.length} steps
+            <Icon name={open ? "chevronDown" : "chevronRight"} size={13} /> {steps.length} steps
           </button>
           {!open && (
             <span className="tool-trail-labels">
-              {calls.map((call, index) => (
-                <Fragment key={call.id}>
+              {steps.map((step, index) => (
+                <Fragment key={step.id}>
                   {index > 0 && " · "}
-                  <ToolLabel item={call} />
+                  {step.kind === "subagents" ? describeSubagents(step.calls) : <ToolLabel item={step} />}
                 </Fragment>
               ))}
             </span>
           )}
         </div>
       )}
-      {open && calls.map((call) => <ToolLine key={call.id} item={call} />)}
+      {open &&
+        steps.map((step) =>
+          step.kind === "subagents" ? (
+            <SubagentsLine key={step.id} calls={step.calls} />
+          ) : (
+            <ToolLine key={step.id} item={step} />
+          ),
+        )}
     </div>
   );
 }
@@ -64,6 +71,26 @@ function LabelPartView({ part }: { part: LabelPart }) {
   return <code>{part.code}</code>;
 }
 
+function StepIcon({ icon, running }: { icon: IconName; running: boolean }) {
+  return (
+    <span className="tool-icon">
+      {running ? <span className="spinner" aria-label="Running" /> : <Icon name={icon} size={13} />}
+    </span>
+  );
+}
+
+/** The subagents at work, with nothing to open. */
+function SubagentsLine({ calls }: { calls: ToolChatItem[] }) {
+  return (
+    <div className="tool-line">
+      <div className="tool-line-head plain">
+        <StepIcon icon="sparkle" running={calls.some((call) => call.status === "running")} />
+        <span className="tool-label">{describeSubagents(calls)}</span>
+      </div>
+    </div>
+  );
+}
+
 /** One tool call: its label, and on request exactly what was passed in and what came back. */
 const ToolLine = memo(function ToolLine({ item }: { item: ToolChatItem }) {
   const [detailsShown, setDetailsShown] = useState(false);
@@ -78,13 +105,7 @@ const ToolLine = memo(function ToolLine({ item }: { item: ToolChatItem }) {
   return (
     <div className={`tool-line ${item.status}`}>
       <div className="tool-line-head" onClick={onLineClick}>
-        <span className="tool-icon">
-          {item.status === "running" ? (
-            <span className="spinner" aria-label="Running" />
-          ) : (
-            <Icon name={icon} size={13} />
-          )}
-        </span>
+        <StepIcon icon={icon} running={item.status === "running"} />
         <span className="tool-label">
           <ToolLabel item={item} />
         </span>

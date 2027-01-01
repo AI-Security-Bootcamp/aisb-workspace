@@ -199,10 +199,11 @@ Claude Code login, or the `ANTHROPIC_*` variables (for example pointing at OpenR
 It defaults to Claude Opus at medium effort. Change that in the panel, where the model's name
 opens a menu, or start Workspace with `--model` and `--effort`; `--no-assistant` runs without it.
 
-It acts as a mentor: it explains first and edits only when asked. Its edits to the lab are
-marked for review and can be reverted. It can read files, run commands and read the web as
-the participant could, but it is told to keep every action on this machine and to treat the
-internet as read-only, and obvious remote actions such as `git push` are refused.
+It acts as a mentor: it explains first and edits only when asked. Its edits to the lab are marked
+for review and can be reverted. It can read files, run commands and read the web as the
+participant could, and use subagents for larger tasks, but it is told to keep every action on
+this machine and to treat the internet as read-only, and obvious remote actions such as `git
+push` are refused.
 
 It remembers the conversation when Workspace is restarted or you come back to the lab later.
 **New conversation** starts afresh.

@@ -23,6 +23,14 @@ export function describeTool(item: ToolChatItem): ToolDescription {
   return { icon, label, outcome };
 }
 
+/** The assistant's subagents: only how many there are, not what each of them does. */
+export function describeSubagents(calls: ToolChatItem[]): string {
+  const running = calls.filter((call) => call.status === "running").length;
+  const count = running || calls.length;
+  const subagents = count === 1 ? "1 subagent" : `${count} subagents`;
+  return running > 0 ? `${subagents} running` : `Used ${subagents}`;
+}
+
 function iconAndLabel(item: ToolChatItem): Pick<ToolDescription, "icon" | "label"> {
   const input = item.input;
   const running = item.status === "running";

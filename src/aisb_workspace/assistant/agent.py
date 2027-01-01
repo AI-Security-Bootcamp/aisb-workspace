@@ -27,14 +27,15 @@ from claude_agent_sdk import (
 from ..core.session import LabSession
 from ..core.terminal import Terminal
 from .merge_update import REQUEST, merge_instructions
-from .prompt import system_prompt
+from .prompt import SUBAGENT_INSTRUCTIONS, system_prompt
 from .tools import NotebookTools, ToolResult, ToolSpec
 from .transcript import Relay, Transcript
 
 MCP_SERVER = "notebook"
 TOOL_PREFIX = f"mcp__{MCP_SERVER}__"
-# Claude Code's own tools the assistant has, besides the notebook tools: files, shell and web.
-BUILT_IN_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebFetch", "WebSearch"]
+# Claude Code's own tools the assistant has, besides the notebook tools: files, shell, web and
+# subagents (Agent), which have the same tools.
+BUILT_IN_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "WebFetch", "WebSearch", "Agent"]
 
 # What auto mode's classifier is told on top of its built-in rules ("$defaults"):
 # what this machine is for, and the one boundary it must hold even when the
@@ -227,6 +228,10 @@ class Assistant:
             # authoring instructions only if it chooses to.
             setting_sources=[],
             include_partial_messages=True,
+            extra_args={"append-subagent-system-prompt": SUBAGENT_INSTRUCTIONS},
+            # Subagents and commands finish within the turn: what one in the background reported
+            # after it would be taken for the answer to the next message.
+            env={"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
             cwd=str(self._session.files.folder),
             resume=self._conversation if resume else None,
             session_id=None if resume else self._conversation,

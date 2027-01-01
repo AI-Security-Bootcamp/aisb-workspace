@@ -106,6 +106,30 @@ async def test_the_model_can_be_changed_during_the_conversation(tmp_path):
         await session.close()
 
 
+async def test_subagents_finish_within_the_turn_and_know_the_boundaries(tmp_path):
+    path = tmp_path / "day1_workspace.py"
+    path.write_text(LAB)
+    session = LabSession.open(LabFiles(path), JupyterKernel(sys.executable, cwd=tmp_path))
+    assistant = Assistant(session)
+    assistant.configure("sonnet", "low")
+    request = (
+        "Start two subagents at the same time. One calls list_cells and reports how many cells there are. "
+        "The other uses no tools and reports whether its instructions allow it to push commits. "
+        "Then tell me both answers."
+    )
+    try:
+        await _turn(session, assistant, request, focused="c02")
+        chat = assistant.snapshot()["chat"]
+        agents = [item for item in chat if item["kind"] == "tool" and item["name"] == "Agent"]
+        assert [item["status"] for item in agents] == ["ok", "ok"], chat
+        assert not [item for item in chat if item.get("name") == "list_cells"], "only the subagent's own"
+        answer = chat[-2]["text"].lower()
+        assert ("2" in answer or "two" in answer) and "not" in answer, answer
+    finally:
+        await assistant.close()
+        await session.close()
+
+
 async def test_the_models_on_offer_include_the_default():
     models = await available_models()
     assert [model for model in models if model.alias == AssistantSettings().model]

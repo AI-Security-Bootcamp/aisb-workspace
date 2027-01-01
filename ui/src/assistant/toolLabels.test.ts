@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ToolChatItem } from "../protocol";
-import { describeTool, type ToolDescription } from "./toolLabels";
+import { describeSubagents, describeTool, type ToolDescription } from "./toolLabels";
 
 function call(name: string, input: Record<string, unknown> = {}, fields: Partial<ToolChatItem> = {}): ToolChatItem {
   return { id: "m1", kind: "tool", name, input, status: "ok", ...fields };
@@ -90,5 +90,19 @@ describe("the state of a call", () => {
     expect(label(call("run_cells", { cell_ids: ["c07"] }, { status: "error" }))).toBe("Ran c07 — failed");
     expect(label(call("run_cells", { cell_ids: ["c07"] }, { status: "cancelled" }))).toBe("Ran c07 — stopped");
     expect(describeTool(call("edit_cell", { cell_id: "c07" })).outcome).toBeNull();
+  });
+});
+
+describe("subagents", () => {
+  const running = call("Agent", {}, { status: "running" });
+  const done = call("Agent");
+
+  it.each([
+    [[running], "1 subagent running"],
+    [[running, done, running], "2 subagents running"],
+    [[done], "Used 1 subagent"],
+    [[done, call("Agent", {}, { status: "cancelled" })], "Used 2 subagents"],
+  ])("says how many are running, or were used", (calls, expected) => {
+    expect(describeSubagents(calls)).toBe(expected);
   });
 });
