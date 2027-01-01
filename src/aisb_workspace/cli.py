@@ -131,8 +131,6 @@ def _print_running(record: Record, identity: dict[str, Any], asked_for: str | No
     if asked_for and asked_for != open_lab:
         print(f"  {asked_for} is not the lab open in it: open another lab from the page (click its title).")
     print(f"\n  Open  http://localhost:{record.port}/\n")
-    print("  On a remote machine, forward the port first (VS Code does this for you):")
-    print(f"    ssh -N -L {record.port}:localhost:{record.port} <host>\n")
     stop = f"aisb-workspace stop {record.name}".rstrip()
     print(
         f"  It runs in the background: closing this terminal does not stop it. `{stop}` does.\n", flush=True
@@ -193,8 +191,6 @@ def _serve(arguments: argparse.Namespace) -> None:
         initial.session.files.display_path(initial.session.files.lab_path) if initial else "no lab open yet"
     )
     print(f"\n  AISB Workspace: {opened}\n  Labs in {root}\n\n  Open  http://localhost:{port}/\n")
-    print("  On a remote machine, forward the port first (VS Code does this for you):")
-    print(f"    ssh -N -L {port}:localhost:{port} <host>\n")
     print("  Press Ctrl+C to stop.\n", flush=True)
 
     # Always the loopback address: Workspace has no login (see server/access.py).

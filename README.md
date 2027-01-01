@@ -82,7 +82,7 @@ From a checkout of this repository, use `uv run aisb-workspace …` after buildi
 
 Workspace prints its address, `http://localhost:<port>/`; open it in a browser. It always
 listens on this machine only (`127.0.0.1`) and has no login, so on a remote machine forward
-the port over SSH first (VS Code Remote-SSH does this automatically). Anyone who can open a
+the port over SSH first. Anyone who can open a
 connection on the machine can use it; see `server/access.py` for how pages from other sites
 are kept out. Workspace starts listening on a free port starting with 8765 unless `--port` 
 is given or configured in the config file. Starting Workspace in the same checkout (and with
