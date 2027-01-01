@@ -83,8 +83,10 @@ A tab's operations are carried out one at a time, in the order it sent them, exc
 no answer within 10 seconds, the page takes the connection for dead (an SSH tunnel that
 stalled, say), drops it and connects again. A ping carries no `lab` and is not recorded.
 
-`list_labs`, `open_lab`, `add_port`, `remove_port`, `set_name`, `set_focus` and `ping` work while no lab is open; the other operations need an open
-lab (without one they are `unknown_operation`). `open_lab` saves and closes the open lab,
+`list_labs`, `open_lab`, `copy_lab` (refused with `no_lab`), `terminal_run`, `terminal_end`,
+`add_port`, `remove_port`, `hint_opened` (recorded only with a lab open), `set_name`,
+`set_focus` and `ping` work while no lab is open; the other operations need an open lab
+(without one they are `unknown_operation`). `open_lab` saves and closes the open lab,
 then sends every tab an `init` for the new one, before its own reply. Opening the lab
 that is already open changes nothing.
 
@@ -100,8 +102,9 @@ Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
 `invalid_lab` (the file cannot be read as a lab), `edit_conflict` (see `set_source`), `lab_changed`
 (the operation names a lab that is no longer open), `lab_open_elsewhere` (`open_lab` of a lab
 another running Workspace of this checkout has open; the message names it and its address),
-`solution_not_placed`, `bad_request`,
-`unknown_operation`, `internal_error`.
+`no_lab` (`copy_lab` while no lab is open), `invalid_port` (`add_port` of a number that is no
+port, or Workspace's own), `solution_not_placed`, `bad_request`, `unknown_operation`,
+`internal_error`.
 
 ## Events (server → browser)
 
