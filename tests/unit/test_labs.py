@@ -139,7 +139,8 @@ def test_only_valid_labs_inside_the_repository_open(repository, opened, path, co
 def test_without_a_lab_the_page_can_list_and_open_one(repository, opened):
     client, _ = start(repository, opened, None)
     with client, client.websocket_connect(SOCKET) as socket:
-        assert socket.receive_json() == {"type": "no_lab", "tab": "tab1"}
+        first = socket.receive_json()
+        assert (first["type"], first["tab"], first["instance"]["name"]) == ("no_lab", "tab1", "")
         assert client.get("/files/2.2-monitoring/day2_utils.py").status_code == 404
         assert request(socket, "run_all")["error"]["code"] == "unknown_operation"
         assert len(request(socket, "list_labs")["labs"]) == 3

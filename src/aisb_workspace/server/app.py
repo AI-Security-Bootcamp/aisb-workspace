@@ -19,6 +19,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from ..core.registry import IDENTITY_PATH
 from ..core.terminal import TerminalUnavailable
 from .access import LocalOnly
 from .operations import Operation, OperationError, as_operation_error
@@ -132,6 +133,12 @@ def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
         finally:
             sender.cancel()
             client.close()  # detaches this client; the session goes on
+
+    @app.get(IDENTITY_PATH)
+    async def identity() -> dict[str, Any]:
+        """Which instance this is, read-only (see core/registry.py). Only at Workspace's own
+        address: a `<port>.localhost` request is answered by ForwardedPorts before it gets here."""
+        return workspace.identity()
 
     app.mount("/files", workspace.serve_file, name="files")
 

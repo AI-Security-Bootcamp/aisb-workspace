@@ -16,6 +16,7 @@ import type {
   FieldValue,
   Forward,
   InputRequestEvent,
+  InstanceLabel,
   KernelState,
   LabReloadedEvent,
   ListedFile,
@@ -126,6 +127,8 @@ export interface WorkspaceState {
   people: Person[];
   /** The ports Workspace forwards to the browser; null until the server has said. */
   ports: Forward[] | null;
+  /** Which Workspace this is; null until the server says. */
+  instance: InstanceLabel | null;
   /** False once the browser was found not to open `<port>.localhost` addresses (ports/check.ts). */
   relayedAddressesWork: boolean;
   nextOutputKey: number;
@@ -169,6 +172,7 @@ export const initialState: WorkspaceState = {
   saveProblem: "",
   people: [],
   ports: null,
+  instance: null,
   relayedAddressesWork: true,
   nextOutputKey: 1,
 };
@@ -283,6 +287,7 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         loaded: true,
         labOpen: true,
         assistant: event.assistant,
+        instance: event.instance,
         // Nothing says whether the file is up to date when a tab connects: assume it
         // holds what the server has. If a save is still due, a `saved` event follows.
         savedContent: event.cells.map((cell) => [cell.id, cell.source] as const),
@@ -302,7 +307,13 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
         },
       };
     case "no_lab":
-      return { ...freshState(state), tab: event.tab, loaded: true, notice: typingLeftBehind(state) };
+      return {
+        ...freshState(state),
+        tab: event.tab,
+        loaded: true,
+        instance: event.instance,
+        notice: typingLeftBehind(state),
+      };
     case "notebook":
       return adoptSnapshot(state, event, at);
     case "cell_source": {

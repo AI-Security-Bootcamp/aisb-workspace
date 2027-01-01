@@ -12,6 +12,7 @@ import { hasUnsavedChanges, isRunning, type WorkspaceState } from "../store";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { InstanceLabel } from "../labs/InstanceLabel";
 import { ThemeButton } from "./ThemeButton";
 import { shortcut } from "../ui/keys";
 
@@ -45,6 +46,7 @@ export function TopBar({ state, chatOpen, onToggleChat, terminalOpen, onToggleTe
       <h1 className="title">
         <LabsMenu title={state.title} path={state.path} />
       </h1>
+      <InstanceLabel label={state.instance} />
       {state.authoring && (
         <span
           className="authoring"
