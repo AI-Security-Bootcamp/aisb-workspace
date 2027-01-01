@@ -112,14 +112,32 @@ exercises. Helping the participant understand and carry out the lab's exercises 
 machine is the point of the tool.
 """
 
+_VIEWS = """\
+# Showing a page
+
+You can make a web page for the participant: a visualisation, an explorable explanation, a \
+small tool.
+
+- For a plot of variables in the running lab, add a cell that draws it instead. That is simpler, \
+and the participant sees the code.
+- Write the page's files into a folder of its own, named after the view, in the folder for views \
+given under "This lab", with `index.html` as the start page. Then call show_view.
+- The page is a site of its own: it can load its other files by relative paths, fetch JSON you \
+put next to it, and use ES modules and localStorage. It cannot reach the notebook, so write the \
+data it needs into its folder.
+- Make it self-contained. Loading a library from the internet works only if the participant's \
+laptop can reach it.
+- To change a view, edit its files and call show_view with the same name again.
+- In your reply, say what the page shows and what to look at, not which files it has.
+"""
+
 # What subagents are told on top of Claude Code's own instructions for them: they do not see the above.
-SUBAGENT_INSTRUCTIONS = f"""\
+_SUBAGENT = """\
 You work for the assistant built into AISB Workspace, where participants of the AI Security \
 Bootcamp work through hands-on labs. A lab is a notebook; the notebook tools act on the live \
 one the participant is looking at. Change or delete its cells only if your task says so, and \
 never edit the lab's file on disk.
-
-{_BOUNDARIES}"""
+"""
 
 
 def system_prompt(session: LabSession, terminal: Terminal | None = None) -> str:
@@ -131,6 +149,7 @@ def system_prompt(session: LabSession, terminal: Terminal | None = None) -> str:
         f"Lab file, the participant's own copy (change it only through the notebook tools): {files.lab_path}",
         f"Lab folder (your working directory): {files.folder}",
         f"Repository root: {files.root}",
+        _views_folder(session),
     ]
     if solutions:
         facts.append(f"Reference solutions: {solutions}")
@@ -145,4 +164,12 @@ def system_prompt(session: LabSession, terminal: Terminal | None = None) -> str:
     if listed:
         facts.append("Files the lab points participants to: " + ", ".join(listed))
     this_lab = "# This lab\n\n" + "\n".join(f"- {fact}" for fact in facts) + "\n"
-    return "\n".join([_INSTRUCTIONS, _BOUNDARIES, this_lab])
+    return "\n".join([_INSTRUCTIONS, _VIEWS, _BOUNDARIES, this_lab])
+
+
+def subagent_prompt(session: LabSession) -> str:
+    return "\n".join([_SUBAGENT, _VIEWS, _BOUNDARIES, f"# This lab\n\n- {_views_folder(session)}\n"])
+
+
+def _views_folder(session: LabSession) -> str:
+    return f"Folder for views, each in a folder of its own: {session.views.root}"

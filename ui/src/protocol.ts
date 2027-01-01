@@ -153,6 +153,7 @@ export interface NotebookSnapshot {
   path: string;
   cells: Cell[];
   files: ListedFile[];
+  views: View[];
   kernel: KernelState;
   diagnostics: Diagnostics;
   authoring: boolean;
@@ -166,6 +167,14 @@ export interface NotebookSnapshot {
   environment?: string;
   /** The handed-out lab was updated since this copy was made; null if not, or if that was put off. */
   lab_update?: LabUpdate | null;
+}
+
+/** A page the assistant made for the lab, which opens at an address of its own (views/address.ts). */
+export interface View {
+  name: string;
+  title: string;
+  /** Grows when the assistant shows it again: an open page is then out of date. */
+  revision: number;
 }
 
 /** A version of the handed-out lab that the open copy of it does not have yet. */
@@ -238,8 +247,16 @@ export interface NoticeChatItem {
   text: string;
 }
 
+/** A page the assistant made, for the participant to open. */
+export interface ViewChatItem {
+  id: string;
+  kind: "view";
+  name: string;
+  title: string;
+}
+
 export type ChatItem =
-  UserChatItem | AssistantChatItem | ToolChatItem | ErrorChatItem | TurnEndChatItem | NoticeChatItem;
+  UserChatItem | AssistantChatItem | ToolChatItem | ErrorChatItem | TurnEndChatItem | NoticeChatItem | ViewChatItem;
 
 export interface AssistantSnapshot {
   chat: ChatItem[];
@@ -328,6 +345,11 @@ export interface Forward {
 export interface PortsEvent {
   type: "ports";
   forwards: Forward[];
+}
+
+export interface ViewsEvent {
+  type: "views";
+  views: View[];
 }
 
 /** The handed-out lab was updated, or the update was merged or put off (then null). */
@@ -484,6 +506,7 @@ export type ServerEvent =
   | NoLabEvent
   | LabReloadedEvent
   | LabUpdateEvent
+  | ViewsEvent
   | PresenceEvent
   | PortsEvent
   | UndoneEvent

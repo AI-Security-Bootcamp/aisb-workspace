@@ -681,6 +681,21 @@ a.link {
   font-size: 12px !important;
 }
 
+.menu-view {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  color: inherit;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.menu-view:hover {
+  background: var(--sunken);
+}
+
 /* ---- the Ports menu: servers on the machine, forwarded to this browser ---- */
 
 .ports-count {

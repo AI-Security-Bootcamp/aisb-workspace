@@ -111,7 +111,7 @@ export function TopBar({ state, chatOpen, onToggleChat, terminalOpen, onToggleTe
         <Icon name="restart" size={14} /> <span className="button-label">Restart</span>
       </button>
       <OutlineMenu cells={state.cells} />
-      <FilesMenu files={state.files} />
+      <FilesMenu files={state.files} views={state.views} />
       <button
         type="button"
         className={terminalOpen ? "button active" : "button"}

@@ -29,6 +29,7 @@ const OUTLINES = {
   external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   globe:
     "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17",
+  chart: "M4 4v16h16M8.5 16v-5M13 16V7M17.5 16v-7",
   diff: "M8 3v12M5 12l3 3 3-3M16 21V9M13 12l3-3 3 3",
   // The theme: light, dark, and following the system (half light, half dark).
   sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4",

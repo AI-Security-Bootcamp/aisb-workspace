@@ -12,6 +12,7 @@ import {
   AskAssistantContext,
   type FileRequest,
   OpenFileContext,
+  OpenViewContext,
   RevealCellContext,
   type RunInTerminal,
   RunInTerminalContext,
@@ -28,8 +29,9 @@ import { Icon } from "./ui/Icon";
 import { SidePanel, type SidePanelTab } from "./ui/SidePanel";
 import { useStoredFlag } from "./ui/useStoredFlag";
 import { isAssistantShortcut } from "./ui/keys";
+import { useReloads, ViewActions, ViewPanel } from "./views/ViewPanel";
 
-type PanelId = "assistant" | "file";
+type PanelId = "assistant" | "file" | "view";
 
 // xterm.js is large and only needed once the terminal is opened.
 const TerminalPanel = lazy(() => import("./terminal/TerminalPanel"));
@@ -41,7 +43,7 @@ export function App() {
   const workspace = useWorkspace();
   const state = useWorkspaceState();
 
-  // ---- the side panel: the assistant's chat and a file, as tabs when both are open ----
+  // ---- the side panel: the assistant's chat, a file and a page it made, as tabs when several are open ----
   const [chatOpen, setChatOpen] = useStoredFlag(
     "aisb-workspace.assistant-open",
     () => window.innerWidth > ROOM_FOR_SIDE_PANEL,
@@ -54,6 +56,12 @@ export function App() {
     setFileRequest(request);
     setFront("file");
   }, []);
+  const [viewName, setViewName] = useState<string | null>(null);
+  const [reloads, reloadView] = useReloads(viewName);
+  const openView = useCallback((name: string) => {
+    setViewName(name);
+    setFront("view");
+  }, []);
   const showChat = useCallback(() => {
     setChatOpen(true);
     setFront("assistant");
@@ -63,7 +71,7 @@ export function App() {
     setFront("file");
   }, [setChatOpen]);
   const chatInFront = chatOpen && front === "assistant";
-  // With a file in front, this brings the chat forward rather than closing it.
+  // With something else in front, this brings the chat forward rather than closing it.
   const toggleChat = chatInFront ? closeChat : showChat;
 
   // ---- the terminal at the bottom of the page ----
@@ -153,9 +161,10 @@ export function App() {
     document.title = state.title ? `${state.title}${where} · AISB Workspace` : `AISB Workspace${where}`;
   }, [state.title, state.instance]);
 
-  // A file opened from the last lab belongs to that lab.
+  // A file or page opened from the last lab belongs to that lab.
   useEffect(() => {
     setFileRequest(null);
+    setViewName(null);
     setFocusedCell(null);
   }, [state.path]);
 
@@ -230,58 +239,75 @@ export function App() {
     });
   }
 
+  const view = state.views.find((each) => each.name === viewName);
+  if (view !== undefined) {
+    tabs.push({
+      id: "view",
+      title: view.title,
+      tooltip: view.title,
+      actions: <ViewActions name={view.name} onReload={reloadView} />,
+      content: <ViewPanel view={view} reloads={reloads} />,
+      onClose: () => {
+        setViewName(null);
+        setFront("assistant");
+      },
+    });
+  }
+
   return (
     <OpenFileContext.Provider value={openFile}>
-      <RunInTerminalContext.Provider value={runInTerminal}>
-        <RevealCellContext.Provider value={revealCell}>
-          <AskAssistantContext.Provider value={ask}>
-            <TopBar
-              state={state}
-              chatOpen={chatInFront}
-              onToggleChat={toggleChat}
-              terminalOpen={terminalOpen}
-              onToggleTerminal={() => setTerminalOpen(!terminalOpen)}
-            />
-            {state.connection !== "open" && <ReconnectingBanner />}
-            {state.saveProblem && <SaveFailure message={state.saveProblem} />}
-            {state.kernel.status === "failed" && <KernelFailure kernel={state.kernel} />}
-            {state.labUpdate && (
-              <LabUpdated
-                update={state.labUpdate}
-                onAskAssistant={hasAssistant ? showChat : null}
-                assistantRunning={state.assistant?.running ?? false}
+      <OpenViewContext.Provider value={openView}>
+        <RunInTerminalContext.Provider value={runInTerminal}>
+          <RevealCellContext.Provider value={revealCell}>
+            <AskAssistantContext.Provider value={ask}>
+              <TopBar
+                state={state}
+                chatOpen={chatInFront}
+                onToggleChat={toggleChat}
+                terminalOpen={terminalOpen}
+                onToggleTerminal={() => setTerminalOpen(!terminalOpen)}
               />
-            )}
-            <div className="workspace">
-              <main className="notebook-scroll" onFocusCapture={noteCell} onPointerDownCapture={noteCell}>
-                {/* Keyed by the lab, so that editors and other local state start afresh in another lab. */}
-                <Notebook key={state.path} state={state} highlight={revealed} />
-              </main>
-              {/* A file needs room to be read; the chat is content with less. */}
-              <SidePanel
-                tabs={tabs}
-                front={front}
-                onBringToFront={(id) => setFront(id as PanelId)}
-                wide={fileRequest !== null}
-              />
-            </div>
-            {terminalOpen && (
-              <Suspense fallback={null}>
-                <TerminalPanel
-                  forwards={state.ports}
-                  uses={terminalUses}
-                  labEnvironment={state.labOpen ? state.environment : null}
-                  connection={state.connection}
-                  relayWorks={state.relayedAddressesWork}
-                  onClose={() => setTerminalOpen(false)}
+              {state.connection !== "open" && <ReconnectingBanner />}
+              {state.saveProblem && <SaveFailure message={state.saveProblem} />}
+              {state.kernel.status === "failed" && <KernelFailure kernel={state.kernel} />}
+              {state.labUpdate && (
+                <LabUpdated
+                  update={state.labUpdate}
+                  onAskAssistant={hasAssistant ? showChat : null}
+                  assistantRunning={state.assistant?.running ?? false}
                 />
-              </Suspense>
-            )}
-            <NoticeToast state={state} />
-            {askingName && <NameDialog onClose={() => setAskingName(false)} />}
-          </AskAssistantContext.Provider>
-        </RevealCellContext.Provider>
-      </RunInTerminalContext.Provider>
+              )}
+              <div className="workspace">
+                <main className="notebook-scroll" onFocusCapture={noteCell} onPointerDownCapture={noteCell}>
+                  {/* Keyed by the lab, so that editors and other local state start afresh in another lab. */}
+                  <Notebook key={state.path} state={state} highlight={revealed} />
+                </main>
+                {/* A file or a page needs room; the chat is content with less. */}
+                <SidePanel
+                  tabs={tabs}
+                  front={front}
+                  onBringToFront={(id) => setFront(id as PanelId)}
+                  wide={fileRequest !== null || view !== undefined}
+                />
+              </div>
+              {terminalOpen && (
+                <Suspense fallback={null}>
+                  <TerminalPanel
+                    forwards={state.ports}
+                    uses={terminalUses}
+                    labEnvironment={state.labOpen ? state.environment : null}
+                    connection={state.connection}
+                    relayWorks={state.relayedAddressesWork}
+                    onClose={() => setTerminalOpen(false)}
+                  />
+                </Suspense>
+              )}
+              <NoticeToast state={state} />
+              {askingName && <NameDialog onClose={() => setAskingName(false)} />}
+            </AskAssistantContext.Provider>
+          </RevealCellContext.Provider>
+        </RunInTerminalContext.Provider>
+      </OpenViewContext.Provider>
     </OpenFileContext.Provider>
   );
 }

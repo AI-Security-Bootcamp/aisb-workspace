@@ -449,6 +449,17 @@ class Workspace:
         # A Workspace of its own, named after the copy's owner: its own port, terminal and Python.
         return {"path": relative, "command": f"aisb-workspace --name {name} {relative}"}
 
+    # ---- views: the pages the assistant made for the open lab (core/views.py) ----
+
+    def view_folder(self, name: str) -> Path | None:
+        """The folder to serve at `view-<name>.localhost`; None unless the open lab has that view."""
+        return self.lab.session.views.folder_of(name) if self.lab else None
+
+    def view_requested(self, name: str) -> None:
+        """Something of the view was asked for: the first time, somebody opened it."""
+        if self.lab and self.lab.telemetry:
+            self.lab.telemetry.view_opened(name, "files")
+
     # ---- files next to the open lab, so instructions can show `![](resources/plot.png)` ----
 
     async def serve_file(self, scope: Scope, receive: Receive, send: Send) -> None:

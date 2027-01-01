@@ -18,6 +18,7 @@ from ..core import outputs
 from ..core.document import Cell, UnknownCell
 from ..core.session import CellLocked, LabSession
 from ..core.terminal import Terminal
+from ..core.views import NAME_RULE, View, ViewError
 from ..labfile import FormError, parse_form
 
 DEFAULT_RUN_TIMEOUT = 120.0
@@ -53,9 +54,16 @@ TERMINAL_LINES, MAX_TERMINAL_LINES = 80, 1000
 
 
 class NotebookTools:
-    def __init__(self, session: LabSession, terminal: Terminal | None = None):
+    def __init__(
+        self,
+        session: LabSession,
+        terminal: Terminal | None = None,
+        on_view: Callable[[View], None] = lambda view: None,
+    ):
         self._session = session
         self._terminal = terminal
+        # Called with each view shown, to offer it to the participant.
+        self._on_view = on_view
         # Cells changed by someone else (the participant, an undo, the lab file) since the
         # assistant last read them: it must read them again before rewriting them.
         self.changed_by_participant: set[str] = set()
@@ -174,6 +182,19 @@ class NotebookTools:
                     },
                 ),
                 self.read_terminal,
+            ),
+            ToolSpec(
+                "show_view",
+                "Offer the participant a web page you wrote: a visualisation or a small interactive tool. "
+                "Write its files into the view's folder first (see your instructions), starting with "
+                "index.html. The participant gets a button in the chat and opens the page when they want. "
+                "Call it again after changing the files.",
+                _schema(
+                    ["name", "title"],
+                    name={"type": "string", "description": f"The view's folder name: {NAME_RULE}."},
+                    title={"type": "string", "description": "What the page shows, in a few words."},
+                ),
+                self.show_view,
             ),
             ToolSpec(
                 "restart_kernel",
@@ -365,6 +386,17 @@ class NotebookTools:
             return "(it did not run)"
         text = outputs.as_text(cell.outputs)
         return untrusted(text, LAB_OUTPUT, token) if text else "(no output)"
+
+    async def show_view(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            view = self._session.views.show(arguments["name"], arguments["title"])
+        except ViewError as error:
+            return _error(error)
+        self._on_view(view)
+        return ToolResult(
+            f"The participant now has a button that opens “{view.title}”. Its address is "
+            f"http://view-{view.name}.localhost:<Workspace's port>/."
+        )
 
     async def read_terminal(self, arguments: dict[str, Any]) -> ToolResult:
         if self._terminal is None:

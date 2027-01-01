@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import { useOpenFile, useWorkspace } from "../context";
-import type { FileLinks, ListedFile } from "../protocol";
+import type { FileLinks, ListedFile, View } from "../protocol";
 import { Icon } from "../ui/Icon";
 import { Popover } from "../ui/Popover";
+import { ViewLink } from "../views/ViewLink";
 
 /**
  * The "Files" button: the lab file itself, then the files the lab's author
- * suggests reading (utilities, tests), each with a link to its page on GitHub.
+ * suggests reading (utilities, tests), each with a link to its page on GitHub,
+ * and the pages the assistant made.
  */
-export function FilesMenu({ files }: { files: ListedFile[] }) {
+export function FilesMenu({ files, views }: { files: ListedFile[]; views: View[] }) {
   return (
     <Popover
       className="menu files-menu"
@@ -24,12 +26,12 @@ export function FilesMenu({ files }: { files: ListedFile[] }) {
         </button>
       )}
     >
-      {(close) => <FileList files={files} close={close} />}
+      {(close) => <FileList files={files} views={views} close={close} />}
     </Popover>
   );
 }
 
-function FileList({ files, close }: { files: ListedFile[]; close(): void }) {
+function FileList({ files, views, close }: { files: ListedFile[]; views: View[]; close(): void }) {
   const workspace = useWorkspace();
   const openFile = useOpenFile();
   // undefined while asking (each time the menu opens: the branch may have changed); null if unknown.
@@ -78,6 +80,17 @@ function FileList({ files, close }: { files: ListedFile[]; close(): void }) {
             </div>
           ))}
         </div>
+      )}
+      {views.length > 0 && (
+        <>
+          <div className="menu-separator" />
+          <div className="menu-heading">Made by the assistant</div>
+          {views.map((view) => (
+            <ViewLink key={view.name} name={view.name} className="menu-view" onOpen={close}>
+              <Icon name="chart" size={13} /> {view.title}
+            </ViewLink>
+          ))}
+        </>
       )}
       {links?.reason && <p className="menu-empty github-reason">{links.reason}</p>}
     </>
