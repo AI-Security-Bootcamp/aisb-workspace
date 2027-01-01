@@ -71,6 +71,13 @@ function iconAndLabel(item: ToolChatItem): Pick<ToolDescription, "icon" | "label
         icon: "chart",
         label: [running ? "Adding a page" : "Added a page", text(input.title) && `: ${text(input.title)}`],
       };
+    case "start_server":
+      return {
+        icon: "chart",
+        label: [running ? "Starting a server" : "Started a server", text(input.title) && `: ${text(input.title)}`],
+      };
+    case "stop_server":
+      return { icon: "stop", label: [running ? "Stopping a server" : "Stopped a server"] };
     case "restart_kernel":
       return { icon: "restart", label: [running ? "Restarting Python" : "Restarted Python"] };
 

@@ -29,6 +29,7 @@ import { Icon } from "./ui/Icon";
 import { SidePanel, type SidePanelTab } from "./ui/SidePanel";
 import { useStoredFlag } from "./ui/useStoredFlag";
 import { isAssistantShortcut } from "./ui/keys";
+import { viewUrl } from "./views/address";
 import { useReloads, ViewActions, ViewPanel } from "./views/ViewPanel";
 
 type PanelId = "assistant" | "file" | "view";
@@ -241,12 +242,13 @@ export function App() {
 
   const view = state.views.find((each) => each.name === viewName);
   if (view !== undefined) {
+    const url = viewUrl(view, state.path, state.ports ?? []);
     tabs.push({
       id: "view",
       title: view.title,
       tooltip: view.title,
-      actions: <ViewActions name={view.name} onReload={reloadView} />,
-      content: <ViewPanel view={view} reloads={reloads} />,
+      actions: <ViewActions url={url} onReload={reloadView} />,
+      content: <ViewPanel view={view} url={url} reloads={reloads} />,
       onClose: () => {
         setViewName(null);
         setFront("assistant");

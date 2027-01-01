@@ -72,6 +72,7 @@ reply, so its `base` is the source that edit produced.
 | `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a Workspace of its own (`aisb-workspace --name <owner> <path>`) |
 | `terminal_run` | `code`, `execute` (default true) | Pastes `code` into the terminal's tmux session, starting it if need be, and presses Enter if `execute`. Only at a shell prompt: while another program runs in the foreground, nothing is pasted. Control characters other than tab and newline are left out. Replies `{ran, busy}`: `busy` names the program in the way (then nothing was pasted), or is null. |
 | `terminal_end` | | Ends the session; the next terminal opened starts a new one. |
+| `stop_server` | `port` | Stops the server the assistant started that listens on the port. |
 | `add_port` | `port` | Forwards the port (see `ports`); `invalid_port` for a number that is no port, or Workspace's own. |
 | `remove_port` | `port` | Stops forwarding it. A server found in the terminal stays removed until its port closes. |
 | `hint_opened` | `cell`, `summary` | Records that a hint was opened, for the instructors (see TELEMETRY.md). |
@@ -89,7 +90,7 @@ no answer within 10 seconds, the page takes the connection for dead (an SSH tunn
 stalled, say), drops it and connects again. A ping carries no `lab` and is not recorded.
 
 `list_labs`, `open_lab`, `copy_lab` (refused with `no_lab`), `terminal_run`, `terminal_end`,
-`add_port`, `remove_port`, `hint_opened` (recorded only with a lab open), `set_name`,
+`add_port`, `remove_port`, `stop_server`, `hint_opened` (recorded only with a lab open), `set_name`,
 `set_focus` and `ping` work while no lab is open; the other operations need an open lab
 (without one they are `unknown_operation`). `open_lab` saves and closes the open lab,
 then sends every tab an `init` for the new one, before its own reply. Opening the lab
@@ -120,12 +121,12 @@ Every event has a `type`.
 | `init` | `tab`, `assistant`, `instance`, and everything in `notebook` below | A tab connects, or another lab was opened. `tab` identifies it. `assistant` is `{chat, running, background_tasks, model, effort}`, or `null` when Workspace runs without an assistant. `instance` is `{checkout, name}`: which Workspace this is, for the page to show (`checkout` as `~/aisb` in the home directory; `name` `""` for the checkout's default one). An `init` with another `path` is another lab: nothing of the last one carries over. |
 | `no_lab` | `tab`, `instance` | A tab connects while no lab is open (Workspace was started without one). |
 | `presence` | `people`: `{tab, name, colour, cell}` for every connected tab, this one included | Someone joins, leaves, renames, or moves to another cell. `name` is `Guest N` for a tab that gave none; `colour` is an index into the interface's palette. |
-| `ports` | `forwards`: `{port, label, added, listening}` for every forwarded port, by port number | A tab connects, and whenever the list changes. `label` is the listening program's command line, shortened (`""` if unknown); `added` is true for a port the participant added rather than one found in the terminal; `listening` is whether anything listens on it now. The page opens a port at `http://<port>.localhost:<Workspace's port>/`. |
+| `ports` | `forwards`: `{port, label, added, listening, server}` for every forwarded port, by port number | A tab connects, and whenever the list changes. `label` is the listening program's command line, shortened (`""` if unknown); `added` is true for a port the participant added rather than one found in the terminal; `listening` is whether anything listens on it now; `server` is `{lab, name}` if the assistant started it for the view `name` of that lab, else null. The page opens a port at `http://<port>.localhost:<Workspace's port>/`. |
 | `undone` | `direction` (`undo` or `redo`), `by` (the tab that asked), `changed`, `added` (cell ids), `removed` (a count) | An undo or redo, sent after the `notebook` event that carries its result: with two people in one lab, it may have undone the other's change. |
 | `notebook` | `title`, `path`, `cells`, `files`, `views` (as in the event of that name), `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_request` (the `input_request` event that is still unanswered, or null), `save_problem` (why the lab is not being saved, or `""`), `environment` (the Python virtual environment the lab's code runs in, relative to the repository when inside it, or `""`), `lab_update` (as in the event of that name) | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
 | `cell_source` | `id`, `source`, `review_baseline`, `form`, `form_broken`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
 | `lab_reloaded` | `changed`, `added` (cell ids), `removed` (a count), `conflicts` (ids of changed cells that were also being edited here) | Another program changed the lab file and Workspace took the change in, as one undo step. The `notebook` event before it carries the cells; each changed or added cell awaits review with `review_by` `outside` or `outside_conflict`. |
-| `views` | `views`: `{name, title, revision}` for every page the assistant made for the lab | One was added or changed. It opens at `http://view-<name>.localhost:<Workspace's port>/`; `revision` grows when it is shown again, so an open page is out of date. |
+| `views` | `views`: `{name, title, revision, kind, unframed}` for every page the assistant made for the lab | One was added or changed. `kind`: `files` opens at `http://view-<name>.localhost:<Workspace's port>/`, `server` at its port in the `ports` list. `unframed`: its server forbids showing it in a frame, so it opens in a new tab. `revision` grows when it is shown again, so an open page is out of date. |
 | `lab_update` | `lab_update`: `{version, restart}`, or null | The handed-out lab was updated after this copy of it was made, or the update was merged or put off (null). `restart`: its tests or helper files changed since Python started. |
 | `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by`, `run_started_at`, `has_run`, `worked_source` | A cell was queued, started or finished. |
 | `cell_output` | `id`, `changes` | A cell's outputs changed. |
@@ -228,6 +229,7 @@ capturing ends. Such output does not appear in `cell_output`.
 |---|---|
 | `/` | The interface. |
 | `/terminal?cols=&rows=` (WebSocket) | The terminal panel, attached to the repository's tmux session. The server first sends `{"type": "ready", "session", "environment"}` (`environment`: the one the session started in, as in `notebook`) (or `{"type": "unavailable", "message"}` without tmux), then the session's output as binary frames, and `{"type": "ended"}` if the session ends. The browser sends `{"type": "input", "data"}` and `{"type": "resize", "cols", "rows"}`. Closing it detaches; the session keeps running. |
+| Host `view-<name>.localhost` | The files of that view of the open lab; otherwise a page saying it is not open. WebSockets are refused. |
 | Host `<port>.localhost` | Port `<port>` on this machine, relayed (HTTP and WebSockets), if it is in the `ports` list; otherwise a page saying it is not forwarded. |
 | `/files/<path>` | Files in the open lab's folder, for images in instructions; 404 while no lab is open. |
 | `GET /.aisb-workspace/instance` | Which Workspace this is, as JSON: `checkout` (its path), `name`, `pid`, `version`, `lab` (the open lab's path in the checkout, or null), `started_at`, `tabs` (how many are connected). The command line asks this of a remembered port to learn whether that instance is running. Read-only, and never on a `<port>.localhost` host. |

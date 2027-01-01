@@ -525,12 +525,15 @@ function freshState(state: WorkspaceState): WorkspaceState {
 
 /**
  * The notice for a server that just started listening in the terminal, if one did. Not for the
- * list a tab receives on connecting, nor for ports a participant added: they know about those.
+ * list a tab receives on connecting, nor for ports a participant added: they know about those. Nor
+ * for a server the assistant started, which has a button in the chat.
  */
 function newlyForwarded(before: Forward[] | null, after: Forward[]): Notice | null {
   if (before === null) return null;
   const listeningBefore = new Set(before.filter((forward) => forward.listening).map((forward) => forward.port));
-  const started = after.find((forward) => forward.listening && !forward.added && !listeningBefore.has(forward.port));
+  const started = after.find(
+    (forward) => forward.listening && !forward.added && forward.server === null && !listeningBefore.has(forward.port),
+  );
   return started ? { kind: "port_forwarded", port: started.port, label: started.label } : null;
 }
 

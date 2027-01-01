@@ -121,7 +121,14 @@ export function TopBar({ state, chatOpen, onToggleChat, terminalOpen, onToggleTe
       >
         <Icon name="terminal" size={14} /> <span className="button-label">Terminal</span>
       </button>
-      {state.ports !== null && <PortsMenu forwards={state.ports} relayWorks={state.relayedAddressesWork} />}
+      {state.ports !== null && (
+        <PortsMenu
+          forwards={state.ports}
+          relayWorks={state.relayedAddressesWork}
+          lab={state.path}
+          views={state.views}
+        />
+      )}
       {state.assistant && <AssistantButton open={chatOpen} running={state.assistant.running} onToggle={onToggleChat} />}
       <ThemeButton />
 

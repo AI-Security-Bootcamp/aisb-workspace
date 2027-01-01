@@ -1,18 +1,28 @@
 import { type FormEvent, useState } from "react";
 import { useWorkspace } from "../context";
-import type { Forward } from "../protocol";
+import type { Forward, View } from "../protocol";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { Popover } from "../ui/Popover";
 import { portUrl } from "./address";
 import { ForwardByHand, NO_RELAY_REASON } from "./ForwardByHand";
 
+interface PortsMenuProps {
+  forwards: Forward[];
+  /** False in a browser that does not open relayed addresses (see check.ts). */
+  relayWorks: boolean;
+  /** The open lab's path, and the pages the assistant made for it. */
+  lab: string;
+  views: View[];
+}
+
 /**
  * The "Ports" button: the servers on the machine that Workspace forwards to this browser, each
- * opened at its own address. Servers started in the terminal appear by themselves; any port can be
- * added or removed here.
+ * opened at its own address. Servers started in the terminal, or by the assistant for a page,
+ * appear by themselves; any port can be added or removed here.
  */
-export function PortsMenu({ forwards, relayWorks }: { forwards: Forward[]; relayWorks: boolean }) {
+export function PortsMenu(props: PortsMenuProps) {
+  const { forwards } = props;
   const listening = forwards.filter((forward) => forward.listening).length;
   return (
     <Popover
@@ -31,13 +41,21 @@ export function PortsMenu({ forwards, relayWorks }: { forwards: Forward[]; relay
         </button>
       )}
     >
-      {() => <PortList forwards={forwards} relayWorks={relayWorks} />}
+      {() => <PortList {...props} />}
     </Popover>
   );
 }
 
-/** `relayWorks`: false in a browser that does not open relayed addresses (see check.ts). */
-function PortList({ forwards, relayWorks }: { forwards: Forward[]; relayWorks: boolean }) {
+/** What runs at a port: its command, or for a server the assistant started, the page it is for. */
+function portLabel({ label, listening, server }: Forward, lab: string, views: View[]): string {
+  if (server !== null) {
+    if (server.lab !== lab) return `${server.name} (${server.lab})`;
+    return views.find((view) => view.name === server.name)?.title ?? server.name;
+  }
+  return listening ? label || "listening" : "nothing listening";
+}
+
+function PortList({ forwards, relayWorks, lab, views }: PortsMenuProps) {
   const workspace = useWorkspace();
   const [port, setPort] = useState("");
 
@@ -50,8 +68,8 @@ function PortList({ forwards, relayWorks }: { forwards: Forward[]; relayWorks: b
     <>
       <div className="menu-heading">Forwarded ports</div>
       <p className="menu-note">
-        Servers on the machine, opened in this browser through Workspace. One started in the terminal is added by
-        itself.
+        Servers on the machine, opened in this browser through Workspace. One started in the terminal or by the
+        assistant is added by itself.
         {!relayWorks && ` ${NO_RELAY_REASON} Forward each port over SSH instead.`}
       </p>
       {forwards.length === 0 ? (
@@ -74,15 +92,26 @@ function PortList({ forwards, relayWorks }: { forwards: Forward[]; relayWorks: b
                 <span className="port-link">{forward.port}</span>
               )}
               <span className="port-label" title={forward.label}>
-                {forward.listening ? forward.label || "listening" : "nothing listening"}
+                {forward.server && <Icon name="sparkle" size={11} />} {portLabel(forward, lab, views)}
               </span>
-              <IconButton
-                icon="x"
-                size={12}
-                className="icon-button"
-                label={`Stop forwarding port ${forward.port}`}
-                onClick={() => void workspace.removePort(forward.port)}
-              />
+              {forward.server ? (
+                <button
+                  type="button"
+                  className="link port-stop"
+                  title="Stop this server, which the assistant started"
+                  onClick={() => void workspace.stopServer(forward.port)}
+                >
+                  Stop
+                </button>
+              ) : (
+                <IconButton
+                  icon="x"
+                  size={12}
+                  className="icon-button"
+                  label={`Stop forwarding port ${forward.port}`}
+                  onClick={() => void workspace.removePort(forward.port)}
+                />
+              )}
               {!relayWorks && (
                 <p className="port-by-hand">
                   <ForwardByHand port={forward.port} />

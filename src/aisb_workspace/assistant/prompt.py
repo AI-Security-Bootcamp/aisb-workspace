@@ -131,6 +131,13 @@ laptop can reach it.
 - In your reply, say what the page shows and what to look at, not which files it has.
 """
 
+_SERVERS = """\
+- Only when a page needs live data or computation, start a server for it with start_server instead \
+of calling show_view; its files can live in the same folder. Not as a background command in Bash: \
+the participant could not open that one, and it stops when the lab is closed.
+- Bind it to 127.0.0.1, and let it choose a free port where it can (port 0).
+"""
+
 # What subagents are told on top of Claude Code's own instructions for them: they do not see the above.
 _SUBAGENT = """\
 You work for the assistant built into AISB Workspace, where participants of the AI Security \
@@ -140,7 +147,7 @@ never edit the lab's file on disk.
 """
 
 
-def system_prompt(session: LabSession, terminal: Terminal | None = None) -> str:
+def system_prompt(session: LabSession, terminal: Terminal | None = None, servers: bool = False) -> str:
     """The instructions, followed by what this particular lab is and where it lives."""
     files = session.files
     solutions = files.solutions_file(session.notebook.settings.solutions)
@@ -164,11 +171,16 @@ def system_prompt(session: LabSession, terminal: Terminal | None = None) -> str:
     if listed:
         facts.append("Files the lab points participants to: " + ", ".join(listed))
     this_lab = "# This lab\n\n" + "\n".join(f"- {fact}" for fact in facts) + "\n"
-    return "\n".join([_INSTRUCTIONS, _VIEWS, _BOUNDARIES, this_lab])
+    return "\n".join([_INSTRUCTIONS, _views(servers), _BOUNDARIES, this_lab])
 
 
-def subagent_prompt(session: LabSession) -> str:
-    return "\n".join([_SUBAGENT, _VIEWS, _BOUNDARIES, f"# This lab\n\n- {_views_folder(session)}\n"])
+def subagent_prompt(session: LabSession, servers: bool = False) -> str:
+    return "\n".join([_SUBAGENT, _views(servers), _BOUNDARIES, f"# This lab\n\n- {_views_folder(session)}\n"])
+
+
+def _views(servers: bool) -> str:
+    """How to show a page; `servers`: whether this machine can also run servers for them."""
+    return _VIEWS + (_SERVERS if servers else "")
 
 
 def _views_folder(session: LabSession) -> str:

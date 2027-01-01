@@ -85,9 +85,16 @@ RELAY_CHECK_PATH = "/.aisb-workspace-check"
 class ForwardedPorts:
     """ASGI middleware that relays requests for `<port>.localhost` and passes the rest on to Workspace."""
 
-    def __init__(self, app: ASGIApp, is_forwarded: Callable[[int], bool], client: httpx.AsyncClient):
+    def __init__(
+        self,
+        app: ASGIApp,
+        is_forwarded: Callable[[int], bool],
+        on_request: Callable[[int], None],
+        client: httpx.AsyncClient,
+    ):
         self._app = app
         self._is_forwarded = is_forwarded
+        self._on_request = on_request
         self._client = client  # see relay_client()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -95,13 +102,16 @@ class ForwardedPorts:
         port = forwarded_port(Headers(scope=scope).get("host", "")) if relayed else None
         if port is None:
             await self._app(scope, receive, send)
-        elif not self._is_forwarded(port):
+            return
+        if not self._is_forwarded(port):
             if scope["type"] == "http" and scope["path"] == RELAY_CHECK_PATH:
                 await send({"type": "http.response.start", "status": 204, "headers": []})
                 await send({"type": "http.response.body", "body": b""})
             else:
                 await refuse(scope, receive, send, 404, _not_forwarded_page(scope, port))
-        elif scope["type"] == "http":
+            return
+        self._on_request(port)
+        if scope["type"] == "http":
             await self._relay_http(scope, receive, send, port)
         else:
             await _relay_websocket(scope, receive, send, port)

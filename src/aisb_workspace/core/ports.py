@@ -9,6 +9,8 @@ decides which ports it relays: "the forwarded ports".
 - A server started in Workspace's terminal is forwarded as soon as it listens:
   its process descends from the tmux session (see core/terminal.py). That is how
   `inspect view` appears without the participant doing anything.
+- So is one the assistant started for a view: it runs in a tmux session of its own
+  (core/servers.py), and the list says which view it is for.
 - The participant can forward any other port (a container's, say), and remove
   any port from the list. Both choices are kept in the repository's
   `.aisb-workspace/ports.json`, so they survive a restart of Workspace. Servers in
@@ -23,7 +25,7 @@ import ipaddress
 import json
 import logging
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -42,6 +44,17 @@ class Listener:
     port: int
     # The listening sockets (inode numbers): a new program on the same port has new ones.
     sockets: frozenset[int]
+    # It listens on every address of the machine, not only on loopback.
+    any_address: bool = False
+
+
+@dataclass(frozen=True)
+class Server:
+    """A server the assistant started (core/servers.py): the lab it is for, and the view's name."""
+
+    # The lab file, relative to the repository.
+    lab: str
+    name: str
 
 
 @dataclass(frozen=True)
@@ -50,8 +63,9 @@ class Owner:
 
     # Its command line, shortened: "inspect view --log-dir logs".
     label: str
-    # Whether it was started in Workspace's terminal.
+    # Whether it was started in Workspace's terminal, or by the assistant as `server`.
     in_terminal: bool
+    server: Server | None = None
 
 
 @dataclass(frozen=True)
@@ -64,26 +78,30 @@ class Forward:
     added: bool
     # Something listens on it now.
     listening: bool
+    # Set if the assistant started it, for one of its views.
+    server: Server | None = None
 
 
 # Finds this user's listeners; replaced in tests.
 FindListeners = Callable[[], list[Listener]]
-# Finds the programs behind listeners, given the processes of the terminal; replaced in tests.
-FindOwners = Callable[[list[Listener], list[int]], dict[Listener, Owner]]
+# The processes whose servers are forwarded: the terminal's shells (None), and the assistant's servers.
+Processes = Mapping[int, Server | None]
+# Finds the programs behind listeners, and which of these processes started them; replaced in tests.
+FindOwners = Callable[[list[Listener], Processes], dict[Listener, Owner]]
 
 
 class Ports:
     def __init__(
         self,
         state_file: Path,
-        terminal_processes: Callable[[], list[int]],
+        processes: Callable[[], Processes],
         on_change: Callable[[], None] = lambda: None,
         skip: Iterable[int] = (),
         find_listeners: "FindListeners | None" = None,
         find_owners: "FindOwners | None" = None,
     ):
         self._state_file = state_file
-        self._terminal_processes = terminal_processes
+        self._processes = processes
         self._on_change = on_change
         # Ports never forwarded: Workspace's own, which would relay to itself.
         self._skip = set(skip)
@@ -113,14 +131,14 @@ class Ports:
         if port in self._skip:
             raise ValueError(f"Port {port} is Workspace itself.")
         self._removed.discard(port)
-        if not self._found_in_terminal(port):
+        if not self._found(port):
             self._added.add(port)
         self._save()
         self._update()
 
     def remove(self, port: int) -> None:
         self._added.discard(port)
-        if self._found_in_terminal(port):
+        if self._found(port):
             self._removed.add(port)
         self._save()
         self._update()
@@ -137,6 +155,10 @@ class Ports:
                 log.exception("Checking the listening ports failed")
             await asyncio.sleep(SCAN_INTERVAL)
 
+    async def look_now(self) -> None:
+        """Check the listening ports without waiting for the next time."""
+        self._take(*await asyncio.to_thread(self._look))
+
     def scan(self) -> None:
         """Check the listening ports once."""
         self._take(*self._look())
@@ -150,7 +172,7 @@ class Ports:
         new = [listener for listener in listening.values() if listener not in known]
         owners = {listener: known[listener] for listener in listening.values() if listener in known}
         if new:
-            found = self._find_owners(new, self._terminal_processes())
+            found = self._find_owners(new, self._processes())
             # A listener whose program cannot be found is remembered as such, not looked for every time.
             owners |= {listener: found.get(listener, Owner(label="", in_terminal=False)) for listener in new}
         return listening, owners
@@ -165,14 +187,15 @@ class Ports:
 
     # ---- inner workings ----
 
-    def _found_in_terminal(self, port: int) -> bool:
+    def _found(self, port: int) -> bool:
+        """Whether the port is forwarded by itself: it was started in the terminal or by the assistant."""
         listener = self._listening.get(port)
         owner = self._owners.get(listener) if listener else None
-        return owner is not None and owner.in_terminal
+        return owner is not None and (owner.in_terminal or owner.server is not None)
 
     def _update(self) -> None:
         """Work out the list again, and tell the interface if it changed."""
-        found = {port for port in self._listening if self._found_in_terminal(port)} - self._removed
+        found = {port for port in self._listening if self._found(port)} - self._removed
         forwards = []
         for port in sorted(found | self._added):
             listener = self._listening.get(port)
@@ -183,6 +206,7 @@ class Ports:
                     label=owner.label if owner else "",
                     added=port not in found,
                     listening=listener is not None,
+                    server=owner.server if owner else None,
                 )
             )
         if forwards != self._forwards:
@@ -219,6 +243,7 @@ def as_event(forwards: list[Forward]) -> dict[str, object]:
 def find_listeners_on_this_machine() -> list[Listener]:
     """This user's TCP listeners on the loopback or wildcard address, from /proc/net/tcp and tcp6."""
     sockets: dict[int, set[int]] = {}
+    any_address: set[int] = set()
     for table in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
             lines = Path(table).read_text().splitlines()[1:]
@@ -229,14 +254,18 @@ def find_listeners_on_this_machine() -> list[Listener]:
             local, state, uid, inode = fields[1], fields[3], int(fields[7]), int(fields[9])
             if state != _LISTEN or uid != os.getuid():
                 continue
-            address, port = local.split(":")
-            if _reachable_locally(address):
-                sockets.setdefault(int(port, 16), set()).add(inode)
-    return [Listener(port, frozenset(inodes)) for port, inodes in sockets.items()]
+            hex_address, hex_port = local.split(":")
+            address, port = _address(hex_address), int(hex_port, 16)
+            # A connection to localhost reaches only these.
+            if address.is_loopback or address.is_unspecified:
+                sockets.setdefault(port, set()).add(inode)
+            if address.is_unspecified:
+                any_address.add(port)
+    return [Listener(port, frozenset(inodes), port in any_address) for port, inodes in sockets.items()]
 
 
-def _reachable_locally(hex_address: str) -> bool:
-    """Whether a /proc/net/tcp address is loopback or the wildcard, so a connection to localhost reaches it.
+def _address(hex_address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """An address in /proc/net/tcp.
 
     The kernel writes each 32-bit word of the address in the machine's byte order (little-endian here).
     """
@@ -244,11 +273,11 @@ def _reachable_locally(hex_address: str) -> bool:
     words = [raw[i : i + 4][::-1] for i in range(0, len(raw), 4)]
     address = ipaddress.ip_address(b"".join(words))
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-        address = address.ipv4_mapped
-    return address.is_loopback or address.is_unspecified
+        return address.ipv4_mapped
+    return address
 
 
-def find_owners_on_this_machine(listeners: list[Listener], terminal: list[int]) -> dict[Listener, Owner]:
+def find_owners_on_this_machine(listeners: list[Listener], started: Processes) -> dict[Listener, Owner]:
     """The program behind each listener: the process holding its socket, found through /proc/<pid>/fd.
 
     Only this user's processes can be looked into, which is all a listener found here can belong to.
@@ -263,16 +292,18 @@ def find_owners_on_this_machine(listeners: list[Listener], terminal: list[int]) 
         for link in links:
             if link.startswith("socket:[") and (listener := wanted.get(int(link[8:-1]))):
                 holders.setdefault(listener, pid)
-    return {
-        listener: Owner(label=short_command(pid), in_terminal=_descends_from(pid, set(terminal)))
-        for listener, pid in holders.items()
-    }
+    owners = {}
+    for listener, pid in holders.items():
+        ancestor = _ancestor_among(pid, started)
+        server = started[ancestor] if ancestor else None
+        owners[listener] = Owner(short_command(pid), ancestor is not None and server is None, server)
+    return owners
 
 
 def holder_of(port: int) -> str | None:
     """The command line of this user's program listening on `port`, if it can be found (Linux only)."""
     listeners = [listener for listener in find_listeners_on_this_machine() if listener.port == port]
-    owners = find_owners_on_this_machine(listeners, [])
+    owners = find_owners_on_this_machine(listeners, {})
     return next((owner.label for owner in owners.values()), None)
 
 
@@ -280,24 +311,41 @@ def _processes() -> list[int]:
     return [int(name) for name in os.listdir("/proc") if name.isdigit()]
 
 
-def _descends_from(pid: int, ancestors: set[int]) -> bool:
-    """Whether `pid` was started from one of `ancestors` (the terminal's shells).
+def is_running(pid: int) -> bool:
+    """Whether the process runs (Linux only). One that has ended stays listed until its parent asks."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return False
+    return stat[stat.rindex(")") + 2] != "Z"
+
+
+def descendants(pid: int) -> list[int]:
+    """The process and all it started, as far as they still descend from it (Linux only)."""
+    try:
+        return [process for process in _processes() if _ancestor_among(process, {pid})]
+    except FileNotFoundError:
+        return []
+
+
+def _ancestor_among(pid: int, ancestors: Container[int]) -> int | None:
+    """The one of `ancestors` (the terminal's shells, the assistant's servers) that started `pid`, if any.
 
     Not through a Workspace started there (a copy's, with --foreground): its own port and its
     kernels' are no servers of the participant's, and that Workspace relays its own.
     """
     while pid > 1:
         if pid in ancestors:
-            return True
+            return pid
         if _is_workspace(pid):
-            return False
+            return None
         try:
             stat = Path(f"/proc/{pid}/stat").read_text()
         except OSError:
-            return False
+            return None
         # "pid (command) state ppid …": the command may hold spaces and parentheses.
         pid = int(stat[stat.rindex(")") + 2 :].split()[1])
-    return False
+    return None
 
 
 def _is_workspace(pid: int) -> bool:

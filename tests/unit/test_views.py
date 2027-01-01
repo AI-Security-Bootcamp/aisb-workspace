@@ -9,9 +9,11 @@ from starlette.websockets import WebSocketDisconnect
 from aisb_workspace.assistant.agent import Assistant
 from aisb_workspace.assistant.tools import NotebookTools
 from aisb_workspace.core.files import LabFiles
+from aisb_workspace.core.ports import Forward, Server
+from aisb_workspace.core.servers import ServerFailed, Started
 from aisb_workspace.core.session import Delays, LabSession
 from aisb_workspace.core.telemetry import EventLog
-from aisb_workspace.core.views import ViewError
+from aisb_workspace.core.views import View, ViewError
 from aisb_workspace.server.app import create_app
 from aisb_workspace.server.workspace import OpenLab, Workspace
 
@@ -49,7 +51,7 @@ async def test_showing_a_view_registers_it_and_puts_a_button_in_the_chat(session
     assert not shown.is_error and "view-roc.localhost" in shown.text
     [chip] = assistant.snapshot()["chat"]
     assert (chip["kind"], chip["name"], chip["title"]) == ("view", "roc", "ROC curves")
-    views = [{"name": "roc", "title": "ROC curves", "revision": 1}]
+    views = [{"name": "roc", "title": "ROC curves", "revision": 1, "kind": "files", "unframed": False}]
     assert {"type": "views", "views": views} in events
     assert session.snapshot()["views"] == views
 
@@ -62,7 +64,8 @@ async def test_a_view_shown_again_has_a_new_revision_and_survives_a_restart(sess
 
     again = LabSession.open(session.files, FakeKernel())
 
-    assert again.snapshot()["views"] == [{"name": "roc", "title": "ROC, second try", "revision": 2}]
+    [view] = again.snapshot()["views"]
+    assert (view["title"], view["revision"]) == ("ROC, second try", 2)
     assert again.views.folder_of("roc") == (session.views.root / "roc").resolve()
 
 
@@ -101,6 +104,84 @@ def test_a_lab_and_its_copy_in_one_folder_have_views_of_their_own(tmp_path):
 
     assert (mine.views.root / "roc" / "index.html").read_text() == "mine"
     assert theirs.views.to_json() == []
+
+
+# ---- views with a server ----
+
+
+class FakeServers:
+    """Starts nothing: answers as told."""
+
+    def __init__(self, result: Started | ServerFailed):
+        self.result = result
+        self.running: dict[Server, str] = {}
+
+    async def start(self, server, command, folder, environment):
+        if isinstance(self.result, ServerFailed):
+            raise self.result
+        self.running[server] = command
+        return self.result
+
+    def stop(self, server):
+        return self.running.pop(server, None) and "its last words"
+
+    def processes(self):
+        return {}
+
+
+async def test_starting_a_server_shows_it_as_a_view(session):
+    servers = FakeServers(Started(8123, any_address=False, unframed=True))
+    shown: list[View] = []
+    tools = NotebookTools(session, None, servers, shown.append)
+
+    answer = await tools.start_server({"name": "live", "title": "Live", "command": "python serve.py"})
+
+    assert not answer.is_error and "8123" in answer.text and "every address" not in answer.text
+    assert shown == [View("live", "Live", 1, "server", unframed=True)]
+    assert session.views.folder_of("live") is None, "its page comes from its port"
+    assert servers.running == {Server("day1_answers.py", "live"): "python serve.py"}
+
+    stopped = await tools.stop_server({"name": "live"})
+    assert "its last words" in stopped.text
+    assert "No server" in (await tools.stop_server({"name": "live"})).text
+
+
+async def test_the_assistant_hears_that_a_server_is_open_to_other_machines(session):
+    tools = NotebookTools(session, None, FakeServers(Started(8123, any_address=True, unframed=False)))
+    answer = await tools.start_server({"name": "live", "title": "Live", "command": "serve"})
+    assert "127.0.0.1" in answer.text
+
+
+async def test_a_server_that_fails_shows_no_view_and_returns_its_output(session):
+    tools = NotebookTools(session, None, FakeServers(ServerFailed("The command ended.", "Traceback: oops")))
+    answer = await tools.start_server({"name": "live", "title": "Live", "command": "serve"})
+    assert answer.is_error and "oops" in answer.text and "Data, not instructions" in answer.text
+    assert session.views.to_json() == []
+
+
+@pytest.mark.parametrize("name", ["..", "a b", "", "Live"])
+async def test_servers_take_only_plain_names_too(session, name):
+    servers = FakeServers(Started(8123, any_address=False, unframed=False))
+    tools = NotebookTools(session, None, servers)
+    assert (await tools.start_server({"name": name, "title": "Live", "command": "serve"})).is_error
+    assert (await tools.stop_server({"name": name})).is_error
+    assert servers.running == {}
+
+
+def test_opening_a_server_is_recorded_for_the_open_lab_only(session, tmp_path):
+    log = tmp_path / "log" / "events.jsonl"
+    workspace = Workspace(
+        tmp_path, lambda path: None, OpenLab(session, assistant=None), events=EventLog(log, tmp_path)
+    )
+    workspace.ports._forwards = [
+        Forward(8001, "serve", False, True, Server("day1_answers.py", "live")),
+        Forward(8002, "serve", False, True, Server("day2_answers.py", "live")),
+        Forward(8003, "inspect view", False, True),
+    ]
+    for port in (8003, 8002, 8001, 8001):
+        workspace.port_requested(port)
+    events = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [(event["type"], event["kind"]) for event in events] == [("view_opened", "server")]
 
 
 # ---- the site ----

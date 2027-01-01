@@ -228,7 +228,14 @@ class Terminal:
     def _tmux(
         self, *arguments: str, input: str | None = None, check: bool = False
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(["tmux", *arguments], input=input, capture_output=True, text=True, check=check)
+        return tmux(*arguments, input=input, check=check)
+
+
+def tmux(*arguments: str, input: str | None = None, check: bool = False) -> subprocess.CompletedProcess[str]:
+    # -u: names and output are UTF-8 whatever this machine's locale says.
+    return subprocess.run(
+        ["tmux", "-u", *arguments], input=input, capture_output=True, encoding="utf-8", check=check
+    )
 
 
 def session_name(root: Path, instance: str = DEFAULT) -> str:

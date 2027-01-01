@@ -86,7 +86,7 @@ function FileList({ files, views, close }: { files: ListedFile[]; views: View[];
           <div className="menu-separator" />
           <div className="menu-heading">Made by the assistant</div>
           {views.map((view) => (
-            <ViewLink key={view.name} name={view.name} className="menu-view" onOpen={close}>
+            <ViewLink key={view.name} view={view} className="menu-view" onOpen={close}>
               <Icon name="chart" size={13} /> {view.title}
             </ViewLink>
           ))}

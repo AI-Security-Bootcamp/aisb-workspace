@@ -29,6 +29,8 @@ describe("notebook tools", () => {
     [call("insert_cell", { source: "print(1)" }, { result: "Inserted c19." }), "Added c19"],
     [call("delete_cell", { cell_id: "c19" }), "Deleted c19"],
     [call("show_view", { name: "roc", title: "ROC curves" }), "Added a page: ROC curves"],
+    [call("start_server", { name: "live", title: "Live scores", command: "x" }), "Started a server: Live scores"],
+    [call("stop_server", { name: "live" }), "Stopped a server"],
     [call("run_cells", { cell_ids: ["c07"] }), "Ran c07"],
     [call("restart_kernel"), "Restarted Python"],
   ])("%#: says what was done", (item, expected) => {

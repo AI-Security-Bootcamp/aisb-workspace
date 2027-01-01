@@ -32,6 +32,7 @@ from .core.instance import DEFAULT, check_name
 from .core.kernel import JupyterKernel
 from .core.ports import holder_of
 from .core.registry import FIRST_PORT, Record, Registry, lab_open_elsewhere, running, starting_port
+from .core.servers import Servers
 from .core.session import LabSession
 from .core.static_help import StaticHelp
 from .core.telemetry import LOG_NAME, ErrorRecorder, EventLog, state_directory
@@ -153,6 +154,8 @@ def _serve(arguments: argparse.Namespace) -> None:
         )
     # The participant's terminal: the page shows it, and the assistant can read it.
     terminal = Terminal(root, instance)
+    # The servers the assistant starts for its pages, in a terminal session of their own.
+    servers = Servers(root, instance)
 
     settings = AssistantSettings(model=arguments.model, effort=arguments.effort)
 
@@ -163,7 +166,7 @@ def _serve(arguments: argparse.Namespace) -> None:
         session = _open_session(files, python, arguments.authoring)
         assistant = None
         if not arguments.no_assistant:
-            assistant = Assistant(session, settings, terminal)
+            assistant = Assistant(session, settings, terminal, servers if servers.supported() else None)
         return OpenLab(session, assistant)
 
     def open_elsewhere(lab: str) -> tuple[str, int] | None:
@@ -183,6 +186,7 @@ def _serve(arguments: argparse.Namespace) -> None:
         open_lab,
         initial,
         terminal=terminal,
+        servers=servers,
         port=port,
         events=events,
         instance=instance,
@@ -240,7 +244,7 @@ def _list(arguments: argparse.Namespace) -> None:
 
 
 def _stop(arguments: argparse.Namespace) -> None:
-    """Stop the instance cleanly (the lab saved, Python and the assistant stopped), and end its terminal.
+    """Stop the instance cleanly (the lab saved, Python and the assistant stopped), its terminal and servers.
 
     Its record stays, so its port stays reserved and it starts again at the same address.
     """
@@ -260,6 +264,7 @@ def _stop(arguments: argparse.Namespace) -> None:
     else:
         print(f"{which} was not running.")
     Terminal(root, instance).end()
+    Servers(root, instance).end()
 
 
 # ---- shared ----

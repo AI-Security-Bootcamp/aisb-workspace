@@ -327,6 +327,11 @@ export class Workspace {
     await this.perform("remove_port", { port });
   }
 
+  /** Stop the server the assistant started that listens on a port. */
+  async stopServer(port: number): Promise<void> {
+    await this.perform("stop_server", { port });
+  }
+
   /** Tell the server a hint was opened, for the instructors' record of what people need. */
   noteHintOpened(cell: string, summary: string): void {
     void this.connection.request("hint_opened", { cell, summary }).catch(() => null);

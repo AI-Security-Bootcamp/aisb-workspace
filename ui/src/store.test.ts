@@ -228,7 +228,7 @@ describe("pairing", () => {
   });
 
   describe("forwarded ports", () => {
-    const inspect = { port: 7575, label: "inspect view", added: false, listening: true };
+    const inspect = { port: 7575, label: "inspect view", added: false, listening: true, server: null };
 
     it("keeps the list, and keeps it when another lab is opened", () => {
       const state = after(opened(cell("c01")), { type: "ports", forwards: [inspect] });
@@ -245,9 +245,11 @@ describe("pairing", () => {
 
     it("stays quiet about the list a tab receives on connecting, and about ports someone added", () => {
       expect(after(opened(cell("c01")), { type: "ports", forwards: [inspect] }).notice).toBeNull();
-      const added = { port: 3000, label: "", added: true, listening: true };
+      const added = { port: 3000, label: "", added: true, listening: true, server: null };
+      const assistants = { ...inspect, port: 8123, server: { lab: "lab_answers.py", name: "live" } };
       expect(
-        after(opened(cell("c01")), { type: "ports", forwards: [] }, { type: "ports", forwards: [added] }).notice,
+        after(opened(cell("c01")), { type: "ports", forwards: [] }, { type: "ports", forwards: [added, assistants] })
+          .notice,
       ).toBeNull();
     });
 

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from aisb_workspace.core.ports import Forward, Listener, Owner, Ports, _reachable_locally
+from aisb_workspace.core.ports import Forward, Listener, Owner, Ports, Processes, Server, _address
 
 
 class Machine:
@@ -15,11 +15,11 @@ class Machine:
         self.owners: dict[Listener, Owner] = {}
         self.lookups: list[int] = []
 
-    def listen(self, port: int, label: str, in_terminal: bool) -> None:
+    def listen(self, port: int, label: str, in_terminal: bool, server: Server | None = None) -> None:
         # A new program on a port has new sockets.
         listener = Listener(port, frozenset({port * 1000 + len(self.lookups) + len(self.owners)}))
         self.listeners[port] = listener
-        self.owners[listener] = Owner(label, in_terminal)
+        self.owners[listener] = Owner(label, in_terminal, server)
 
     def close(self, port: int) -> None:
         del self.listeners[port]
@@ -27,8 +27,8 @@ class Machine:
     def find_listeners(self) -> list[Listener]:
         return list(self.listeners.values())
 
-    def find_owners(self, listeners: list[Listener], terminal: list[int]) -> dict[Listener, Owner]:
-        assert terminal == [4242]
+    def find_owners(self, listeners: list[Listener], started: Processes) -> dict[Listener, Owner]:
+        assert started == {4242: None}
         self.lookups += [listener.port for listener in listeners]
         return {listener: self.owners[listener] for listener in listeners}
 
@@ -46,12 +46,22 @@ def state_file(tmp_path):
 def ports_on(machine: Machine, state_file, changes: list[int] | None = None) -> Ports:
     return Ports(
         state_file,
-        terminal_processes=lambda: [4242],
+        processes=lambda: {4242: None},
         on_change=lambda: changes.append(1) if changes is not None else None,
         skip=[8765],
         find_listeners=machine.find_listeners,
         find_owners=machine.find_owners,
     )
+
+
+def test_a_server_the_assistant_started_is_forwarded_and_names_its_view(machine, state_file):
+    ports = ports_on(machine, state_file)
+    roc = Server("day2/answers.py", "roc")
+    machine.listen(8123, "python server.py", in_terminal=False, server=roc)
+
+    ports.scan()
+
+    assert ports.forwards == [Forward(8123, "python server.py", added=False, listening=True, server=roc)]
 
 
 def test_a_server_started_in_the_terminal_is_forwarded_and_others_are_not(machine, state_file):
@@ -159,16 +169,16 @@ def test_only_real_ports_other_than_workspaces_own_can_be_added(machine, state_f
 
 
 @pytest.mark.parametrize(
-    "hex_address, reachable",
+    "hex_address, address",
     [
-        ("0100007F", True),  # 127.0.0.1
-        ("00000000", True),  # 0.0.0.0
-        ("0101A8C0", False),  # 192.168.1.1
-        ("00000000000000000000000001000000", True),  # ::1
-        ("00000000000000000000000000000000", True),  # ::
-        ("0000000000000000FFFF00000100007F", True),  # ::ffff:127.0.0.1
-        ("B80D0120000000000000000001000000", False),  # 2001:db8::1
+        ("0100007F", "127.0.0.1"),
+        ("00000000", "0.0.0.0"),
+        ("0101A8C0", "192.168.1.1"),
+        ("00000000000000000000000001000000", "::1"),
+        ("00000000000000000000000000000000", "::"),
+        ("0000000000000000FFFF00000100007F", "127.0.0.1"),  # ::ffff:127.0.0.1
+        ("B80D0120000000000000000001000000", "2001:db8::1"),
     ],
 )
-def test_addresses_in_proc_net_tcp_are_read_in_the_kernels_byte_order(hex_address, reachable):
-    assert _reachable_locally(hex_address) is reachable
+def test_addresses_in_proc_net_tcp_are_read_in_the_kernels_byte_order(hex_address, address):
+    assert str(_address(hex_address)) == address

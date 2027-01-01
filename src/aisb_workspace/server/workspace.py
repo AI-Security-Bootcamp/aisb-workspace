@@ -41,6 +41,7 @@ from ..core.answers import (
 from ..core.files import STATE_FOLDER
 from ..core.instance import DEFAULT, name_for
 from ..core.ports import Ports, as_event
+from ..core.servers import Servers
 from ..core.session import LabSession
 from ..core.telemetry import EventLog, LabTelemetry, NoLog, repository_commit
 from ..core.terminal import Terminal, TerminalUnavailable
@@ -88,6 +89,7 @@ class Workspace:
         open_lab: LabOpener,
         initial: OpenLab | None = None,
         terminal: Terminal | None = None,
+        servers: Servers | None = None,
         port: int | None = None,
         events: EventLog | None = None,
         instance: str = DEFAULT,
@@ -112,14 +114,17 @@ class Workspace:
         self.presence = Presence()
         # The participant's terminal: one tmux session for this instance (see core/terminal.py).
         self.terminal = terminal or Terminal(self.root, instance)
+        # The servers the assistant started for its views (see core/servers.py).
+        self.servers = servers or Servers(self.root, instance)
         # Servers on this machine the browser opens through Workspace (see core/ports.py, proxy.py).
         # Each instance keeps its own list; the default one the file Workspace always used.
         self.ports = Ports(
             self.root / STATE_FOLDER / (f"ports-{instance}.json" if instance else "ports.json"),
-            terminal_processes=lambda: self.terminal.processes(),
+            processes=lambda: {**dict.fromkeys(self.terminal.processes()), **self.servers.processes()},
             on_change=self._broadcast_ports,
             skip=[port] if port else [],
         )
+        self.servers.on_started = self.ports.look_now
         self._background: set[asyncio.Task[Any]] = set()
         self._switching = asyncio.Lock()
         self.operations: dict[str, Operation] = {}
@@ -363,6 +368,13 @@ class Workspace:
             self.ports.remove(field(message, "port", int))
             return None
 
+        async def stop_server(message: Message, tab: str) -> Reply:
+            port = field(message, "port", int)
+            server = next((f.server for f in self.ports.forwards if f.port == port and f.server), None)
+            if server:  # else it stopped meanwhile
+                await asyncio.to_thread(self.servers.stop, server)
+            return None
+
         async def hint_opened(message: Message, tab: str) -> Reply:
             # For the instructors only: which hints people need (see core/telemetry.py).
             if self.lab and self.lab.telemetry:
@@ -389,6 +401,7 @@ class Workspace:
             "terminal_end": terminal_end,
             "add_port": add_port,
             "remove_port": remove_port,
+            "stop_server": stop_server,
             "hint_opened": hint_opened,
             "set_name": set_name,
             "set_focus": set_focus,
@@ -459,6 +472,12 @@ class Workspace:
         """Something of the view was asked for: the first time, somebody opened it."""
         if self.lab and self.lab.telemetry:
             self.lab.telemetry.view_opened(name, "files")
+
+    def port_requested(self, port: int) -> None:
+        """Something was asked for on a forwarded port: if it is a view's, somebody opened that view."""
+        server = next((forward.server for forward in self.ports.forwards if forward.port == port), None)
+        if server and self.lab and self.lab.telemetry and server.lab == self._relative(self.lab):
+            self.lab.telemetry.view_opened(server.name, "server")
 
     # ---- files next to the open lab, so instructions can show `![](resources/plot.png)` ----
 
