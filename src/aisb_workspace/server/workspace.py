@@ -17,6 +17,7 @@ import os
 import re
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -63,6 +64,9 @@ class OpenLab:
 
 # Prepares a lab for the server; raises LabFileError if the file is not a valid lab.
 LabOpener = Callable[[Path], OpenLab]
+# Another running instance of the checkout with this lab (a path in the checkout) open, as
+# (its name, its port); None if none has.
+OpenElsewhere = Callable[[str], tuple[str, int] | None]
 # Where a tab's events go.
 Outbox = Callable[[dict[str, Any]], None]
 
@@ -78,10 +82,15 @@ class Workspace:
         port: int | None = None,
         events: EventLog | None = None,
         instance: str = DEFAULT,
+        open_elsewhere: OpenElsewhere = lambda lab: None,
     ):
         self.root = root.resolve()
         # Which of the checkout's Workspaces this is (see core/instance.py).
         self.instance = instance
+        # A lab file is open in one instance at a time: two would each take the other's saves
+        # for changes made outside Workspace.
+        self._open_elsewhere = open_elsewhere
+        self._started_at = datetime.now(UTC).isoformat(timespec="seconds")
         self._port = port
         # The event log for the instructors; NoLog when recording is off (see core/telemetry.py).
         self.events = events or NoLog()
@@ -171,10 +180,30 @@ class Workspace:
 
     def _first_event(self, tab: str) -> dict[str, Any]:
         if self.lab is None:
-            return {"type": "no_lab", "tab": tab}
+            return {"type": "no_lab", "tab": tab, "instance": self.label()}
         # `assistant` is null when Workspace runs without one.
         assistant = self.lab.assistant.snapshot() if self.lab.assistant else None
-        return {"type": "init", "tab": tab, **self.lab.session.snapshot(), "assistant": assistant}
+        snapshot = self.lab.session.snapshot()
+        return {"type": "init", "tab": tab, **snapshot, "assistant": assistant, "instance": self.label()}
+
+    def label(self) -> dict[str, str]:
+        """Which Workspace this is, for the page to show: someone who reached the wrong one
+        (through an old port forward, say) sees it at a glance."""
+        home = Path.home().resolve()
+        checkout = f"~/{self.root.relative_to(home)}" if self.root.is_relative_to(home) else str(self.root)
+        return {"checkout": checkout, "name": self.instance}
+
+    def identity(self) -> dict[str, Any]:
+        """What this instance says it is when asked at its port (see core/registry.py)."""
+        return {
+            "checkout": str(self.root),
+            "name": self.instance,
+            "pid": os.getpid(),
+            "version": _version(),
+            "lab": self._relative(self.lab) if self.lab else None,
+            "started_at": self._started_at,
+            "tabs": len(self._tabs),
+        }
 
     # ---- labs ----
 
@@ -251,7 +280,12 @@ class Workspace:
             return {"labs": self.labs()}
 
         async def open_lab(message: Message, tab: str) -> Reply:
-            await self.open(self.lab_path(field(message, "path", str)))
+            path = self.lab_path(field(message, "path", str))
+            relative = path.relative_to(self.root).as_posix()
+            already_open = self.lab is not None and self.lab.session.files.lab_path == path
+            if not already_open and (elsewhere := await asyncio.to_thread(self._open_elsewhere, relative)):
+                raise OperationError("lab_open_elsewhere", open_elsewhere_message(relative, *elsewhere))
+            await self.open(path)
             return None
 
         async def copy_lab(message: Message, tab: str) -> Reply:
@@ -406,6 +440,12 @@ def _for_lab(operation: Operation, path: str) -> Operation:
         return await operation(message, tab)
 
     return checked
+
+
+def open_elsewhere_message(lab: str, instance: str, port: int) -> str:
+    """Why a lab cannot be opened here: another Workspace of the checkout has it open."""
+    which = f"the Workspace “{instance}”" if instance else "this checkout's main Workspace"
+    return f"{lab} is open in {which}, at http://localhost:{port}/. Open it there, or open another lab here."
 
 
 def _version() -> str:

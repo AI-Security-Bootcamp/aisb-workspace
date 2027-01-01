@@ -15,14 +15,21 @@ import fcntl
 import json
 import logging
 import os
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 
 RECORDS_FILE = "instances.json"
+# Where a running Workspace says which instance it is (server/app.py). Whether an instance
+# runs is asked of its port, not read from a saved process id, which a reboot can give to
+# any other program.
+IDENTITY_PATH = "/.aisb-workspace/instance"
 # Where the search for a free port starts for root and for the usual first user (uid 1000),
 # so the address in the docs (http://localhost:8765/) stays true on single-user machines.
 FIRST_PORT = 8765
@@ -123,3 +130,33 @@ def _first_free(start: int, reserved: set[int], is_free: Callable[[int], bool]) 
         if port not in reserved and is_free(port):
             return port
     raise RuntimeError(f"No free port between {start} and {LAST_PORT}.")
+
+
+def identity_at(port: int, timeout: float = 1.0) -> dict[str, Any] | None:
+    """What the Workspace listening on `port` says it is; None if nothing there answers as one."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{IDENTITY_PATH}", timeout=timeout) as answer:
+            identity = json.loads(answer.read())
+    except (OSError, ValueError):  # nothing listening, another program, or no answer in time
+        return None
+    return identity if isinstance(identity, dict) else None
+
+
+def running(record: Record, timeout: float = 1.0) -> dict[str, Any] | None:
+    """The identity of `record`'s instance if it is the one listening at its port, else None."""
+    identity = identity_at(record.port, timeout)
+    if identity and (identity.get("checkout"), identity.get("name")) == (record.root, record.name):
+        return identity
+    return None
+
+
+def lab_open_elsewhere(registry: Registry, root: Path, name: str, lab: str) -> tuple[str, int] | None:
+    """Another running instance of this checkout that has `lab` open, as (its name, its port)."""
+    resolved = str(root.resolve())
+    for record in registry.records():
+        if record.root != resolved or record.name == name:
+            continue
+        identity = running(record)
+        if identity and identity.get("lab") == lab:
+            return record.name, record.port
+    return None

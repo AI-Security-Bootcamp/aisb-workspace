@@ -229,12 +229,21 @@ export interface AssistantSnapshot {
 
 // ---- events (server → browser) ----
 
+/** Which Workspace this is: one checkout may run several (see README, "Running a lab"). */
+export interface InstanceLabel {
+  /** The checkout, as `~/aisb` when it is in the home directory. */
+  checkout: string;
+  /** "" for the checkout's default Workspace, else the name it was started with (`--name`). */
+  name: string;
+}
+
 export interface InitEvent extends NotebookSnapshot {
   type: "init";
   /** Identifies this tab: the `origin` of the edits it makes. */
   tab: string;
   /** Null when Workspace runs without an assistant. */
   assistant: AssistantSnapshot | null;
+  instance: InstanceLabel;
 }
 
 /** Another program changed the lab file and Workspace took the change in (the `notebook` event before it has the cells). */
@@ -297,6 +306,7 @@ export interface UndoneEvent {
 export interface NoLabEvent {
   type: "no_lab";
   tab: string;
+  instance: InstanceLabel;
 }
 
 export interface NotebookEvent extends NotebookSnapshot {

@@ -25,6 +25,7 @@ import {
 // ---- building blocks ----
 
 const TAB = "tab1";
+const INSTANCE = { checkout: "~/aisb", name: "" };
 
 function cell(id: string, fields: Partial<Cell> = {}): Cell {
   return {
@@ -69,6 +70,7 @@ function init(cells: Cell[], fields: Partial<InitEvent> = {}): InitEvent {
     input_request: null,
     save_problem: "",
     assistant: null,
+    instance: INSTANCE,
     ...fields,
   };
 }
@@ -180,7 +182,7 @@ describe("opening another lab", () => {
   });
 
   it("shows no lab when none is open", () => {
-    const state = after(opened(cell("c01")), { type: "no_lab", tab: "tab2" });
+    const state = after(opened(cell("c01")), { type: "no_lab", tab: "tab2", instance: INSTANCE });
 
     expect(state).toMatchObject({ loaded: true, labOpen: false, tab: "tab2", cells: [], title: "" });
   });
@@ -1029,5 +1031,13 @@ describe("form_broken", () => {
 
     const plain = after(broken, sourceEvent("c01", "n = 5"));
     expect(plain.cells[0]).toMatchObject({ form: null, form_broken: false });
+  });
+});
+
+describe("which Workspace this is", () => {
+  it("is taken from the server's first event, with a lab open or not", () => {
+    const named = { checkout: "~/user3/aisb", name: "alice" };
+    expect(after(initialState, init([], { instance: named })).instance).toEqual(named);
+    expect(after(initialState, { type: "no_lab", tab: TAB, instance: named }).instance).toEqual(named);
   });
 });

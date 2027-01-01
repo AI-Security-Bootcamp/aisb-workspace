@@ -97,7 +97,9 @@ has not been run. `id` names the cell being edited: the code cells above it are 
 Error codes: `unknown_cell`, `cell_locked`, `invalid_value`, `file_unavailable`,
 `kernel_unavailable`, `lab_not_found` (not a lab file inside the repository), `lab_exists` (a copy's file is already there), `terminal_unavailable` (tmux is not installed),
 `invalid_lab` (the file cannot be read as a lab), `edit_conflict` (see `set_source`), `lab_changed`
-(the operation names a lab that is no longer open), `solution_not_placed`, `bad_request`,
+(the operation names a lab that is no longer open), `lab_open_elsewhere` (`open_lab` of a lab
+another running Workspace of this checkout has open; the message names it and its address),
+`solution_not_placed`, `bad_request`,
 `unknown_operation`, `internal_error`.
 
 ## Events (server → browser)
@@ -106,8 +108,8 @@ Every event has a `type`.
 
 | Type | Fields | Sent when |
 |---|---|---|
-| `init` | `tab`, `assistant`, and everything in `notebook` below | A tab connects, or another lab was opened. `tab` identifies it. `assistant` is `{chat, running, model}`, or `null` when Workspace runs without an assistant. An `init` with another `path` is another lab: nothing of the last one carries over. |
-| `no_lab` | `tab` | A tab connects while no lab is open (Workspace was started without one). |
+| `init` | `tab`, `assistant`, `instance`, and everything in `notebook` below | A tab connects, or another lab was opened. `tab` identifies it. `assistant` is `{chat, running, model}`, or `null` when Workspace runs without an assistant. `instance` is `{checkout, name}`: which Workspace this is, for the page to show (`checkout` as `~/aisb` in the home directory; `name` `""` for the checkout's default one). An `init` with another `path` is another lab: nothing of the last one carries over. |
+| `no_lab` | `tab`, `instance` | A tab connects while no lab is open (Workspace was started without one). |
 | `presence` | `people`: `{tab, name, colour, cell}` for every connected tab, this one included | Someone joins, leaves, renames, or moves to another cell. `name` is `Guest N` for a tab that gave none; `colour` is an index into the interface's palette. |
 | `ports` | `forwards`: `{port, label, added, listening}` for every forwarded port, by port number | A tab connects, and whenever the list changes. `label` is the listening program's command line, shortened (`""` if unknown); `added` is true for a port the participant added rather than one found in the terminal; `listening` is whether anything listens on it now. The page opens a port at `http://<port>.localhost:<Workspace's port>/`. |
 | `undone` | `direction` (`undo` or `redo`), `by` (the tab that asked), `changed`, `added` (cell ids), `removed` (a count) | An undo or redo, sent after the `notebook` event that carries its result: with two people in one lab, it may have undone the other's change. |
@@ -214,3 +216,4 @@ capturing ends. Such output does not appear in `cell_output`.
 | `/terminal?cols=&rows=` (WebSocket) | The terminal panel, attached to the repository's tmux session. The server first sends `{"type": "ready", "session"}` (or `{"type": "unavailable", "message"}` without tmux), then the session's output as binary frames, and `{"type": "ended"}` if the session ends. The browser sends `{"type": "input", "data"}` and `{"type": "resize", "cols", "rows"}`. Closing it detaches; the session keeps running. |
 | Host `<port>.localhost` | Port `<port>` on this machine, relayed (HTTP and WebSockets), if it is in the `ports` list; otherwise a page saying it is not forwarded. |
 | `/files/<path>` | Files in the open lab's folder, for images in instructions; 404 while no lab is open. |
+| `GET /.aisb-workspace/instance` | Which Workspace this is, as JSON: `checkout` (its path), `name`, `pid`, `version`, `lab` (the open lab's path in the checkout, or null), `started_at`, `tabs` (how many are connected). The command line asks this of a remembered port to learn whether that instance is running. Read-only, and never on a `<port>.localhost` host. |

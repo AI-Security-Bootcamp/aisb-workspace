@@ -357,6 +357,24 @@ a.link {
 
 /* ---- choosing a lab (the title's menu, and the page shown while none is open) ---- */
 
+/* Which Workspace this is (labs/InstanceLabel.tsx): quiet, but there to check. */
+.instance-label {
+  flex: none;
+  color: var(--muted);
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+
+.instance-label strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.lab-picker .instance-label {
+  display: block;
+  margin: -8px 0 16px;
+}
+
 .title-button {
   display: inline-flex;
   align-items: center;

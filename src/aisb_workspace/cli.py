@@ -16,7 +16,7 @@ from .core.files import LabFiles, repository_root
 from .core.instance import DEFAULT, check_name
 from .core.kernel import JupyterKernel
 from .core.ports import holder_of
-from .core.registry import FIRST_PORT, Registry, starting_port
+from .core.registry import FIRST_PORT, Registry, lab_open_elsewhere, starting_port
 from .core.session import LabSession
 from .core.static_help import StaticHelp
 from .core.telemetry import LOG_NAME, ErrorRecorder, EventLog, state_directory
@@ -24,7 +24,7 @@ from .core.terminal import Terminal
 from .labfile import LabFileError, parse_lab
 from .server.access import LOOPBACK
 from .server.app import create_app
-from .server.workspace import OpenLab, Workspace
+from .server.workspace import OpenLab, Workspace, open_elsewhere_message
 
 
 def main() -> None:
@@ -53,15 +53,23 @@ def main() -> None:
             assistant = Assistant(session, settings, terminal)
         return OpenLab(session, assistant)
 
+    registry = Registry(state_directory())
+
+    def open_elsewhere(lab: str) -> tuple[str, int] | None:
+        return lab_open_elsewhere(registry, root, instance, lab)
+
     initial = None
     if arguments.lab:
+        relative = arguments.lab.resolve().relative_to(root).as_posix()
+        if elsewhere := open_elsewhere(relative):
+            sys.exit(open_elsewhere_message(relative, *elsewhere))
         try:
             initial = open_lab(arguments.lab.resolve())
         except LabFileError as error:
             sys.exit(f"{arguments.lab} is not a valid lab file: {error}")
     # The config file's port is the default instance's; a named one has a port of its own.
     fixed = arguments.port or (config.port if instance == DEFAULT else None)
-    port = _choose_port(Registry(state_directory()), root, instance, fixed)
+    port = _choose_port(registry, root, instance, fixed)
     # Events for the instructors, unless the config file turns them off (see core/telemetry.py).
     events = EventLog(state_directory() / LOG_NAME, root, instance=instance) if config.telemetry else None
     workspace = Workspace(
@@ -73,6 +81,7 @@ def main() -> None:
         port=port,
         events=events,
         instance=instance,
+        open_elsewhere=open_elsewhere,
     )
     opened = (
         initial.session.files.display_path(initial.session.files.lab_path) if initial else "no lab open yet"

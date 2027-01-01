@@ -19,6 +19,7 @@ import {
   useWorkspaceState,
 } from "./context";
 import { FileViewer } from "./files/FileViewer";
+import { instanceText } from "./labs/InstanceLabel";
 import { LabPicker } from "./labs/LabPicker";
 import { NameDialog, wasAskedForName } from "./people/NameDialog";
 import { useFile } from "./files/useFile";
@@ -123,8 +124,10 @@ export function App() {
   }, [hasAssistant, showChat, workspace]);
 
   useEffect(() => {
-    document.title = state.title ? `${state.title} · AISB Workspace` : "AISB Workspace";
-  }, [state.title]);
+    // The checkout and the instance too: tabs of two Workspaces are told apart in the tab bar.
+    const where = state.instance ? ` · ${instanceText(state.instance)}` : "";
+    document.title = state.title ? `${state.title}${where} · AISB Workspace` : `AISB Workspace${where}`;
+  }, [state.title, state.instance]);
 
   // A file opened from the last lab belongs to that lab.
   useEffect(() => {
@@ -157,7 +160,7 @@ export function App() {
     );
   }
 
-  if (!state.labOpen) return <LabPicker />;
+  if (!state.labOpen) return <LabPicker instance={state.instance} />;
 
   const tabs: SidePanelTab[] = [];
   if (state.assistant !== null && chatOpen) {
