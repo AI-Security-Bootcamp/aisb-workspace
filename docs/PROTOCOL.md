@@ -57,7 +57,7 @@ reply, so its `base` is the source that edit produced.
 | `comm` | `msg_type` (`comm_open`, `comm_msg` or `comm_close`), `content`, `buffers` (base64 strings) | |
 | `open_widgets` | | `widgets`: a `comm_open` event for every open widget, carrying its current state |
 | `file_links` | | Pages on GitHub, on the branch this checkout pushes to: `lab` (`path`, `github_url`) for the lab file, `files` (each listed path → its URL, or null), `branch`, and `reason` why there are no links ("" when there are) |
-| `read_file` | `path` (relative to the lab's folder, or absolute) | `name`, `text` |
+| `read_file` | `path` (relative to the lab's folder, or absolute), `if_changed` (optional: the `stamp` of the copy the browser has) | `name`, `text`, `stamp` (changes when the file does); only `unchanged: true` when `if_changed` is still its stamp |
 | `chat` | `text`, `focused` (the cell the participant is looking at, optional) | |
 | `assistant_interrupt` | | |
 | `assistant_reset` | | |

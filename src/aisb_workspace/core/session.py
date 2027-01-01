@@ -590,8 +590,14 @@ class LabSession:
             for path in self.notebook.settings.files
         ]
 
-    def read_file(self, path: str) -> dict[str, str]:
-        return {"name": self.files.display_path(self.files.resolve(path)), "text": self.files.read_text(path)}
+    def read_file(self, path: str, if_changed: str | None = None) -> dict[str, Any]:
+        """A file for the viewer: its name, text and stamp; only `unchanged` if `if_changed` is its stamp."""
+        # Taken before the read: a change in between makes the next stamp differ, and is read then.
+        stamp = self.files.stamp(path)
+        if stamp == if_changed:
+            return {"unchanged": True}
+        name = self.files.display_path(self.files.resolve(path))
+        return {"name": name, "text": self.files.read_text(path), "stamp": stamp}
 
     # ---- outputs across restarts of Workspace ----
 

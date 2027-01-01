@@ -17,6 +17,7 @@ import type {
   CopiedLab,
   FieldValue,
   FileContent,
+  FileUnchanged,
   FileLinks,
   InspectReply,
   LabEntry,
@@ -357,9 +358,12 @@ export class Workspace {
     return this.connection.request("file_links", {}).catch(() => null);
   }
 
-  /** Rejects with the server's explanation if the file cannot be shown. */
-  readFile(path: string): Promise<FileContent> {
-    return this.connection.request("read_file", { path });
+  /**
+   * Rejects with the server's explanation if the file cannot be shown. With `ifChanged`, the stamp
+   * of the copy the page has, an unchanged file is answered with `unchanged` instead of its text.
+   */
+  readFile(path: string, ifChanged?: string): Promise<FileContent | FileUnchanged> {
+    return this.connection.request("read_file", ifChanged === undefined ? { path } : { path, if_changed: ifChanged });
   }
 
   dismissNotice(): void {

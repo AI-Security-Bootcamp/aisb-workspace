@@ -209,7 +209,9 @@ def session_operations(session: LabSession, spawn: Spawn) -> dict[str, Operation
 
     async def read_file(message: Message, tab: str) -> Reply:
         # Reading a file can block on a slow disk; keep the event loop free.
-        return await asyncio.to_thread(session.read_file, field(message, "path", str))
+        # `if_changed`: the stamp of the copy the page has, to be told only that it is still current.
+        path, stamp = field(message, "path", str), field(message, "if_changed", (str, type(None)), None)
+        return await asyncio.to_thread(session.read_file, path, stamp)
 
     operations = [
         set_source, set_form_field, insert_cell, delete_cell, move_cell, resolve_review, keep_all_reviews,
