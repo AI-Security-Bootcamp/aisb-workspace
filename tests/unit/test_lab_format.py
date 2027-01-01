@@ -1,6 +1,6 @@
 import pytest
 
-from aisb_workspace.labfile import LabFileError, parse_lab, serialize_lab, stored_source
+from aisb_workspace.labfile import LabCell, LabFile, LabFileError, parse_lab, serialize_lab, stored_source
 
 LAB = """\
 # ---
@@ -125,6 +125,23 @@ def test_free_text_on_a_marker_line_is_kept_as_written(marker, cell_type, title,
 
     assert (cell.cell_type, cell.title, cell.options) == (cell_type, title, options)
     assert serialize_lab(parse_lab(text)).split("\n")[0] == marker
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    ["```\n%%timeit\nx\n```", "%% Notes", "%%", "\\%% with a backslash typed"],
+    ids=["a cell magic in a code example", "a line that reads as a marker", "a bare marker", "a backslash"],
+)
+def test_markdown_lines_starting_with_percent_signs_read_back_as_typed(markdown):
+    saved = serialize_lab(LabFile(cells=[LabCell("markdown", markdown)]))
+
+    assert parse_lab(saved).cells == [LabCell("markdown", markdown)]
+    assert serialize_lab(parse_lab(saved)) == saved
+
+
+def test_a_cell_magic_in_markdown_is_saved_as_written():
+    text = "# %% [markdown]\n# ```\n# %%timeit\n# x\n# ```\n"
+    assert serialize_lab(parse_lab(text)) == text, "no backslash the participant did not type"
 
 
 def test_brackets_inside_an_option_are_not_the_markdown_tag():

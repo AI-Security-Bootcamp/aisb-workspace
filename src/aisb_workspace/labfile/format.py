@@ -290,35 +290,31 @@ def _definition_at(cell: LabCell, last: bool) -> bool:
 
 def _escape_code(source: str) -> str:
     """Code as stored: a marker-like line gets one more backslash (see _CODE_MARKER)."""
-
-    def escape(line: str) -> str:
-        match = _CODE_MARKER.match(line)
-        return f"# \\{match['slashes']}%%{match['rest']}" if match else line
-
-    return "\n".join(escape(line) for line in source.split("\n"))
+    return "\n".join(_escape_marker(line) for line in source.split("\n"))
 
 
 def _unescape_code(source: str) -> str:
     """Code as typed: an escaped marker-like line loses the backslash it was stored with."""
+    return "\n".join(_unescape_marker(line) for line in source.split("\n"))
 
-    def unescape(line: str) -> str:
-        match = _CODE_MARKER.match(line)
-        return f"# {match['slashes'][1:]}%%{match['rest']}" if match and match["slashes"] else line
 
-    return "\n".join(unescape(line) for line in source.split("\n"))
+def _escape_marker(stored_line: str) -> str:
+    """A line as stored, with one more backslash if it would otherwise read as a marker (or an escape)."""
+    match = _CODE_MARKER.match(stored_line)
+    return f"# \\{match['slashes']}%%{match['rest']}" if match else stored_line
+
+
+def _unescape_marker(stored_line: str) -> str:
+    """A stored line without the backslash `_escape_marker` added."""
+    match = _CODE_MARKER.match(stored_line)
+    return f"# {match['slashes'][1:]}%%{match['rest']}" if match and match["slashes"] else stored_line
 
 
 def _uncomment(source: str) -> str:
-    """Markdown and the header are stored as `# `-prefixed comment lines."""
-    return "\n".join(re.sub(r"^# ?", "", line) for line in source.split("\n"))
+    """Markdown and the header are stored as `# `-prefixed comment lines, escaped like code."""
+    return "\n".join(re.sub(r"^# ?", "", _unescape_marker(line)) for line in source.split("\n"))
 
 
 def _comment(source: str) -> str:
-    return "\n".join(_comment_line(line) for line in source.split("\n"))
-
-
-def _comment_line(line: str) -> str:
-    if line.startswith("%%"):
-        # "# %%" would read back as a cell marker. A backslash keeps it text, and Markdown hides it.
-        line = "\\" + line
-    return f"# {line}".rstrip()
+    # A line that would read back as a cell marker ("%% Notes") is stored escaped ("# \\%% Notes").
+    return "\n".join(_escape_marker(f"# {line}".rstrip()) for line in source.split("\n"))

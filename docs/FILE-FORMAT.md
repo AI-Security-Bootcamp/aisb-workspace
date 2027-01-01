@@ -42,8 +42,14 @@ test_create_monitor(create_monitor)
 
 ## Cells
 
-A line that starts with `# %%` begins a new cell. The cell's content is every
-line up to the next marker, without leading and trailing blank lines.
+A marker line begins a new cell: `# %%` followed by a space or the end of the
+line. (`# %%timeit` is not one.) The cell's content is every line up to the next
+marker, without leading and trailing blank lines.
+
+A line inside a cell that would read as a marker, such as `%% Notes` in
+Markdown or `# %% done` in code, is stored with one backslash added after the
+`#` (`# \%% Notes`), and reading the file removes it again. A line that already
+starts that way gets one more backslash, so every line reads back as written.
 
 | Marker | Cell |
 |---|---|
@@ -52,7 +58,7 @@ line up to the next marker, without leading and trailing blank lines.
 
 Workspace separates cells with the blank lines a code formatter (black, ruff)
 would leave: two around a function or class, one otherwise. Code before the
-first marker is a code cell.
+first marker is a code cell; saving adds its `# %%` line.
 
 ### Marker line
 
