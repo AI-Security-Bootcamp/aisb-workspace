@@ -15,9 +15,9 @@ def stream(event, parent=None):
     return StreamEvent(uuid="u", session_id="s", event=event, parent_tool_use_id=parent)
 
 
-def result(cost=0.0, is_error=False, text=None, terminal_reason=None):
+def result(cost=0.0, is_error=False, text=None, terminal_reason=None, num_turns=1):
     return ResultMessage(
-        subtype="success", duration_ms=1200, duration_api_ms=900, is_error=is_error, num_turns=1,
+        subtype="success", duration_ms=1200, duration_api_ms=900, is_error=is_error, num_turns=num_turns,
         session_id="s", total_cost_usd=cost, result=text, terminal_reason=terminal_reason,
     )  # fmt: skip
 
@@ -67,6 +67,12 @@ def test_tool_call_shows_its_input_then_its_result():
 
     item = transcript.items[0]
     assert (item["input"], item["status"], item["result"]) == ({"cell_ids": ["c02"]}, "ok", "ok\n[image]")
+
+
+def test_an_empty_turn_leaves_no_trace():
+    transcript, relay, _ = make_relay()
+    relay.handle(result(num_turns=0))
+    assert transcript.items == []
 
 
 def test_each_turn_ends_with_its_own_cost():

@@ -262,8 +262,8 @@ export interface AssistantModel {
   version: string;
   /** The effort levels it has. */
   efforts: Effort[];
-  /** A short name that also stands for it, if there is one. */
-  alias: string | null;
+  /** Other names that stand for it, such as "opus". */
+  aliases: string[];
 }
 
 // ---- events (server → browser) ----

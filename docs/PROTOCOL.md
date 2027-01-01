@@ -65,8 +65,8 @@ reply, so its `base` is the source that edit produced.
 | `finish_lab_update` | | The participant merged the update by hand: the copy's header names the new version, and takes over the lab settings that the update changed. |
 | `assistant_interrupt` | | |
 | `assistant_reset` | | |
-| `assistant_models` | | `models`: `{id, name, family, version, efforts, alias}` for every model the assistant can use, by family, the newest first. `efforts`: the levels it has. `alias`: a short name that also stands for it (`opus`), or null |
-| `assistant_configure` | `model` (an `id` or `alias`), `effort` (`low`, `medium`, `high`, `xhigh` or `max`) | Applies from the next message on (once no background task is running), in every lab opened until Workspace is restarted |
+| `assistant_models` | | `models`: `{id, name, family, version, efforts, aliases}` for every model the assistant can use, by family, the newest first. `efforts`: the levels it has. `aliases`: other names that stand for it, such as `opus` |
+| `assistant_configure` | `model` (an `id` or one of its `aliases`), `effort` (`low`, `medium`, `high`, `xhigh` or `max`) | Applies from the next message on (once no background task is running), in every lab opened until Workspace is restarted |
 | `list_labs` | | `labs`: `{path, title, opens, copy}` for every lab Workspace can open, sorted by path, each followed by the personal copies of it (`copy: true`). `path` is relative to the repository Workspace started in; `opens` is the file the work is in: for a handed-out lab its answers file, which is made when the lab is first opened. `title` is null if the lab names none or cannot be read. |
 | `open_lab` | `path`, as `list_labs` gives it | The answers file opens, not the handed-out lab itself (except with `--authoring`). Refused with `not_workspace_answers` if a file with that name is there that Workspace did not make. |
 | `copy_lab` | `owner` (whose copy: a name) | `path` of the copy (as `list_labs` gives it), `command` that opens it in a Workspace of its own (`aisb-workspace --name <owner> <path>`) |

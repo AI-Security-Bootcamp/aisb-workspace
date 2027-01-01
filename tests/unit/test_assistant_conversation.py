@@ -6,7 +6,7 @@ import pytest
 from claude_agent_sdk import AssistantMessage, CLIConnectionError, ResultMessage, SystemMessage, TextBlock
 
 from aisb_workspace.assistant import agent
-from aisb_workspace.assistant.agent import Assistant
+from aisb_workspace.assistant.agent import Assistant, AssistantSettings
 from aisb_workspace.core.files import LabFiles
 from aisb_workspace.core.session import LabSession
 
@@ -124,7 +124,7 @@ async def test_another_model_waits_for_the_background_tasks(assistant):
     assistant.send("And now?", None)
     await settled()
     assert [(c.options.model, c.prompts[-1]) for c in ClaudeCode.started] == [
-        ("opus", "Still there?"),
+        (AssistantSettings().model, "Still there?"),
         ("haiku", "And now?"),
     ]
     ClaudeCode.started[1].finish_turn("Yes")

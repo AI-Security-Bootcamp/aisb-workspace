@@ -160,12 +160,14 @@ class Relay:
             detail = "; ".join(message.errors or []) or message.result or message.subtype
             self._transcript.add(kind="error", text=detail)
         total_cost = message.total_cost_usd or 0.0
-        self._transcript.add(
-            kind="turn_end",
-            duration_ms=message.duration_ms,
-            cost_usd=max(total_cost - self.cost_so_far, 0.0),
-            interrupted=interrupted,
-        )
+        # Claude Code reports an empty turn of its own after a subagent in the background.
+        if message.num_turns > 0 or message.is_error or interrupted:
+            self._transcript.add(
+                kind="turn_end",
+                duration_ms=message.duration_ms,
+                cost_usd=max(total_cost - self.cost_so_far, 0.0),
+                interrupted=interrupted,
+            )
         self.cost_so_far = total_cost
         self.begin_turn()
 

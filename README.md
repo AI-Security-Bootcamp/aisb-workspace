@@ -196,7 +196,7 @@ other's shell or forward each other's servers. Run the command again to find it 
 The built-in assistant is [Claude Code](https://docs.claude.com/en/docs/claude-code), which is
 installed with Workspace. It needs credentials in the environment Workspace is started from: a
 Claude Code login, or the `ANTHROPIC_*` variables (for example pointing at OpenRouter).
-It defaults to Claude Opus at medium effort. Change that in the panel, where the model's name
+It defaults to Claude Opus 5.5 at medium effort. Change that in the panel, where the model's name
 opens a menu, or start Workspace with `--model` and `--effort`; `--no-assistant` runs without it.
 
 It acts as a mentor: it explains first and edits only when asked. Its edits to the lab are marked
