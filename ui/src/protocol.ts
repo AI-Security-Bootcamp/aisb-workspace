@@ -293,6 +293,8 @@ export interface AssistantModel {
 export interface InstanceLabel {
   /** The checkout, as `~/aisb` when it is in the home directory. */
   checkout: string;
+  /** The script of the interface this server has: a page with another one is out of date (see outdated.ts). */
+  interface?: string;
   /** "" for the checkout's default Workspace, else the name it was started with (`--name`). */
   name: string;
 }

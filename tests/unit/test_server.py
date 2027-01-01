@@ -397,3 +397,11 @@ def test_each_tab_is_shown_to_the_others_with_its_name_and_cell(workspace):
         assert latest_presence(third, lambda people: True) == [
             {"tab": "tab3", "name": "Guest 1", "colour": 0, "cell": None}
         ]
+
+
+def test_a_page_hears_which_interface_the_server_has(tmp_path):
+    (tmp_path / "index.html").write_text('<script type="module" src="./assets/index-Ab_1.js"></script>')
+    workspace = Workspace(tmp_path, lambda path: None)
+    app = create_app(workspace, static_dir=tmp_path)
+    with TestClient(app, base_url=ADDRESS) as client, client.websocket_connect(SOCKET) as socket:
+        assert socket.receive_json()["instance"]["interface"] == "index-Ab_1.js"

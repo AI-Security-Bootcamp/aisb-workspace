@@ -240,6 +240,17 @@ export function KernelFailure({ kernel }: { kernel: KernelState }) {
  * The lab is not being saved. It stays for as long as that is so, because
  * work typed meanwhile exists only in this session.
  */
+export function OutdatedBanner() {
+  return (
+    <div className="banner" role="status">
+      Workspace was updated. Reload this page to get the new version.
+      <button type="button" className="button" onClick={() => window.location.reload()}>
+        <Icon name="restart" size={14} /> Reload
+      </button>
+    </div>
+  );
+}
+
 export function SaveFailure({ message }: { message: string }) {
   return (
     <div className="banner failure" role="alert">
