@@ -1,6 +1,6 @@
 import sys
 
-from aisb_workspace.core.files import LabFiles
+from aisb_workspace.core.files import LabFiles, virtual_environment
 
 
 def lab_in_repository(tmp_path):
@@ -102,3 +102,11 @@ def test_kernels_draw_rich_output_to_fit_the_page_unless_told_otherwise():
 
     assert output_environment({}) == {"JUPYTER_COLUMNS": str(OUTPUT_COLUMNS)}
     assert output_environment({"JUPYTER_COLUMNS": "140"}) == {}, "a width the user set is kept"
+
+
+def test_the_virtual_environment_of_an_interpreter_is_the_folder_with_pyvenv_cfg(tmp_path):
+    interpreter = fake_environment(tmp_path / ".venv-day2")
+    assert virtual_environment(str(interpreter)) is None  # no pyvenv.cfg: not a virtual environment
+    (tmp_path / ".venv-day2" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    assert virtual_environment(str(interpreter)) == tmp_path / ".venv-day2"
+    assert virtual_environment("/usr/bin/python3") is None

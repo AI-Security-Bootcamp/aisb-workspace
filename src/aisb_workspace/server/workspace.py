@@ -294,7 +294,7 @@ class Workspace:
             # `execute`: press Enter after pasting; without it the code waits there to be edited.
             code, execute = field(message, "code", str), field(message, "execute", bool, True)
             try:
-                busy = await asyncio.to_thread(self.terminal.paste, code, execute)
+                busy = await asyncio.to_thread(self.terminal.paste, code, execute, self.lab_environment)
             except TerminalUnavailable as error:
                 raise OperationError("terminal_unavailable", str(error)) from error
             # `busy`: a program in the foreground (`inspect view`, python) kept anything from being pasted.
@@ -349,6 +349,20 @@ class Workspace:
     def _relative(self, lab: OpenLab) -> str:
         path = lab.session.files.lab_path
         return path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else str(path)
+
+    # ---- the terminal's Python environment ----
+
+    @property
+    def lab_environment(self) -> Path | None:
+        """The virtual environment the open lab's code runs in: a new terminal session starts in it."""
+        return self.lab.session.environment if self.lab else None
+
+    def terminal_environment(self) -> str:
+        """The one the terminal session started in, shown as a lab's is (`environment`); "" if none."""
+        found = self.terminal.environment()
+        if found is None:
+            return ""
+        return str(found.relative_to(self.root)) if found.is_relative_to(self.root) else str(found)
 
     # ---- copies, to work on alone ----
 

@@ -101,12 +101,15 @@ class LabSession:
         linter: Linter = lint,
         authoring: bool = False,
         static_help: StaticHelp | None = None,
+        environment: Path | None = None,
     ):
         self.notebook = notebook
         self.kernel = kernel
         self.files = files
         # In authoring mode content authors can change the instructions too.
         self.authoring = authoring
+        # The virtual environment the lab's code runs in, if any: the terminal starts in it too.
+        self.environment = environment
         self.diagnostics: Diagnostics = {}
         # Why the lab is not being saved at the moment; empty when it is.
         self.save_problem = ""
@@ -281,6 +284,7 @@ class LabSession:
             "can_redo": self._history.can_redo,
             "input_request": self._runner.input_request,
             "save_problem": self.save_problem,
+            "environment": self.files.display_path(self.environment) if self.environment else "",
         }
 
     # ---- editing ----

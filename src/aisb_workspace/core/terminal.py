@@ -11,6 +11,12 @@ Code from the page (a lab's shell snippet, a command the assistant proposed)
 is pasted into the session with tmux's bracketed paste, so a multi-line
 snippet arrives as one piece; with `execute`, Enter follows.
 
+A new session starts in the lab's Python environment, the one its code runs in:
+once the shell is ready, Workspace sources the environment's `activate` script
+there, as VS Code does, so `python`, `pip` and `inspect` are the lab's. The
+session records which environment that was, so the page can tell when a lab
+opened later needs another one and offer to start the session again in it.
+
 The assistant can read what the session shows (`capture`), to answer
 questions about it. It does not type into it: it proposes commands, and the
 participant runs them.
@@ -21,6 +27,7 @@ import fcntl
 import os
 import pty
 import re
+import shlex
 import shutil
 import signal
 import struct
@@ -39,6 +46,10 @@ _TERM = "xterm-256color"
 # Shells: with one of these in the foreground, the terminal is at a prompt and can take a command.
 # Only where /proc cannot tell (macOS); Linux compares process groups instead.
 _SHELLS = {"bash", "zsh", "sh", "dash", "fish", "ksh"}
+# Where a session records the virtual environment it started in, in tmux's environment of the session.
+_ENVIRONMENT = "VIRTUAL_ENV"
+# What `clear` writes: cursor home, then erase the screen and the scrollback (which tmux honours).
+_CLEAR = r"'\033[H\033[2J\033[3J'"
 # Control characters other than tab and newline, C1 controls included.
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
@@ -56,8 +67,11 @@ class Terminal:
     def available(self) -> bool:
         return shutil.which("tmux") is not None
 
-    def ensure(self) -> None:
-        """Start the session (in the repository's folder) unless it is running already."""
+    def ensure(self, environment: Path | None = None) -> None:
+        """Start the session (in the repository's folder) unless it is running already.
+
+        A new session starts in `environment`, a virtual environment (see `_activate`).
+        """
         if not self.available:
             raise TerminalUnavailable(
                 "The terminal needs tmux, which is not installed on this machine. "
@@ -77,32 +91,57 @@ class Terminal:
         self._tmux("set-option", "-t", self.session, "window-size", "latest")
         # The panel's header names the session; tmux's own status line would repeat it.
         self._tmux("set-option", "-t", self.session, "status", "off")
+        if environment:
+            # The session's own copy of VIRTUAL_ENV records the environment it started in (see
+            # `environment`), whatever the participant activates in it later. Set after the
+            # session is made, not with `new-session -e`, which tmux has only from 3.2.
+            self._tmux("set-environment", "-t", self._target, _ENVIRONMENT, str(environment))
         # Until the new shell is ready it takes a paste as plain typing, where each newline
         # runs a line: wait (briefly) for it to draw its prompt.
         for _ in range(40):
             if self._tmux("capture-pane", "-p", "-t", self._pane).stdout.strip():
                 break
             time.sleep(0.05)
+        if environment:
+            self._activate(environment)
+
+    def environment(self) -> Path | None:
+        """The virtual environment the running session started in; None if none (or no session)."""
+        if not self.available:
+            return None
+        shown = self._tmux("show-environment", "-t", self._target, _ENVIRONMENT).stdout.strip()
+        # "VIRTUAL_ENV=/path" when set; "-VIRTUAL_ENV", or nothing, when not.
+        name, equals, value = shown.partition("=")
+        return Path(value) if name == _ENVIRONMENT and equals and value else None
 
     def attach(
-        self, cols: int, rows: int, on_output: Callable[[bytes], None], on_exit: Callable[[], None]
+        self,
+        cols: int,
+        rows: int,
+        on_output: Callable[[bytes], None],
+        on_exit: Callable[[], None],
+        environment: Path | None = None,
     ) -> "Pty":
-        """A tmux client on the session, for one browser tab. Closing it detaches; the session stays."""
-        self.ensure()
+        """A tmux client on the session, for one browser tab. Closing it detaches; the session stays.
+
+        A new session starts in `environment` (see `ensure`).
+        """
+        self.ensure(environment)
         # -u: the browser's terminal is UTF-8 whatever this machine's locale says; without it a
         # client with no UTF-8 locale shows every non-ASCII character as "_".
         return Pty(
             ["tmux", "-u", "attach-session", "-t", self._target], self.root, cols, rows, on_output, on_exit
         )
 
-    def paste(self, code: str, execute: bool) -> str | None:
+    def paste(self, code: str, execute: bool, environment: Path | None = None) -> str | None:
         """Put `code` into the session as if pasted, and press Enter if `execute`.
 
         Only at a shell prompt: with a program in the foreground (`inspect view`, Python,
         ssh), the lines would go to it, and each newline would run one there. Then nothing
         is pasted, and what is in the way is returned, for the participant to be told.
+        A new session starts in `environment` (see `ensure`).
         """
-        self.ensure()
+        self.ensure(environment)
         busy = self.busy()
         if busy is not None:
             return busy
@@ -159,6 +198,22 @@ class Terminal:
         """End the session, and with it what runs in it. The next attach starts a new one."""
         if self.available:
             self._tmux("kill-session", "-t", self._target)
+
+    def _activate(self, environment: Path) -> None:
+        """Activate the environment in the new session's shell, then clear the screen.
+
+        Setting PATH for the session is not enough: tmux starts a login shell, whose startup
+        files (/etc/profile on Ubuntu) set PATH afresh. The leading space keeps the line out
+        of the shell's history (bash's default HISTCONTROL on Ubuntu ignores such lines).
+
+        Only the shell's own commands run here (`source`, `printf`, not `clear`): a Run sent
+        meanwhile would find any other program in the foreground and be refused as busy.
+        """
+        shell = self._tmux("display-message", "-p", "-t", self._pane, "#{pane_current_command}")
+        script = "activate.fish" if shell.stdout.strip().lstrip("-") == "fish" else "activate"
+        command = f" source {shlex.quote(str(environment / 'bin' / script))} && printf {_CLEAR}"
+        self._tmux("send-keys", "-t", self._pane, "-l", command)
+        self._tmux("send-keys", "-t", self._pane, "Enter")
 
     @property
     def _target(self) -> str:

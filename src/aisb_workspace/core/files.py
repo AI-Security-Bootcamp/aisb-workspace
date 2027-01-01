@@ -241,6 +241,14 @@ class LabFiles:
         return shutil.which("python3") or sys.executable
 
 
+def virtual_environment(python: str) -> Path | None:
+    """The virtual environment an interpreter belongs to (the folder with its `pyvenv.cfg`); None
+    if it belongs to none. Not resolved: a venv's `bin/python` links to the Python it was made from.
+    """
+    folder = Path(python).absolute().parent.parent
+    return folder if (folder / "pyvenv.cfg").is_file() else None
+
+
 def _interpreter(path: Path) -> str | None:
     """The Python at `path`: the file itself, or the interpreter of the virtual environment there."""
     if path.is_file():

@@ -453,6 +453,18 @@
   font: 11.5px var(--mono);
 }
 
+/* The lab's code runs in another Python environment than the terminal: offer a new session. */
+.terminal-environment {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 14px;
+  background: var(--stale-soft);
+  font-size: 12.5px;
+}
+
 .terminal-body {
   position: relative;
   flex: 1;
