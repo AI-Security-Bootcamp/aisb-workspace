@@ -10,3 +10,12 @@ export const MOD_KEY = IS_MAC ? "Cmd" : "Ctrl";
 export function shortcut(keys: string): string {
   return `${MOD_KEY}+${keys}`;
 }
+
+/** Shows or hides the assistant: what VS Code uses for the side bar its chat is in. */
+export const ASSISTANT_SHORTCUT = shortcut(IS_MAC ? "Option+B" : "Alt+B");
+
+export function isAssistantShortcut(event: KeyboardEvent): boolean {
+  if (!event.altKey || !(IS_MAC ? event.metaKey : event.ctrlKey)) return false;
+  // With Option held, a Mac reports the character it would type ("∫"), so go by the key there.
+  return event.key.toLowerCase() === "b" || (IS_MAC && event.code === "KeyB");
+}

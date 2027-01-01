@@ -19,10 +19,16 @@ interface ComposerProps {
   onStop(): void;
 }
 
+/** The message not sent yet: it is still there after the panel was hidden and shown again. */
+let unsentDraft = "";
+
 /** Where the participant writes to the assistant. Enter sends; Shift+Enter starts a new line. */
 export function Composer(props: ComposerProps) {
   const { running, connected, focusedCell } = props;
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => unsentDraft);
+  useEffect(() => {
+    unsentDraft = draft;
+  }, [draft]);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

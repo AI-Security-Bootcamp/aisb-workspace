@@ -187,6 +187,8 @@ other's shell or forward each other's servers. Run the command again to find it 
 
 ## The assistant
 
+**Assistant** in the top bar (or Ctrl+Alt+B, on a Mac Cmd+Option+B) shows or hides it.
+
 The built-in assistant is [Claude Code](https://docs.claude.com/en/docs/claude-code), which is
 installed with Workspace. It needs credentials in the environment Workspace is started from: a
 Claude Code login, or the `ANTHROPIC_*` variables (for example pointing at OpenRouter).

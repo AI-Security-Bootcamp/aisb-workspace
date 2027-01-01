@@ -1,7 +1,7 @@
 // The page: the top bar, the notebook, and beside it the side panel that the
 // assistant's chat and the file viewer share.
 
-import { lazy, Suspense, type SyntheticEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, type SyntheticEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatActions } from "./assistant/ChatActions";
 import { ChatPanel } from "./assistant/ChatPanel";
 import { Notebook } from "./components/Notebook";
@@ -27,6 +27,7 @@ import { useFile } from "./files/useFile";
 import { Icon } from "./ui/Icon";
 import { SidePanel, type SidePanelTab } from "./ui/SidePanel";
 import { useStoredFlag } from "./ui/useStoredFlag";
+import { isAssistantShortcut } from "./ui/keys";
 
 type PanelId = "assistant" | "file";
 
@@ -57,10 +58,13 @@ export function App() {
     setChatOpen(true);
     setFront("assistant");
   }, [setChatOpen]);
-  const closeChat = () => {
+  const closeChat = useCallback(() => {
     setChatOpen(false);
     setFront("file");
-  };
+  }, [setChatOpen]);
+  const chatInFront = chatOpen && front === "assistant";
+  // With a file in front, this brings the chat forward rather than closing it.
+  const toggleChat = chatInFront ? closeChat : showChat;
 
   // ---- the terminal at the bottom of the page ----
   const [terminalOpen, setTerminalOpen] = useStoredFlag("aisb-workspace.terminal-open", () => false);
@@ -123,6 +127,25 @@ export function App() {
       else setComposerFocus((count) => count + 1);
     };
   }, [hasAssistant, showChat, workspace]);
+
+  // The shortcut for the assistant also moves the cursor: into the chat, and from there back to where it was.
+  const focusBeforeChat = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!hasAssistant) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isAssistantShortcut(event)) return;
+      event.preventDefault();
+      toggleChat();
+      if (chatInFront) {
+        if (document.activeElement?.closest(".side-panel")) focusBeforeChat.current?.focus();
+      } else {
+        focusBeforeChat.current = document.activeElement as HTMLElement | null;
+        setComposerFocus((count) => count + 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hasAssistant, chatInFront, toggleChat]);
 
   useEffect(() => {
     // The checkout and the instance too: tabs of two Workspaces are told apart in the tab bar.
@@ -214,9 +237,8 @@ export function App() {
           <AskAssistantContext.Provider value={ask}>
             <TopBar
               state={state}
-              chatOpen={chatOpen && front === "assistant"}
-              // With a file in front, the button brings the chat forward rather than closing it.
-              onToggleChat={() => (chatOpen && front === "assistant" ? closeChat() : showChat())}
+              chatOpen={chatInFront}
+              onToggleChat={toggleChat}
               terminalOpen={terminalOpen}
               onToggleTerminal={() => setTerminalOpen(!terminalOpen)}
             />

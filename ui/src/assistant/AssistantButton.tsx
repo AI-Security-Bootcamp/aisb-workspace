@@ -1,4 +1,5 @@
 import { Icon } from "../ui/Icon";
+import { ASSISTANT_SHORTCUT } from "../ui/keys";
 
 interface AssistantButtonProps {
   /** The chat is open beside the notebook. */
@@ -15,7 +16,7 @@ export function AssistantButton({ open, running, onToggle }: AssistantButtonProp
     <button
       type="button"
       className={open ? "button assistant active" : "button assistant"}
-      title={working ? "The assistant is working. Show the conversation." : "Show or hide the assistant"}
+      title={`${working ? "The assistant is working. Show the conversation." : "Show or hide the assistant"} (${ASSISTANT_SHORTCUT})`}
       aria-pressed={open}
       onClick={onToggle}
     >
