@@ -416,9 +416,26 @@ async def test_listed_files_can_be_read(tmp_path):
     lab = await Lab(tmp_path, text="# ---\n# aisb:\n#   files: [utils.py]\n# ---\n\n# %%\nprint x\n").start()
 
     assert lab.session.snapshot()["files"] == [{"path": "utils.py", "name": "utils.py"}]
-    assert lab.session.read_file("utils.py") == {"name": "utils.py", "text": "HELPER = 1\n"}
+    shown = lab.session.read_file("utils.py")
+    assert (shown["name"], shown["text"]) == ("utils.py", "HELPER = 1\n")
     with pytest.raises(OSError):
         lab.session.read_file("missing.py")
+
+
+async def test_a_file_the_viewer_has_is_sent_again_only_once_it_changed(tmp_path):
+    """The viewer asks every two seconds: an unchanged file, a large log say, is not sent each time."""
+    helper = tmp_path / "utils.py"
+    helper.write_text("HELPER = 1\n")
+    lab = Lab(tmp_path)
+    stamp = lab.session.read_file("utils.py")["stamp"]
+
+    assert lab.session.read_file("utils.py", if_changed=stamp) == {"unchanged": True}
+    helper.write_text("HELPER = 22\n")
+    changed = lab.session.read_file("utils.py", if_changed=stamp)
+    assert changed["text"] == "HELPER = 22\n" and changed["stamp"] != stamp
+    helper.unlink()
+    with pytest.raises(OSError):  # the viewer shows the error, and reads in full once it is back
+        lab.session.read_file("utils.py", if_changed=changed["stamp"])
 
 
 async def test_a_run_requested_while_the_kernel_starts_waits_for_it(tmp_path):

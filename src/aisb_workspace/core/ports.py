@@ -281,9 +281,16 @@ def _processes() -> list[int]:
 
 
 def _descends_from(pid: int, ancestors: set[int]) -> bool:
+    """Whether `pid` was started from one of `ancestors` (the terminal's shells).
+
+    Not through a Workspace started there (a copy's, with --foreground): its own port and its
+    kernels' are no servers of the participant's, and that Workspace relays its own.
+    """
     while pid > 1:
         if pid in ancestors:
             return True
+        if _is_workspace(pid):
+            return False
         try:
             stat = Path(f"/proc/{pid}/stat").read_text()
         except OSError:
@@ -291,6 +298,15 @@ def _descends_from(pid: int, ancestors: set[int]) -> bool:
         # "pid (command) state ppid …": the command may hold spaces and parentheses.
         pid = int(stat[stat.rindex(")") + 2 :].split()[1])
     return False
+
+
+def _is_workspace(pid: int) -> bool:
+    """Whether the process is an aisb-workspace server: its command, or the script Python runs."""
+    try:
+        arguments = Path(f"/proc/{pid}/cmdline").read_text().split("\0")[:2]
+    except OSError:
+        return False
+    return any(os.path.basename(argument) == "aisb-workspace" for argument in arguments)
 
 
 def short_command(pid: int, limit: int = 60) -> str:

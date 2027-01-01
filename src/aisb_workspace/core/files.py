@@ -179,6 +179,18 @@ class LabFiles:
         except UnicodeDecodeError as error:
             raise FileAccessError(f"{self.display_path(target)} is not a text file.") from error
 
+    def stamp(self, path: str) -> str:
+        """What changes when the file does: its modification time (in nanoseconds) and size.
+
+        The file viewer sends it back, so a file that did not change is not sent again.
+        """
+        target = self.resolve(path)
+        try:
+            status = target.stat()
+        except OSError as error:
+            raise FileAccessError(f"{self.display_path(target)} does not exist.") from error
+        return f"{status.st_mtime_ns}-{status.st_size}"
+
     # ---- reference solutions ----
 
     def solutions_file(self, configured: str | None) -> Path | None:

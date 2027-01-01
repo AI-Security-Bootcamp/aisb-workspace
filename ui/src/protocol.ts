@@ -483,6 +483,13 @@ export interface LocateReply {
 export interface FileContent {
   name: string;
   text: string;
+  /** Changes when the file does: sent back as `if_changed`, it spares sending an unchanged file again. */
+  stamp: string;
+}
+
+/** The answer to `read_file` with `if_changed`: the file is still the copy the page has. */
+export interface FileUnchanged {
+  unchanged: true;
 }
 
 export interface LabEntry {
@@ -564,7 +571,7 @@ export interface Operations {
   open_widgets: { fields: NoFields; reply: { widgets: CommEvent[] } };
   /** The pages on GitHub of the lab file and the files it lists, on the branch this checkout pushes to. */
   file_links: { fields: NoFields; reply: FileLinks };
-  read_file: { fields: { path: string }; reply: FileContent };
+  read_file: { fields: { path: string; if_changed?: string }; reply: FileContent | FileUnchanged };
   /** `focused`: the cell the participant is looking at. */
   chat: { fields: { text: string; focused?: string }; reply: NoReply };
   assistant_interrupt: { fields: NoFields; reply: NoReply };

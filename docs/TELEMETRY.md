@@ -12,8 +12,10 @@ turns it off. The code is `src/aisb_workspace/core/telemetry.py`.
 **Recorded:** the participant's prompts to the assistant, test names and results, error
 types, which exercise each event belongs to, and the use of solutions and hints.
 **Not recorded:** code, cell outputs, terminal contents, file contents, the assistant's
-answers. Error messages are left out except for the two kinds below, because they can
-hold anything (an API error quotes the key).
+answers. Error messages are left out, because they can hold anything (an API error quotes
+the key), except for assertion messages (a failed test's, or an `AssertionError` a cell ended
+with) and those of Workspace's own problems: a lab that cannot be saved, a kernel that failed,
+an assistant error, and Workspace's own errors, with their tracebacks (see the events below).
 
 ## Fields of every event
 

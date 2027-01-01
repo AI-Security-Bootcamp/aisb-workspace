@@ -154,6 +154,16 @@ async def test_run_cells_reports_each_cell_and_stops_at_a_failure(lab):
     assert session.notebook.get("c04").run_by == "assistant"
 
 
+async def test_run_cells_with_an_unknown_id_runs_nothing(lab):
+    """Cells run before the unknown id was found would have their results replaced by the error."""
+    session, tools = lab
+
+    result = await tools.run_cells({"cell_ids": ["c04", "c99"]})
+
+    assert result.is_error and "c99" in result.text
+    assert session.notebook.get("c04").run_by is None, "nothing ran"
+
+
 async def test_a_cell_that_runs_too_long_is_interrupted(lab):
     session, tools = lab
     session.set_source("c04", "wait", "participant")
