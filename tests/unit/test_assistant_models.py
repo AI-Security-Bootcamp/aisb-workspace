@@ -56,6 +56,7 @@ async def test_the_gateways_models_add_to_those_claude_code_knows(monkeypatch):
     names = [model.as_json()["name"] for model in found]
     assert names == ["Opus 5.6", "Opus 5.5", "Opus 4.8", "Sonnet 5"]
     assert found[1] == known
+    assert found[1].as_json()["aliases"] == ["claude-opus-5-5", "opus"]
 
 
 async def test_a_gateway_that_lists_no_models_is_no_problem(monkeypatch):

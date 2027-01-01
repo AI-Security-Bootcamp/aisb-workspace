@@ -108,7 +108,7 @@ async def test_the_model_can_be_changed_during_the_conversation(tmp_path):
 
 async def test_the_models_on_offer_include_the_default():
     models = await available_models()
-    assert [model for model in models if model.alias == AssistantSettings().model]
+    assert [model for model in models if AssistantSettings().model in model.as_json()["aliases"]]
 
 
 async def _turn(session: LabSession, assistant: Assistant, text: str, focused: str) -> None:

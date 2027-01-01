@@ -36,15 +36,17 @@ class Model:
     alias: str | None = None
 
     def as_json(self) -> dict[str, Any]:
-        major, minor = self.version
-        version = f"{major}.{minor}" if minor else str(major)
+        numbers = [str(number) for number in self.version if number]
+        version = ".".join(numbers)
+        # A gateway may offer it under an id of its own ("anthropic/claude-opus-5.5").
+        anthropic_id = "-".join(["claude", self.family, *numbers])
         return {
             "id": self.id,
             "name": f"{self.family.capitalize()} {version}",
             "family": self.family.capitalize(),
             "version": version,
             "efforts": self.efforts,
-            "alias": self.alias,
+            "aliases": [anthropic_id, *([self.alias] if self.alias else [])],
         }
 
 
