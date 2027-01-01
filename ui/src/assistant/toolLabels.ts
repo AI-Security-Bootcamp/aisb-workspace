@@ -66,6 +66,11 @@ function iconAndLabel(item: ToolChatItem): Pick<ToolDescription, "icon" | "label
         icon: "play",
         label: [running ? "Running " : "Ran ", ...(cells.length > 0 ? cellList(cells) : ["cells"])],
       };
+    case "show_view":
+      return {
+        icon: "chart",
+        label: [running ? "Adding a page" : "Added a page", text(input.title) && `: ${text(input.title)}`],
+      };
     case "restart_kernel":
       return { icon: "restart", label: [running ? "Restarting Python" : "Restarted Python"] };
 

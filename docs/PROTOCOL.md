@@ -122,9 +122,10 @@ Every event has a `type`.
 | `presence` | `people`: `{tab, name, colour, cell}` for every connected tab, this one included | Someone joins, leaves, renames, or moves to another cell. `name` is `Guest N` for a tab that gave none; `colour` is an index into the interface's palette. |
 | `ports` | `forwards`: `{port, label, added, listening}` for every forwarded port, by port number | A tab connects, and whenever the list changes. `label` is the listening program's command line, shortened (`""` if unknown); `added` is true for a port the participant added rather than one found in the terminal; `listening` is whether anything listens on it now. The page opens a port at `http://<port>.localhost:<Workspace's port>/`. |
 | `undone` | `direction` (`undo` or `redo`), `by` (the tab that asked), `changed`, `added` (cell ids), `removed` (a count) | An undo or redo, sent after the `notebook` event that carries its result: with two people in one lab, it may have undone the other's change. |
-| `notebook` | `title`, `path`, `cells`, `files`, `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_request` (the `input_request` event that is still unanswered, or null), `save_problem` (why the lab is not being saved, or `""`), `environment` (the Python virtual environment the lab's code runs in, relative to the repository when inside it, or `""`), `lab_update` (as in the event of that name) | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
+| `notebook` | `title`, `path`, `cells`, `files`, `views` (as in the event of that name), `kernel`, `diagnostics`, `authoring`, `can_undo`, `can_redo`, `input_request` (the `input_request` event that is still unanswered, or null), `save_problem` (why the lab is not being saved, or `""`), `environment` (the Python virtual environment the lab's code runs in, relative to the repository when inside it, or `""`), `lab_update` (as in the event of that name) | The structure changed (insert, delete, move, undo, restart). Replaces the tab's whole state. |
 | `cell_source` | `id`, `source`, `review_baseline`, `form`, `form_broken`, `actor`, `origin`, `can_undo`, `can_redo` | A cell's source changed. `origin` is the tab that made the edit; that tab ignores the echo. |
 | `lab_reloaded` | `changed`, `added` (cell ids), `removed` (a count), `conflicts` (ids of changed cells that were also being edited here) | Another program changed the lab file and Workspace took the change in, as one undo step. The `notebook` event before it carries the cells; each changed or added cell awaits review with `review_by` `outside` or `outside_conflict`. |
+| `views` | `views`: `{name, title, revision}` for every page the assistant made for the lab | One was added or changed. It opens at `http://view-<name>.localhost:<Workspace's port>/`; `revision` grows when it is shown again, so an open page is out of date. |
 | `lab_update` | `lab_update`: `{version, restart}`, or null | The handed-out lab was updated after this copy of it was made, or the update was merged or put off (null). `restart`: its tests or helper files changed since Python started. |
 | `cell_run` | `id`, `status`, `execution_count`, `executed_source`, `run_ok`, `run_by`, `run_started_at`, `has_run`, `worked_source` | A cell was queued, started or finished. |
 | `cell_output` | `id`, `changes` | A cell's outputs changed. |
@@ -179,6 +180,7 @@ Every item has an `id` and a `kind`:
 | `tool` | `name`, `input`, `status` (`running`, `ok`, `error`, `cancelled`), `result` (text, once finished) |
 | `error` | `text` |
 | `turn_end` | `duration_ms`, `cost_usd`, `interrupted` |
+| `view` | `name`, `title`: a page the assistant made, for the participant to open (see the `views` event) |
 | `notice` | `text` (a remark from Workspace itself, e.g. that it was restarted) |
 
 Notebook tools appear with their short names (`run_cells`, `edit_cell`, …);

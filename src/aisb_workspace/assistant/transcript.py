@@ -20,7 +20,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-# One entry in the chat panel. `kind` is "user", "assistant", "tool", "error", "turn_end" or "notice".
+# One entry in the chat panel. `kind` is "user", "assistant", "tool", "error", "turn_end", "view" or "notice".
 ChatItem = dict[str, Any]
 Broadcast = Callable[[dict[str, Any]], None]
 

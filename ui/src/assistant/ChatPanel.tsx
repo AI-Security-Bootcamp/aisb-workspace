@@ -7,7 +7,9 @@ import { Markdown } from "../markdown/Markdown";
 import type { AssistantSnapshot, TurnEndChatItem, UserChatItem } from "../protocol";
 import { formatDuration } from "../ui/Elapsed";
 import { PartBoundary } from "../ui/ErrorBoundary";
+import { Icon } from "../ui/Icon";
 import { useFollowBottom } from "../ui/useFollowBottom";
+import { ViewLink } from "../views/ViewLink";
 import { CellChip } from "./CellChip";
 import { Composer } from "./Composer";
 import { splitMentions } from "./mentions";
@@ -92,6 +94,12 @@ function BlockView({ block }: { block: TranscriptBlock }) {
       );
     case "turn_end":
       return <TurnEnd item={block} />;
+    case "view":
+      return (
+        <ViewLink name={block.name} className="view-chip">
+          <Icon name="chart" size={15} /> {block.title}
+        </ViewLink>
+      );
     case "notice":
       // Workspace speaking, not the assistant: a line across the conversation.
       return (

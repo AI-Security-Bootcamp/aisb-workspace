@@ -35,6 +35,13 @@ export function useOpenFile(): (request: FileRequest) => void {
   return useContext(OpenFileContext);
 }
 
+export const OpenViewContext = createContext<(name: string) => void>(() => undefined);
+
+/** Opens a view, a page the assistant made, beside the notebook. */
+export function useOpenView(): (name: string) => void {
+  return useContext(OpenViewContext);
+}
+
 export const RevealCellContext = createContext<(cellId: string) => void>(() => undefined);
 
 /** Scrolls a cell into view and highlights it for a moment. */

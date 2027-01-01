@@ -10,7 +10,8 @@ That leaves one way in from outside: a web page in the participant's own
 browser, which can send requests to `localhost` too. `LocalOnly` closes it:
 
 - Only requests addressed to `localhost` or a loopback IP pass, the same check
-  Jupyter Server makes, and `<port>.localhost` for a forwarded port (proxy.py).
+  Jupyter Server makes, and `<port>.localhost` for a forwarded port (proxy.py) or
+  `view-<name>.localhost` for a view (view_sites.py).
   This stops DNS rebinding, where an attacker's domain is made to resolve to
   127.0.0.1: the browser then sends that domain in the Host header.
 - The WebSocket, which drives the session, only accepts the page's own origin.
@@ -41,6 +42,7 @@ from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .proxy import forwarded_port
+from .view_sites import view_name
 
 # The only address Workspace listens on. Not configurable: listening anywhere else
 # would let other machines run code, since there is no login.
@@ -73,8 +75,8 @@ class LocalOnly:
             await _deny(scope, receive, send, "Workspace only answers at http://localhost.")
         elif scope["type"] == "websocket" and not _same_origin(headers):
             await _deny(scope, receive, send, "")
-        elif scope["type"] == "http" and forwarded_port(headers.get("host", "")) is None:
-            # Workspace's own pages (not a relayed port's): never shown in another page's frame.
+        elif scope["type"] == "http" and not _is_another_site(headers.get("host", "")):
+            # Workspace's own pages: never shown in another page's frame.
             await self._app(scope, receive, _adding_headers(send, NOT_FRAMED))
         else:
             await self._app(scope, receive, send)
@@ -113,9 +115,14 @@ def _addressed_to_this_machine(headers: Headers) -> bool:
     try:
         return ipaddress.ip_address(hostname).is_loopback
     except ValueError:  # a name rather than an address
-        # `7575.localhost` is a forwarded port (proxy.py). Browsers resolve *.localhost to the
-        # loopback address themselves, so no other site's name can stand behind it.
-        return hostname == "localhost" or forwarded_port(hostname) is not None
+        # Browsers resolve *.localhost to the loopback address themselves, so no other site's
+        # name can stand behind it.
+        return hostname == "localhost" or _is_another_site(hostname)
+
+
+def _is_another_site(host: str) -> bool:
+    """Whether the name is that of a forwarded port or a view: sites of their own, not Workspace."""
+    return forwarded_port(host) is not None or view_name(host) is not None
 
 
 def _same_origin(headers: Headers) -> bool:

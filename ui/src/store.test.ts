@@ -64,6 +64,7 @@ function init(cells: Cell[], fields: Partial<InitEvent> = {}): InitEvent {
     path: "lab_workspace.py",
     cells,
     files: [],
+    views: [],
     kernel: { status: "idle", message: "" },
     diagnostics: {},
     authoring: false,

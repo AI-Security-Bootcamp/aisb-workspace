@@ -27,6 +27,7 @@ import type {
   OutputChange,
   ServerEvent,
   UndoneEvent,
+  View,
 } from "./protocol";
 
 /** One output of a cell. `key` stays the same while the output is appended to or replaced. */
@@ -109,6 +110,8 @@ export interface WorkspaceState {
   path: string;
   cells: CellState[];
   files: ListedFile[];
+  /** The pages the assistant made for this lab. */
+  views: View[];
   kernel: KernelState;
   diagnostics: Diagnostics;
   authoring: boolean;
@@ -164,6 +167,7 @@ export const initialState: WorkspaceState = {
   path: "",
   cells: [],
   files: [],
+  views: [],
   kernel: { status: "starting", message: "" },
   diagnostics: {},
   authoring: false,
@@ -313,6 +317,8 @@ function applyEvent(state: WorkspaceState, event: ServerEvent, at: number): Work
           conflicts: event.conflicts,
         },
       };
+    case "views":
+      return { ...state, views: event.views };
     case "lab_update":
       return { ...state, labUpdate: event.lab_update };
     case "no_lab":
@@ -605,6 +611,7 @@ function adoptSnapshot(state: WorkspaceState, snapshot: NotebookSnapshot, at: nu
     path: snapshot.path,
     cells,
     files: snapshot.files,
+    views: snapshot.views,
     kernel: snapshot.kernel,
     diagnostics: snapshot.diagnostics,
     authoring: snapshot.authoring,

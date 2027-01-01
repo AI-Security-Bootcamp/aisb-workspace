@@ -29,8 +29,9 @@ from claude_agent_sdk import (
 
 from ..core.session import LabSession
 from ..core.terminal import Terminal
+from ..core.views import View
 from .merge_update import REQUEST, merge_instructions
-from .prompt import SUBAGENT_INSTRUCTIONS, system_prompt
+from .prompt import subagent_prompt, system_prompt
 from .tools import NotebookTools, ToolResult, ToolSpec
 from .transcript import Relay, Transcript
 
@@ -98,7 +99,7 @@ class Assistant:
         self._settings = settings or AssistantSettings()
         # The participant's terminal, which the assistant can read (not type into).
         self._terminal = terminal
-        self._tools = NotebookTools(session, terminal)
+        self._tools = NotebookTools(session, terminal, self._offer_view)
         # Claude Code keeps each conversation under an id, and can take it up again after a restart.
         self._conversation, cost = self._earlier_conversation()
         # Until the next message: the assistant remembers the lab from before it was closed.
@@ -170,7 +171,7 @@ class Assistant:
             self._prompts.put_nowait(None)
             await self._worker
         self._tools.close()
-        self._tools = NotebookTools(self._session, self._terminal)
+        self._tools = NotebookTools(self._session, self._terminal, self._offer_view)
         self._set_running(False)
 
     # ---- the conversation ----
@@ -262,7 +263,7 @@ class Assistant:
             # authoring instructions only if it chooses to.
             setting_sources=[],
             include_partial_messages=True,
-            extra_args={"append-subagent-system-prompt": SUBAGENT_INSTRUCTIONS},
+            extra_args={"append-subagent-system-prompt": subagent_prompt(self._session)},
             cwd=str(self._session.files.folder),
             resume=self._conversation if resume else None,
             session_id=None if resume else self._conversation,
@@ -319,6 +320,14 @@ class Assistant:
         if not notes:
             return text
         return "<lab_context>\n" + "\n".join(notes) + "\n</lab_context>\n\n" + text
+
+    def _offer_view(self, view: View) -> None:
+        """Put a button for the view into the chat.
+
+        A chat item of its own, not drawn from the tool call: those fold into one line, and the
+        calls of subagents are not shown at all.
+        """
+        self._transcript.add(kind="view", name=view.name, title=view.title)
 
     def _set_running(self, running: bool) -> None:
         if running != self.running:

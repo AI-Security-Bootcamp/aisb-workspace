@@ -33,10 +33,12 @@ from urllib.parse import urlsplit
 import anyio
 import httpx
 from starlette.datastructures import Headers
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.types import ASGIApp, Receive, Scope, Send
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 from websockets.typing import Origin
+
+from .pages import page, refuse, workspace_link
 
 # `7575.localhost`: the relayed port is the first label.
 _PORT_HOST = re.compile(r"(\d{1,5})\.localhost")
@@ -98,7 +100,7 @@ class ForwardedPorts:
                 await send({"type": "http.response.start", "status": 204, "headers": []})
                 await send({"type": "http.response.body", "body": b""})
             else:
-                await _refuse(scope, receive, send, 404, _not_forwarded_page(scope, port))
+                await refuse(scope, receive, send, 404, _not_forwarded_page(scope, port))
         elif scope["type"] == "http":
             await self._relay_http(scope, receive, send, port)
         else:
@@ -122,10 +124,10 @@ class ForwardedPorts:
         try:
             response = await self._client.send(request, stream=True)
         except httpx.ConnectError:
-            await _refuse(scope, receive, send, 502, _not_listening_page(port))
+            await refuse(scope, receive, send, 502, _not_listening_page(port))
             return
         except httpx.HTTPError as error:
-            await _refuse(scope, receive, send, 502, _broken_answer_page(port, error))
+            await refuse(scope, receive, send, 502, _broken_answer_page(port, error))
             return
 
         own = _own_origin(scope)
@@ -252,47 +254,26 @@ def _relayed_location(value: bytes, port: int, own: str) -> bytes:
     return value
 
 
-async def _refuse(scope: Scope, receive: Receive, send: Send, status: int, page: str) -> None:
-    if scope["type"] == "websocket":
-        await receive()
-        await send({"type": "websocket.close", "code": 1011 if status == 502 else 1008})
-        return
-    headers = [(b"content-type", b"text/html; charset=utf-8")]
-    start: Message = {"type": "http.response.start", "status": status, "headers": headers}
-    await send(start)
-    await send({"type": "http.response.body", "body": page.encode()})
-
-
-_PAGE = """<!doctype html><meta charset="utf-8"><title>{title}</title>{head}
-<body style="font: 16px system-ui; max-width: 36em; margin: 4em auto; line-height: 1.5">
-<h1 style="font-size: 1.3em">{title}</h1>{body}"""
-
-
 def _not_forwarded_page(scope: Scope, port: int) -> str:
-    host = Headers(scope=scope).get("host", "")
-    workspace = html.escape(f"http://localhost{host[host.index(':') :] if ':' in host else ''}/")
-    return _PAGE.format(
-        title=f"Port {port} is not forwarded",
-        head="",
-        body=f"<p>Workspace only opens the ports in its <b>Ports</b> list, at the top of "
-        f'<a href="{workspace}">Workspace</a>. Add port {port} there, then reload this page.</p>',
+    return page(
+        f"Port {port} is not forwarded",
+        f"<p>Workspace only opens the ports in its <b>Ports</b> list, at the top of "
+        f"{workspace_link(scope)}. Add port {port} there, then reload this page.</p>",
     )
 
 
 def _broken_answer_page(port: int, error: Exception) -> str:
     reason = html.escape(str(error) or type(error).__name__)
-    return _PAGE.format(
-        title=f"Port {port} did not answer properly",
-        head="",
-        body=f"<p>The server on port {port} broke off: {reason}.</p>",
+    return page(
+        f"Port {port} did not answer properly", f"<p>The server on port {port} broke off: {reason}.</p>"
     )
 
 
 def _not_listening_page(port: int) -> str:
     # Reloads itself, so a server that is still starting appears as soon as it listens.
-    return _PAGE.format(
-        title=f"Nothing is listening on port {port}",
-        head='<meta http-equiv="refresh" content="2">',
-        body=f"<p>No program on the machine answers on port {port} yet. This page tries again "
+    return page(
+        f"Nothing is listening on port {port}",
+        f"<p>No program on the machine answers on port {port} yet. This page tries again "
         "every 2 seconds; start the server, or check the port it printed.</p>",
+        head='<meta http-equiv="refresh" content="2">',
     )

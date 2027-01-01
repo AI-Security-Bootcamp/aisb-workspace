@@ -47,6 +47,7 @@ it (`"2.2.1"`, `"0.4"`, `"2.2.1a"`), or null before the first.
 | `cell_run` | `ok`, `by`, `duration_s`, `tests`, `error` | A cell finished running. `tests`: `{name, passed}` for each test that aisb_utils' `@report` printed; a failed one adds `message`, the first line of its assertion (at most 300 characters). `error`: null, or `{type}` plus `module` for a missing module or `message` for an `AssertionError`. |
 | `solution_viewed`, `solution_applied`, `cell_reset` | | The participant looked at a cell's solution, put it in, or reset the cell. |
 | `lab_update_offered`, `lab_update_merged`, `lab_update_dismissed` | `version` (git's ID for the lab's content) | The handed-out lab was updated and the participant was told; the update was merged into their answers (by the assistant or by hand); they chose "Not now". |
+| `view_opened` | `kind` (`files`) | A page that the assistant made for the lab was opened; once per page while the lab is open. |
 | `hint_opened` | `summary` (the hint's title) | A `<details>` block in the lab's text was opened. |
 | `assistant_prompt` | `text` (at most 20,000 characters) | The participant sent the assistant a message. `cell` is the cell they had focused, if any. |
 | `assistant_turn` | `duration_s`, `cost_usd`, `interrupted`, `tools` (calls per tool name), `tool_errors`, `denials` (calls auto mode refused) | The assistant finished answering. |

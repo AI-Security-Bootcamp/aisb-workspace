@@ -52,6 +52,7 @@ from .merge import rebase
 from .reload import Reload, merge, same_cells
 from .runner import CellRunner, KernelState, RunResult
 from .static_help import StaticHelp
+from .views import Views
 from .widgets import WidgetRelay
 
 log = logging.getLogger(__name__)
@@ -148,6 +149,8 @@ class LabSession:
         )
         kernel.on_death = self._kernel_died
 
+        # The pages the assistant made for this lab.
+        self.views = Views(files, self.broadcast)
         self.updates = LabUpdates(files)
         # An update of the handed-out lab that the participant has not merged or put off.
         self.lab_update: LabUpdate | None = None
@@ -291,6 +294,7 @@ class LabSession:
             "path": self.files.display_path(self.files.lab_path),
             "cells": cells,
             "files": self.listed_files(),
+            "views": self.views.to_json(),
             "kernel": {"status": self.kernel_status, "message": self.kernel_message},
             "diagnostics": self.diagnostics,
             "authoring": self.authoring,

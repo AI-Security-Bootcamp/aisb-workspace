@@ -142,6 +142,7 @@ class LabTelemetry:
         self._tools: Counter[str] = Counter()
         self._tool_errors = 0
         self._denials = 0
+        self._views_opened: set[str] = set()
         self._kernel_status = ""
         self._save_problem = ""
         # The version of the lab the participant is being told about; "" for none.
@@ -152,6 +153,12 @@ class LabTelemetry:
         if cell is not None:
             fields = {"cell": cell, "exercise": exercise_of(self._session.notebook, cell), **fields}
         self._events.write(type, lab=self._lab, file=self._file, **fields)
+
+    def view_opened(self, name: str, kind: str) -> None:
+        """Record that a view was opened: once, however often it is loaded."""
+        if name not in self._views_opened:
+            self._views_opened.add(name)
+            self.record("view_opened", kind=kind)
 
     def __call__(self, event: dict[str, Any]) -> None:
         try:

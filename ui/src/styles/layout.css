@@ -353,6 +353,15 @@
   display: none;
 }
 
+/* Pages are written for a white background unless they set their own, in the dark theme too. */
+.view-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: white;
+}
+
 .side-panel-message {
   margin: 0;
   padding: 16px;

@@ -24,6 +24,7 @@ from ..core.terminal import TerminalUnavailable
 from .access import LocalOnly
 from .operations import Operation, OperationError, as_operation_error
 from .proxy import ForwardedPorts, relay_client
+from .view_sites import ViewSites
 from .workspace import Workspace
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,8 @@ def create_app(workspace: Workspace, static_dir: Path = STATIC_DIR) -> FastAPI:
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     # Requests for `<port>.localhost` go to that port on this machine, the rest to Workspace.
     app.add_middleware(ForwardedPorts, is_forwarded=workspace.ports.is_forwarded, client=relaying)
+    # Requests for `view-<name>.localhost` are for that view's files.
+    app.add_middleware(ViewSites, folder_of=workspace.view_folder, on_request=workspace.view_requested)
     # Added last, so it comes first: nothing is served or relayed to other sites.
     app.add_middleware(LocalOnly)
 
