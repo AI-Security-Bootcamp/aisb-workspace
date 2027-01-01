@@ -16,6 +16,7 @@ import { onThemeChange, themeColour } from "../theme";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
+import { isAssistantShortcut } from "../ui/keys";
 
 /** What the server says about the session, besides its output. */
 type Status =
@@ -99,8 +100,10 @@ export default function TerminalPanel({
     terminal.loadAddon(new WebLinksAddon((_event, uri) => openLink(uri)));
     terminal.open(host.current!);
     fit.fit();
-    // Ctrl+` toggles the panel (as in VS Code): the page handles it, not the shell.
-    terminal.attachCustomKeyEventHandler((event) => !(event.ctrlKey && event.key === "`"));
+    // Ctrl+` toggles the panel (as in VS Code), and another shortcut the assistant: the page handles them, not the shell.
+    terminal.attachCustomKeyEventHandler(
+      (event) => !(event.ctrlKey && event.key === "`") && !isAssistantShortcut(event),
+    );
 
     const url = serverUrl(`terminal?cols=${terminal.cols}&rows=${terminal.rows}`);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
