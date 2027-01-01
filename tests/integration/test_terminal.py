@@ -285,3 +285,35 @@ async def test_a_server_started_in_the_terminal_is_found_and_one_started_elsewhe
     finally:
         elsewhere.terminate()
         elsewhere.wait()
+
+
+async def test_servers_of_a_workspace_started_in_the_terminal_are_not_the_participants(terminal, tmp_path):
+    """A copy's Workspace run with --foreground there: its port and its kernels' are its own."""
+    import sys
+
+    from aisb_workspace.core.ports import Ports
+
+    # Stands in for Workspace: a program named aisb-workspace that listens, with a child that listens.
+    workspace = tmp_path / "bin" / "aisb-workspace"
+    workspace.parent.mkdir()
+    own, kernels = free_port(), free_port()
+    workspace.write_text(
+        f"#!{sys.executable}\n"
+        "import socket, subprocess, sys, time\n"
+        f"server = ['-m', 'http.server', '{kernels}', '--bind', '127.0.0.1']\n"
+        "kernel = subprocess.Popen([sys.executable, *server])\n"
+        f"own = socket.create_server(('127.0.0.1', {own}))\n"
+        "time.sleep(60)\n"
+    )
+    workspace.chmod(0o755)
+    ports = Ports(tmp_path / "ports.json", terminal.processes)
+    terminal.ensure()
+    terminal.paste(str(workspace), execute=True)
+    try:
+        async with asyncio.timeout(10):
+            while not {own, kernels} <= {listener.port for listener in ports._find_listeners()}:
+                await asyncio.sleep(0.1)
+        ports.scan()
+        assert ports.forwards == []
+    finally:
+        terminal.end()
