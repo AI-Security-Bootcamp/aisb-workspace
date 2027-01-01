@@ -188,11 +188,16 @@ class LabSession:
         self.kernel_state.set("failed", _KERNEL_DIED)
 
     async def close(self) -> None:
-        await self.settle()
-        self._keep_unsaved()
-        self._remember_reviews()
-        self.editor.close()
-        await self.kernel.shutdown()
+        try:
+            await self.settle()
+            self._keep_unsaved()
+            self._remember_reviews()
+            self.editor.close()
+        finally:
+            # The kernel must not outlive its lab, whatever failed above: it may hold a model in
+            # memory. A start or restart in progress is waited for, so its kernel is stopped too.
+            async with self._kernel_lifecycle:
+                await self.kernel.shutdown()
 
     def _keep_unsaved(self) -> None:
         """Write what is on screen to the lab's state folder if the lab file does not hold it.
@@ -588,7 +593,10 @@ class LabSession:
             for cell in self.notebook.cells
             if cell.outputs
         ]
-        self.files.write_state("outputs", remembered)
+        try:
+            self.files.write_state("outputs", remembered)
+        except OSError:  # a full disk, say: the outputs are still on screen, just not kept
+            log.exception("The outputs could not be kept")
 
     def _restore_outputs(self) -> None:
         """Show the outputs of an earlier run for cells that have not changed since."""

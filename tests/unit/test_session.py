@@ -675,6 +675,34 @@ async def test_a_time_limit_counts_from_the_start_of_the_run_and_interrupts_it(t
     assert lab.cell("c02").outputs[0]["ename"] == "KeyboardInterrupt"
 
 
+async def test_closing_a_lab_while_its_kernel_starts_stops_that_kernel(tmp_path):
+    lab = Lab(tmp_path)
+    lab.kernel.start_gate = asyncio.Event()
+    starting = asyncio.ensure_future(lab.session.start())
+    await asyncio.sleep(0)
+
+    closing = asyncio.ensure_future(lab.session.close())
+    await asyncio.sleep(0)
+    lab.kernel.start_gate.set()  # the start finishes after the lab was closed
+    await asyncio.gather(starting, closing)
+
+    assert lab.kernel.started == 1 and not lab.kernel.running, "no kernel left running for a closed lab"
+
+
+async def test_closing_stops_the_kernel_even_if_the_outputs_cannot_be_kept(tmp_path, monkeypatch):
+    delays = Delays(save=0, lint=0, output=0, remember_outputs=60)  # still to be written at close
+    lab = await Lab(tmp_path, text="# %%\nprint one\n", delays=delays).start()
+    await lab.session.run_cells(["c01"], "participant")
+
+    def disk_full(name, data):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(lab.session.files, "write_state", disk_full)
+    await lab.session.close()
+
+    assert not lab.kernel.running
+
+
 # ---- the kernel going away ----
 
 
