@@ -432,6 +432,9 @@ class LabSession:
             return
         before = {entry[0]: entry for entry in self._content()}
         live = {cell.id: cell for cell in self.notebook.cells}
+        running = self._runner.running
+        if running is not None:
+            live.setdefault(running.id, running)  # deleted while it runs: undo brings back its run
         cells = []
         for cell_id, cell_type, source, options, title, locked, baseline, review_by, added in content:
             # Reuse the live cell where there is one, so its outputs and run state stay.
@@ -788,6 +791,9 @@ class LabSession:
     # ---- events ----
 
     def _broadcast_notebook(self) -> None:
+        # Every change to which cells there are ends here, so this is where a running cell
+        # that was removed gets interrupted.
+        self._runner.cells_changed()
         self.broadcast({"type": "notebook", **self.snapshot()})
 
     def _broadcast_source(self, cell: Cell, actor: Actor, origin: str | None) -> None:

@@ -566,6 +566,49 @@ async def test_stop_drops_the_rest_of_run_all_even_if_the_stopped_cell_catches_i
     assert lab.cell("c02").status == "idle"
 
 
+async def test_a_cell_deleted_while_it_waits_does_not_run_and_run_all_goes_on(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nwait\n\n# %%\nprint two\n\n# %%\nprint three\n").start()
+    run_all = asyncio.ensure_future(lab.session.run_all("participant"))
+    await running(lab, "c01")
+
+    lab.session.delete_cell("c02")
+    lab.kernel.gate.set()
+
+    assert await run_all
+    assert lab.kernel.executed == ["wait", "print three"], "the deleted cell's code must not run"
+
+
+async def test_reverting_a_cell_the_assistant_is_running_interrupts_it(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nprint one\n").start()
+    added = lab.session.insert_cell("wait", "code", "c01", "assistant")
+    run = asyncio.ensure_future(lab.session.run_cell(added.id, "assistant"))
+    await running(lab, added.id)
+
+    lab.session.resolve_review(added.id, keep=False)
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert lab.kernel.interrupted == 1, "a reverted cell must not go on running unseen"
+    lab.kernel.gate.set()  # lets the run end even if it was not interrupted
+    assert await run == "failed"
+
+
+async def test_undoing_the_delete_of_a_running_cell_brings_back_its_run(tmp_path):
+    lab = await Lab(tmp_path, text="# %%\nprint one\ncatch\nprint two\n").start()
+    run = asyncio.ensure_future(lab.session.run_cells(["c01"], "participant"))
+    await running(lab, "c01")
+    cell = lab.cell("c01")
+
+    lab.session.delete_cell("c01")
+    lab.session.undo()
+    lab.kernel.gate.set()  # lets the run end even if it was not interrupted
+    await run
+
+    assert lab.cell("c01") is cell, "the cell that ran, not a new one without its outputs"
+    assert lab.cell("c01").outputs == [{"output_type": "stream", "name": "stdout", "text": "one\ntwo\n"}]
+    assert lab.cell("c01").status == "idle"
+
+
 async def test_output_waiting_to_be_sent_is_not_shown_twice_after_a_snapshot(tmp_path):
     delays = Delays(save=0, lint=0, output=0.05, remember_outputs=0)  # output is sent 50 ms late
     lab = await Lab(tmp_path, text="# %%\nprint one\nwait\nprint two\n", delays=delays).start()
