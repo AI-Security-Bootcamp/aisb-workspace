@@ -245,7 +245,23 @@ export interface AssistantSnapshot {
   chat: ChatItem[];
   /** The assistant is working on a turn. */
   running: boolean;
+  /** The id of the model that answers, or a short name such as "opus". */
   model: string;
+  effort: Effort;
+}
+
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+/** A model the participant can choose, e.g. Opus 5.5. */
+export interface AssistantModel {
+  id: string;
+  name: string;
+  family: string;
+  version: string;
+  /** The effort levels it has. */
+  efforts: Effort[];
+  /** A short name that also stands for it, if there is one. */
+  alias: string | null;
 }
 
 // ---- events (server → browser) ----
@@ -424,6 +440,8 @@ export interface ChatDeltaEvent {
 export interface AssistantStateEvent {
   type: "assistant_state";
   running: boolean;
+  model: string;
+  effort: Effort;
 }
 
 /** The conversation was cleared. */
@@ -615,6 +633,9 @@ export interface Operations {
   finish_lab_update: { fields: NoFields; reply: NoReply };
   assistant_interrupt: { fields: NoFields; reply: NoReply };
   assistant_reset: { fields: NoFields; reply: NoReply };
+  /** The models to choose from, by family, the newest first. */
+  assistant_models: { fields: NoFields; reply: { models: AssistantModel[] } };
+  assistant_configure: { fields: { model: string; effort: Effort }; reply: NoReply };
   /** The labs Workspace can open, sorted by path, each followed by the personal copies of it. */
   list_labs: { fields: NoFields; reply: { labs: LabEntry[] } };
   ping: { fields: NoFields; reply: NoFields };

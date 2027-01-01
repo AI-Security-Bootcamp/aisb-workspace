@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useWorkspace } from "../context";
 import type { AssistantSnapshot } from "../protocol";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { ModelMenu } from "./ModelMenu";
 
 /** The chat's controls in the side panel's header: which model answers, and a fresh start. */
 export function ChatActions({ assistant }: { assistant: AssistantSnapshot }) {
@@ -9,9 +10,7 @@ export function ChatActions({ assistant }: { assistant: AssistantSnapshot }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <>
-      <span className="chat-model" title="The model that answers">
-        {assistant.model}
-      </span>
+      <ModelMenu assistant={assistant} />
       <button
         type="button"
         className="link"

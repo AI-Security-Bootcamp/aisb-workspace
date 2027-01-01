@@ -135,9 +135,74 @@
   height: 11px;
 }
 
-.chat-model {
+/* ---- the model and its effort ---- */
+
+.model-button {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.model-button.active {
+  background: var(--sunken);
+  color: var(--text);
+}
+
+.model-menu {
+  width: 320px;
+}
+
+.model-menu button {
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.model-menu button[aria-pressed="true"] {
+  background: var(--assistant-soft);
+  color: var(--assistant);
+  font-weight: 600;
+}
+
+.model-menu button:disabled {
   color: var(--faint);
-  font-size: 12px;
+  opacity: 0.5;
+}
+
+.model-family {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 10px;
+}
+
+.model-family-name {
+  width: 55px;
+  font-size: 13px;
+}
+
+.model-family button {
+  width: auto;
+  min-width: 32px;
+  padding: 3px 7px;
+}
+
+.effort-levels {
+  display: flex;
+  margin: 4px 10px 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.effort-levels button {
+  flex: 1;
+  padding: 4px 0;
+  border-radius: 0;
+}
+
+.effort-levels button + button {
+  border-left: 1px solid var(--border);
 }
 
 /* ---- the activity trail ---- */

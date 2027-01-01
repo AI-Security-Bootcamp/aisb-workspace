@@ -704,10 +704,15 @@ describe("the assistant's chat", () => {
   const question: ChatItem = { id: "m1", kind: "user", text: "Why did this fail?", cell: "c01" };
   const reply: ChatItem = { id: "m2", kind: "assistant", text: "", streaming: true };
   const withAssistant = (chat: ChatItem[] = [], running = false) =>
-    after(initialState, init([cell("c01")], { assistant: { chat, running, model: "opus" } }));
+    after(initialState, init([cell("c01")], { assistant: { chat, running, model: "opus", effort: "medium" } }));
 
   it("starts from the conversation so far", () => {
-    expect(withAssistant([question], true).assistant).toEqual({ chat: [question], running: true, model: "opus" });
+    expect(withAssistant([question], true).assistant).toEqual({
+      chat: [question],
+      running: true,
+      model: "opus",
+      effort: "medium",
+    });
   });
 
   it("chat_item adds a new item at the end", () => {
@@ -747,12 +752,15 @@ describe("the assistant's chat", () => {
   it("chat_reset clears the conversation and keeps the model", () => {
     const state = after(withAssistant([question, reply], true), { type: "chat_reset" });
 
-    expect(state.assistant).toEqual({ chat: [], running: true, model: "opus" });
+    expect(state.assistant).toEqual({ chat: [], running: true, model: "opus", effort: "medium" });
   });
 
-  it("assistant_state says whether the assistant is working", () => {
-    expect(after(withAssistant(), { type: "assistant_state", running: true }).assistant?.running).toBe(true);
-    expect(after(withAssistant([], true), { type: "assistant_state", running: false }).assistant?.running).toBe(false);
+  it("assistant_state says whether the assistant is working, and with which model and effort", () => {
+    const state = { running: true, model: "claude-opus-5", effort: "high" } as const;
+    expect(after(withAssistant([question]), { type: "assistant_state", ...state }).assistant).toEqual({
+      chat: [question],
+      ...state,
+    });
   });
 
   it("survives a notebook snapshot, which does not carry it", () => {
@@ -765,7 +773,7 @@ describe("the assistant's chat", () => {
     const state = after(
       opened(cell("c01")),
       { type: "chat_item", item: question },
-      { type: "assistant_state", running: true },
+      { type: "assistant_state", running: true, model: "opus", effort: "medium" },
     );
 
     expect(state.assistant).toBeNull();
