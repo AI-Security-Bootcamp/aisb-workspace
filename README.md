@@ -136,10 +136,9 @@ it running, and the next terminal opened shows it again; **End session** or
 `aisb-workspace stop` ends it. Shell snippets in the instructions have **Run** (runs them in the terminal) and **Paste**
 (puts them there to edit first, e.g. a placeholder) buttons. The terminal needs `tmux`.
 
-A new session starts in the lab's Python environment, the one its code runs in (its prompt shows
-`(.venv-day2)`), so `python`, `pip` and `inspect` there are the lab's. A session keeps the
-environment it started in: when a lab opened later runs in another one, the terminal says so and
-offers to start a new session in it.
+The terminal starts in the lab's Python environment (the prompt shows `(.venv-day2)`), so
+`python`, `pip` and `inspect` there are the lab's. If you then open a lab that uses another
+environment, the terminal says so and offers to start a new session in it.
 
 The assistant can read the terminal (what ran and what it printed), so you can ask it about an
 error you see there. It does not type into it: commands it proposes come as shell blocks with the
